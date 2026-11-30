@@ -811,13 +811,15 @@ def expected_latest_report(day=None) -> str:
 
 def collect_historical_financial_data(all_stocks: list[dict],
                                       force_full: bool = False,
-                                      incremental_days: int = 60) -> dict:
+                                      incremental_days: int = 60,
+                                      time_budget_sec: int = 7200) -> dict:
     """用AKShare逐只拉取历史财务数据，存入financial_history。
 
     all_stocks: 候选股列表（筛选过的）
     force_full: 为 True 时全量重新采集所有候选股（适合每周/数据修复）
     incremental_days: 保留兼容；陈旧判断已改用 expected_latest_report()
     （按披露截止日，避免季度末全量重拉）
+    time_budget_sec: 单次采集时间预算；超过就停，剩余留到下一次（默认 2h）
     返回: {stock_code: True} 表示获取成功的股票
     """
     from datetime import datetime, timedelta
@@ -882,11 +884,18 @@ def collect_historical_financial_data(all_stocks: list[dict],
 
     logger.info(f"[历史财务] AKShare 逐只采集 {len(todo)} 只（全量={force_full}）...")
     collected = {}
+    started = time.monotonic()
     # 增量判定要的"哪些报告期已经有东财深度字段"，上面已一次批量读好
     filled_map = {} if force_full else filled_all
     skipped_ps = skipped_cf = 0
 
     for idx, s in enumerate(todo):
+        if (time_budget_sec and time_budget_sec > 0
+                and time.monotonic() - started >= time_budget_sec):
+            logger.warning(
+                "[历史财务] 时间预算 %ss 用尽：已处理 %d/%d，剩余 %d 只留到下次",
+                time_budget_sec, idx, len(todo), len(todo) - idx)
+            break
         code = s['code']
         try:
             # 方法1：stock_financial_abstract_ths — 带净利率/负债率/毛利率的完整历史
