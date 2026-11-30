@@ -26,6 +26,10 @@ from src.ai_rate import get_limiter
 
 logger = logging.getLogger(__name__)
 
+# 上游 GLM 账号并发上限=1（2026-11-30 实测：收盘检阅与 AI 分析共用 Key 时
+# 互相 429）。所有 LLM HTTP 请求共用这把进程级信号量，避免多入口并发。
+_LLM_HTTP_LOCK = threading.BoundedSemaphore(1)
+
 
 # 重试策略：deepseek-v4-flash-free 是推理模型，响应约 30-60s
 # 前 5 次快速探测（5→10→15→20→30s），之后固定 60s 间隔
@@ -1200,8 +1204,9 @@ class AiAnalyzer:
                 payload['thinking'] = {'type': 'enabled'}
 
             try:
-                with httpx.Client(timeout=240.0) as client:
-                    resp = client.post(url, headers=headers, json=payload)
+                with _LLM_HTTP_LOCK:
+                    with httpx.Client(timeout=240.0) as client:
+                        resp = client.post(url, headers=headers, json=payload)
 
                 if resp.status_code == 200:
                     try:
@@ -1320,8 +1325,9 @@ class AiAnalyzer:
         url = f"{self.api_base}/chat/completions"
         for attempt in range(2):
             try:
-                with httpx.Client(timeout=timeout) as client:
-                    resp = client.post(url, headers=headers, json=payload)
+                with _LLM_HTTP_LOCK:
+                    with httpx.Client(timeout=timeout) as client:
+                        resp = client.post(url, headers=headers, json=payload)
                 if resp.status_code != 200:
                     self._last_error = f'HTTP {resp.status_code}'
                     logger.warning("[AI问答] HTTP %d (%s)", resp.status_code, self.model)
@@ -1359,14 +1365,15 @@ class AiAnalyzer:
         url = f"{self._fb_base}/chat/completions"
         for attempt in range(self._fb_retries):
             try:
-                with httpx.Client(timeout=240.0) as client:
-                    resp = client.post(
-                        url,
-                        headers={'Content-Type': 'application/json'},
-                        json={'model': self._fb_model,
-                              'messages': [{'role': 'user', 'content': prompt}],
-                              'temperature': self._fb_temperature,
-                              'max_tokens': self._fb_max_tokens},
+                with _LLM_HTTP_LOCK:
+                    with httpx.Client(timeout=240.0) as client:
+                        resp = client.post(
+                            url,
+                            headers={'Content-Type': 'application/json'},
+                            json={'model': self._fb_model,
+                                  'messages': [{'role': 'user', 'content': prompt}],
+                                  'temperature': self._fb_temperature,
+                                  'max_tokens': self._fb_max_tokens},
                     )
                 if resp.status_code == 200:
                     try:
