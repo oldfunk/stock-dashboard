@@ -123,6 +123,7 @@
 
 - ~~生产树 11-05 的旧应用残留~~：**2026-11-19 已清出**——`main.py`/`src/app.py`/`src/database.py`/`templates/`/`.venvdeb/`/`nightly-report.md`/`paper_trading/data.db.pre-t35.bak` 全部 `mv` 到 `/home/nec/attic/20261119-old-hermes/`，附 `MANIFEST.txt`（sha256 + 原路径，可逆）。移动前确认：无进程占用、全仓零引用、根 `templates/` 不是 `src/web/templates`。生产树现在 `git status` 干净。
 - ~~`sse-starlette` 约束与 venv 漂移~~：**2026-11-19 已解决**——全仓（src/tests/scripts/vendor）零引用，已从 `pyproject.toml` 删除；生产 venv 里已装的 3.6.0 不动（没有代码引用）。`pip install -e .` 不会再因 `<3` 约束降级它。
+- **v0.12 vendor 的 `test_ops_t126` 依赖 cwd 的 `var/heartbeat.json`（2026-11-30 门禁观察）**：母 gate 从仓库根跑 vendor 套件，测试读不到 `paper_trading/var` 的心跳，`ops check` 把 engine 判红，vendor 1106/1107；子项目仓库内跑正常。vendor 域内失败不阻塞母项目，**不要**为此降低 vendor 基线；等上游把心跳路径注入测试或改 cwd。
 - **母侧纸盘的运行时配置曾只存在于 crontab（2026-11-19 实证）**：10-23 之后三条任务被一次 crontab 重写丢失，面板照常 200、计划与交易静默停摆三周，无任何告警。现已把任务（当前 **10 条**：交易 3 + raw 2 + NAV/指数兜底 2 + A2 二次 K 线 2 + engine 心跳 1）写进 `scripts/install_mother_agent_cron.sh`（幂等 + `--check`）；**任何改 crontab 的操作之后都要跑一次 `--check`**，并注意母侧与独立版 :8080 的 cron 行不能互相覆盖。母侧目前**没有**看门狗能发现"tick 停了"，只能靠 `logs/agent.log` 与 `agent_plans` 日期人工看。
 - **:8081 健康条曾因 engine.enabled=false 假红（2026-11-30 实测）**：v0.12 心跳默认要求 engine 每 5 分钟一跳，但母侧价值路线不跑引擎；09:00–15:59 会显示 `unhealthy: engine`。修复：cron 增加 `paper_trading.engine --once`（只判定/心跳，不成交）；手动跑一次心跳即恢复，健康检查 `healthy=true`。
 - **母侧 `nav_history` 10-23 → 11-19 断档是既成事实**：20:50 `nav_close_mother.py` 上线后 11-20 起恢复每日写入（B2 绩效表 11-20 之后连续）。断档段**不插值、不编造**，`paper_performance.py` 按 NAV 实际日期与基准取交集；引用 09-28 → 11-27 累计收益时要记得中间少了一段交易日。
