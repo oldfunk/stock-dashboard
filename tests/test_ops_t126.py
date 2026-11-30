@@ -49,6 +49,23 @@ def test_backup_status_freshness_and_missing(tmp_path):
     assert stale["ok"] is False and "未更新" in stale["reason"]
 
 
+def test_ops_passes_engine_enabled_flag_to_heartbeat(monkeypatch, tmp_path):
+    from datetime import datetime
+
+    b = _bridge(tmp_path)
+    seen = {}
+
+    def fake_probe(**kw):
+        seen.update(kw)
+        return {"checks": {}, "unhealthy": [], "healthy": True}
+
+    monkeypatch.setattr("paper_trading.utils.heartbeat.probe", fake_probe)
+    out = ops.build_status(b, backup_dir=tmp_path / "bk", check_quote=False,
+                           now=datetime(2026, 11, 30, 10, 0))
+    assert out["ok"] is False          # 没备份仍是红
+    assert seen.get("engine_enabled") is False
+
+
 def test_ops_check_red_without_backup_then_green(tmp_path):
     b = _bridge(tmp_path)
     out = ops.build_status(b, backup_dir=tmp_path / "bk",

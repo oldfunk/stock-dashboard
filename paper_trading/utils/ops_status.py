@@ -57,7 +57,14 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
         "ledger backup --keep 20；检查 backups/ 目录与 cron"))
 
     # 2) 心跳（不调 check()，避免把 health_status 覆盖成非看门狗口径）
-    hp = hb.probe(now=now)
+    try:
+        from paper_trading.engine.config import load_engine_config
+
+        engine_enabled = bool(load_engine_config(
+            getattr(bridge, "config_path", "config.yaml")).get("enabled"))
+    except Exception:                       # noqa: BLE001 - 配置坏按 fail-closed
+        engine_enabled = None
+    hp = hb.probe(now=now, engine_enabled=engine_enabled)
     bad = hp.get("unhealthy") or []
     checks.append(_check(
         "heartbeat", "cron/守护进程心跳",

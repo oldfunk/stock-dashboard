@@ -7,7 +7,8 @@
 
 | 文件 | 作用 |
 |---|---|
-| `iteration-plan-20261124.md` | **当前迭代队列**（I1 基准 → I2 行业 → I3 收尾 → I4 治理 → I5 策略组合 → I6 审计/报告 → I7 运维/安全 → I8 公司行为） |
+| `development-plan-20261128.md` | **v0.12 之后的唯一执行队列**：G0 观察 → G1 rqalpha 回测 parity → G2 撮合 → G3 归因/数据 → G4 运维 → G5 v0.13 |
+| `iteration-plan-20261124.md` | 历史队列（I1–I8 已完成，保留追溯） |
 | `ROADMAP.md` | 里程碑与进度真相源（M1/M2/M3/M4 + 进度记录） |
 | `WORKER.md` | 任务箱与交付证据（T 编号、验收、测试数） |
 | `TODO-p5-p7.md` | 母库长线与 P5/P6/P7 状态 |
@@ -29,8 +30,10 @@
 | `ops-runbook.md` | 每日自动备份/巡检 cron、告警处理与回滚（M4） |
 | `matching-refinement.md` | 撮合细化设计（成交量/涨跌停排队/竞价）与回归清单（未改代码） |
 | `research-process.md` | 参数研究流程（样本内→样本外→前向；不自动上生产） |
-| `release-v0.12.0.md` | v0.12.0 发布说明草案（未打 tag） |
-| `release-v0.12.0-checklist.md` | v0.12.0 发布检查单（等 12-01 收盘链） |
+| `rqalpha-backtest-parity.md` | G1 回测 parity 方案与容差/决策模板（M1 架构缺口） |
+| `release-v0.12.0.md` | v0.12.0 发布说明 |
+| `release-v0.12.0-checklist.md` | v0.12.0 发布检查单 |
+| `release-v0.12.1.md` | v0.12.1 补丁说明（issue #8 engine disabled 假红） |
 | `panel-information-architecture.md` | 面板信息架构与取舍（重要/可删/后置） |
 | `ui-iteration-20261119.md` | 面板 P0/P1/P2 的实现契约与变更记录 |
 | `architecture-map.md` | 模块依赖快照（2026-10-29 基线 + 11-24 复核计数） |

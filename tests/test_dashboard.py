@@ -415,6 +415,25 @@ def test_intents_endpoint_degrades_without_rq_table(tmp_path):
         srv.server_close()
 
 
+def test_health_payload_passes_engine_enabled(monkeypatch):
+    import paper_trading.dashboard as d
+    from paper_trading.utils import heartbeat as hb
+
+    seen = {}
+
+    def fake_probe(**kw):
+        seen.update(kw)
+        return {"healthy": True, "checks": {}, "unhealthy": []}
+
+    monkeypatch.setattr("paper_trading.engine.config.load_engine_config",
+                        lambda *a, **k: {"enabled": False})
+    monkeypatch.setattr(hb, "read_status", lambda **k: {})
+    monkeypatch.setattr(hb, "probe", fake_probe)
+    out = d._health_payload()
+    assert out["healthy"] is True
+    assert seen.get("engine_enabled") is False
+
+
 def test_scorecard_payload_uses_calibration(monkeypatch):
     import paper_trading.dashboard as d
     import paper_trading.strategy.calibration as cal

@@ -59,9 +59,13 @@
 - `ops` cron 可单独移除：
   `crontab -l | grep -v 'pt-ops-' | crontab -`。
 
-## 6. 发布结果（未发布）
+## 6. 发布结果（2026-11-28）
 
-- tag：—
-- Release：—
-- 生产 :8080：`9a5dbfd`（v0.12 开发批次，未 bump）
-- 母项目 :8081：v0.10.1（待 vendor）
+- tag：`v0.12.0`（commit `0091b9b`）
+- Release：https://github.com/oldfunk/paper-trading/releases/tag/v0.12.0
+- 生产 :8080：`0091b9b`，`paper_trading.__version__ = 0.12.0`；dashboard active
+- 母项目 :8081：main `4616b55`，vendor v0.12.0；`paper-trading-parent` active
+- 发布前证据：全量 **1107 passed / 13 skipped**；`release-gate --skip-tests` GO；
+  daily-check 10 绿 / 5 黄 / 0 红；账本钱类快照未变
+- 发布后观察：2026-11-30（旧计划执行 + 新默认计划生成）、
+  2026-12-01（新默认计划执行）；两项目同时看 `ops check` / `daily-check`

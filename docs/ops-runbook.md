@@ -22,7 +22,7 @@ python -m paper_trading.cli ops check --json
 | id | 判据 |
 |---|---|
 | `backup` | 存在最近自动备份、`PRAGMA integrity_check=ok`、年龄 ≤26h |
-| `heartbeat` | engine/agent/rq_tick/minute 在应跳窗口内未停滞 |
+| `heartbeat` | engine/agent/rq_tick/minute 在应跳窗口内未停滞；`engine.enabled=false` 时 engine 标 `disabled`，不要求心跳 |
 | `quote` | `raw_gate`：本地 raw 新鲜 + 母库逐日参照已翻转 |
 | `qfq` | 本地 vs 母库前复权同日比值漂移/尺度不一致（`data qfq-check`） |
 | `risk` | `drawdown_halt` / `daily_loss_halt` 是否触发 |
