@@ -157,21 +157,24 @@ def _seconds_since_due_start(name: str, now: datetime) -> Optional[float]:
 
 
 def probe(thresholds: Optional[dict] = None, path: Optional[Path] = None,
-          now: Optional[datetime] = None) -> dict:
+          now: Optional[datetime] = None,
+          engine_enabled: Optional[bool] = None) -> dict:
     """心跳体检：返回 {checks, unhealthy, healthy}。
 
-    应跳而未跳 / 缺记录 = 不健康（fail-closed：没有证据就是没跑）；
-    非应跳时段记为 `not-due`，不计入告警。
-
-    `ok` 用**有效年龄**判：`min(距上次心跳, 距窗口起点)`。跨夜/周末后的
-    第一次检查因此不会误报（窗口内真停滞仍会被"距窗口起点"抓住）。
-    `age_sec` 保留真实年龄供人看，`since_due_sec` 是判定口径。
+    `engine_enabled=False`（配置 `engine.enabled` 关闭）时，engine 只标
+    `disabled`、不要求心跳——第二实例不装 engine cron 也不该假红；
+    `True/None` 保持 fail-closed（None 兼容旧调用：engine 仍按应跳窗口判）。
     """
     th = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
     now_dt = _now(now)
     checks: dict = {}
     bad: list = []
     for name, limit in th.items():
+        if name == "engine" and engine_enabled is False:
+            checks[name] = {"age_sec": None, "since_due_sec": None,
+                            "limit_sec": float(limit), "ok": True,
+                            "state": "disabled"}
+            continue
         a = age(name, path=path, now=now)
         if not due(name, now):
             checks[name] = {"age_sec": None if a is None else round(a, 1),
@@ -215,12 +218,15 @@ def dashboard_active(runner=subprocess.run) -> str:
 
 def check(thresholds: Optional[dict] = None, path: Optional[Path] = None,
           now: Optional[datetime] = None, runner=subprocess.run,
-          status_path: Optional[Path] = None) -> dict:
+          status_path: Optional[Path] = None,
+          engine_enabled: Optional[bool] = None) -> dict:
     """看门狗一次完整检查：心跳 + 面板活性，并落状态文件供面板显示红条。
 
     返回 {"healthy","checks","dashboard","alerts":[...] }；`alerts` 是要显示的中文告警。
+    `engine_enabled=False` 时 engine 不参与健康判定（第二实例未装 engine）。
     """
-    out = probe(thresholds=thresholds, path=path, now=now)
+    out = probe(thresholds=thresholds, path=path, now=now,
+                engine_enabled=engine_enabled)
     now_dt = _now(now)
     dash = dashboard_active(runner=runner)
     alerts = [f"{n} 应跳未跳（最后心跳 "

@@ -1,6 +1,6 @@
 # 长线 TODO（2026-11-28）
 
-> 长线 backlog；当前执行队列看 `docs/iteration-plan-20261124.md`，里程碑看
+> 长线 backlog；当前执行队列看 `docs/development-plan-20261128.md`，里程碑看
 > `docs/ROADMAP.md`，交付证据看 `docs/WORKER.md`。本文件只列"还没做/待决策"，
 > 完成项回填到 WORKER/ROADMAP，不在这里维护重复状态。
 
@@ -33,14 +33,15 @@
 | C1 | P5.5 AI 成绩校准 | ~~母库 verdict 为空~~ **已解除（2026-11-28）** | ✅ 已上线 `strategy calibration`：母库 390 条可用样本（旧样本按 signal+前向收益，verdict 有 374 条）；`llm_context.ai_scorecard` 仅样本足够时注入 |
 | C2 | P7.4 契约测试进母 CI | 母侧策略（vendor 失败不阻塞） | 母 `scripts/gate.sh` 已跑 `paper_trading/tests`（含 `test_mother_contract.py`）；是否把 vendor 契约失败改为阻塞仍由母侧决定 |
 | C3 | 母库 `raw_gate` 参照滞后 | ~~`close_raw` 断更~~ **已解除（2026-11-28）** | ✅ 母库 `daily_close` 与 `close_raw` 69,560 行零差异，子项目用 `daily_close` 补洞；生产 `raw-coverage --gate` 0 violations（440/440 checked） |
-| C4 | 母项目 :8081 vendor v0.11.0 | 母侧发布窗口 + 子项目尚未打 v0.12 tag | 子项目发 v0.12.0 后由母侧 `subtree pull`；当前母仍 v0.10.1 |
+| C4 | 母项目 :8081 vendor v0.11.0 | ~~母侧发布窗口~~ **已完成（2026-11-28）** | ✅ tag v0.12.0 → 母 `subtree pull` main `4616b55`，:8081 版本 0.12.0 |
 | C5 | 母项目 issue #7（第二实例 NAV 断档） | 母侧历史缺口 | 第二实例 2026-11-20..11-27 已每日 1 行；10-23..11-19 历史缺口按母侧口径不插值，issue 仍开 |
 
 ## D. 之后（v0.13+ / 未排期）
 
 | ID | 项 | 说明 |
 |---|---|---|
-| D1 | 撮合细化：成交量约束、涨跌停排队近似、集合竞价口径集中文档 | **设计+回归清单已完成**（`docs/matching-refinement.md`）；代码待 v0.12 发布后单独分支，默认关闭 |
+| D0 | **rqalpha 回测 parity（M1 架构缺口）** | P0；`engine backtest/optimize/research` 仍用自研 `Backtester`；见 `docs/development-plan-20261128.md` G1。未拍板前不进入撮合代码 |
+| D1 | 撮合细化：成交量约束、涨跌停排队近似、集合竞价口径集中文档 | **设计+回归清单已完成**（`docs/matching-refinement.md`）；v0.12 已发布，等 G1 决策后开代码分支 |
 | D2 | 基准扩展：中证500/行业指数、风格暴露 | 需母库指数源；先确认 code 契约 |
 | D3 | 参数研究流程固化：样本内 → 样本外 → 前向；禁止网格第一直接上生产 | ✅ 2026-11-28 `strategy research` + `docs/research-process.md`（前向仍 pending，不自动写生产） |
 | D4 | 策略注册表 → 方案层映射：内置策略如何被 scheme 选择/组合 | 与 A3 一起设计 |

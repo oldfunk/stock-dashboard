@@ -2980,8 +2980,8 @@ def main() -> None:
             from paper_trading.engine.config import load_engine_config
             from paper_trading.integration.rq_engine import ledger as _ldg
 
-            if _ldg.executor_from_config(
-                    load_engine_config(getattr(bridge, "config_path", None))) == "rqalpha":
+            _engine_cfg = load_engine_config(getattr(bridge, "config_path", None))
+            if _ldg.executor_from_config(_engine_cfg) == "rqalpha":
                 # 切换后"消费跳没跑"就是新线停摆：只有真切换了才追问（不切不假红）
                 th.setdefault("rq_tick", hb.RQ_TICK_THRESHOLD)
                 # 采集器"装过才追问"：没装 intraday cron 的部署不该为它假红，
@@ -2990,7 +2990,8 @@ def main() -> None:
                     th.setdefault("minute", hb.MINUTE_THRESHOLD)
             if hc == "check":
                 prev = hb.read_status()
-                st = hb.check(thresholds=th or None)
+                st = hb.check(thresholds=th or None,
+                              engine_enabled=bool(_engine_cfg.get("enabled")))
                 ev = hb.transitioned(prev, st)
                 if ev:
                     # 只在状态翻转时落流水：健康期不刷屏，故障期一条"降级"、

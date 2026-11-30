@@ -3,9 +3,12 @@
 > 你是本仓库的员工 AI（打下手 + 找问题）。主 AI（我）负责交易代码的最终把关、
 > 部署与发布。本文件通过 git 同步——**开工先 `git pull --ff-only`，完工推回去**。
 >
-> **当前执行队列**：`docs/iteration-plan-20261124.md`（I1 基准曲线 → I2 行业分布 →
-> I3 收尾 → I4 可靠性/治理 → I5+ 策略组合）；里程碑看 `docs/ROADMAP.md`，
+> **当前执行队列**：`docs/development-plan-20261128.md`（G0 观察 → G1 rqalpha 回测 parity
+> → G2 撮合 → G3 归因/数据 → G4 运维 → G5 v0.13）；历史队列
+> `docs/iteration-plan-20261124.md` 保留 I1–I8。里程碑看 `docs/ROADMAP.md`，
 > 母库长线看 `docs/TODO-p5-p7.md`。
+>
+> **T134+ 尚未开始**：G1 回测 parity 未完成前，不允许声称“M1 架构已闭环”。
 
 ## 协作协议
 
@@ -1979,6 +1982,21 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   （scale_mismatch 拒绝，anchor warn 放行）；全量 **1107 passed / 13 skipped**。
   生产 `release-gate --skip-tests`（PT_RUN_SCENES=0）：GO；daily-check
   10 绿 / 5 黄 / 0 红，ops 仅 qfq warn，面板三接口 200，钱类快照未变。
+
+- [x] **T133 v0.12.0 发布 + 母项目 vendor**（2026-11-28，用户加速）：
+  版本 `0.12.0`；tag `v0.12.0`（commit `0091b9b`）+ GitHub Release；
+  :8080 已部署 0.12.0；母项目 `subtree pull v0.12.0` → main `4616b55`，
+  vendor 测试 1107 passed / 13 skipped，基线 996→1107；:8081 重启后
+  `paper_trading.__version__=0.12.0`、三端口 200。post-release 观察
+  11-30（旧计划执行/新计划生成）与 12-01（新默认计划执行）。
+
+- [x] **T134 修复 issue #8：engine.enabled=false 健康假红**（2026-11-30）：
+  `heartbeat.probe/check` 增加 `engine_enabled`；`/api/health`、`ops check`、
+  `health check` 统一读取 `engine.enabled`（含 local 覆盖）。
+  `false` → engine `disabled`、不计 unhealthy；`true/None` → 仍 fail-closed。
+  回归：engine 关闭无心跳 healthy；engine 开启无心跳 stale；dashboard/ops 传参一致。
+  验收：`tests/test_heartbeat.py`、`tests/test_ops_t126.py`、
+  `tests/test_dashboard.py`；补丁发布 v0.12.1。
 
 
 

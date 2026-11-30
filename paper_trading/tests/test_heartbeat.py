@@ -98,6 +98,26 @@ def test_touch_never_raises_on_bad_path(tmp_path):
     assert hb.touch("engine", path=blocker / "sub" / "hb.json") is False
 
 
+def test_engine_disabled_not_required(tmp_path):
+    """第二实例 engine.enabled=false：没心跳也不该红。"""
+    p = tmp_path / "heartbeat.json"
+    out = hb.probe({"engine": 300}, path=p, now=MORNING,
+                   engine_enabled=False)
+    assert out["healthy"] is True
+    assert out["checks"]["engine"]["state"] == "disabled"
+    st = hb.check({"engine": 300}, path=p, now=MORNING,
+                  runner=FakeRun({"is-active": "active\n"}),
+                  status_path=tmp_path / "status.json",
+                  engine_enabled=False)
+    assert st["healthy"] is True and st["alerts"] == []
+
+
+def test_engine_enabled_still_fail_closed(tmp_path):
+    out = hb.probe({"engine": 300}, path=tmp_path / "none.json", now=MORNING,
+                   engine_enabled=True)
+    assert out["healthy"] is False and out["unhealthy"] == ["engine"]
+
+
 def test_dashboard_active_probe():
     assert hb.dashboard_active(FakeRun({"is-active paper-dashboard.service": "active\n"})) == "active"
     assert hb.dashboard_active(FakeRun()) == "inactive"

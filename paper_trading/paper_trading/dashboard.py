@@ -1932,6 +1932,21 @@ _ALLOC_CACHE: dict = {"ts": 0.0, "data": None}
 _OPS_CACHE: dict = {"ts": 0.0, "data": None}
 
 
+def _health_payload() -> dict:
+    """看门狗状态：engine.enabled=false 时 engine 不参与健康判定。"""
+    from paper_trading.engine.config import load_engine_config
+    from paper_trading.utils import heartbeat as hb
+
+    try:
+        eng = bool(load_engine_config().get("enabled"))
+    except Exception:                       # noqa: BLE001 - 配置坏按 fail-closed
+        eng = True
+    st = hb.read_status(max_age_sec=300)
+    if not st or not eng:
+        st = hb.probe(engine_enabled=eng)
+    return st
+
+
 def _strategy_health_payload(account_db, ttl: float = 30.0) -> dict:
     """策略健康度（I5a，只读；30s 缓存）。"""
     import time
@@ -2769,12 +2784,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             elif u.path == "/api/health":
                 # 只读看门狗状态（var/health_status.json + 实时心跳体检），不碰账本
-                from paper_trading.utils import heartbeat as hb
-
-                st = hb.read_status(max_age_sec=300)   # Q11：快照超 5 分钟=无效
-                if not st:                             # → 落 probe() 实时判
-                    st = hb.probe()
-                self._json({"ok": True, "data": st})
+                self._json({"ok": True, "data": _health_payload()})
             elif u.path == "/api/status":
                 from paper_trading.cli import TradingBridge
 
