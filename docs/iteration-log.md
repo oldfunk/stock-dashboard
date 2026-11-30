@@ -173,6 +173,7 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **运维问题**：:8081 `/api/health` 在 13:10 报 `unhealthy: engine`（since_due 15021s，阈值 300s）。根因：v0.12 心跳默认要求 engine 每分钟一跳，但母侧 `engine.enabled=false`、cron 没有 engine 任务；09:00–15:59 必然假红。
 - **修复**：`scripts/install_mother_agent_cron.sh` 增加第 10 条 `paper_trading.engine --once`（09–15 每分钟；`enabled=false` 只判定/写心跳，不成交）。手动跑一次后 `healthy=true`；安装后 `--check` 十条齐全，09:30 后新增成交 0。识别键限定母侧 `logs/engine.log`，避免误匹配 :8080。
 - **注意**：母侧 cron 现为 **10 条**；engine 行为仍受 `engine.enabled=false` 约束，不会开盘中自动交易。`ops check` red 0、warn 1（`600036/600887/600900` qfq 锚点不一致，子项目侧，待核）。
+- **上游**：已提 **[paper-trading#8](https://github.com/oldfunk/paper-trading/issues/8)**（health 未考虑 engine 关闭，第二实例假红），由子项目决定修复/合并；母侧 cron 仅绕过，不代改 subproject。
 - **门禁**：母 **1617** 全绿；vendor 本次 **1106/1107**（`test_ops_t126` 依赖 cwd 的 `var/heartbeat.json`，母 gate 根目录读不到，属环境隔离问题，不阻塞）。
 
 ### 2026-11-28（R4-lite：研究助手设置 + 实验复核）
