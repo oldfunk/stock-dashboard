@@ -13,8 +13,6 @@
 # 另两条 raw 收盘拉取（A1，2026-11-21）只为 NAV：15:50 给 16:30 计划窗口用，
 # 20:40 源晚发布时兜底（脚本 scripts/fetch_mother_raw.sh）。
 # 17:05/17:35 两条 K 线二次拉取（A2，2026-11-24）：保 T96 计划窗口持仓当日覆盖。
-# 引擎心跳（2026-11-30）：母侧 engine.enabled=false，`engine --once` 只判定/心跳，
-# 不成交；为空时也写 heartbeat，避免 :8081 健康条在 09:00–15:59 假红。
 #
 # 用法：
 #   bash scripts/install_mother_agent_cron.sh          # 缺哪条补哪条（幂等）
@@ -45,7 +43,6 @@ RAW_CMD="bash $ROOT/scripts/fetch_mother_raw.sh"
 NAV_CMD="cd $ROOT && $PY scripts/nav_close_mother.py >> logs/nav_close.log 2>&1"
 BENCH_CMD="cd $ROOT && $PY scripts/refresh_benchmarks.py >> logs/benchmarks.log 2>&1"
 KLINE_CMD="cd $ROOT && $PY scripts/refresh_kline_pool.py >> logs/kline_pool.log 2>&1"
-ENGINE_CMD="cd $PT && $PY -m paper_trading.engine --once --json >> logs/engine.log 2>&1"
 LINES=(
     "30,35,40,45,50,55 9 * * 1-5 $TICK_CMD"
     "*/5 16-18 * * 1-5 $TICK_CMD"
@@ -56,15 +53,13 @@ LINES=(
     "45 20 * * 1-5 $BENCH_CMD"
     "5 17 * * 1-5 $KLINE_CMD"
     "35 17 * * 1-5 $KLINE_CMD"
-    "* 9-15 * * 1-5 $ENGINE_CMD"
 )
 # 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装
 KEYS=("scheme mother agent tick" "scheme mother agent tick"
       "calendar sync --json >> logs/calendar.log"
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
-      "5 17 * * 1-5 cd" "35 17 * * 1-5 cd"
-      "paper_trading.engine --once --json >> logs/engine.log")
+      "5 17 * * 1-5 cd" "35 17 * * 1-5 cd")
 
 cur="$(crontab -l 2>/dev/null || true)"
 missing=()
@@ -75,11 +70,11 @@ for i in "${!LINES[@]}"; do
 done
 
 if [ "${#missing[@]}" -eq 0 ]; then
-    echo "✓ 母侧 AI 交易员 cron 十条齐全"
+    echo "✓ 母侧 AI 交易员 cron 九条齐全"
     exit 0
 fi
 if [ "$CHECK" = "1" ]; then
-    echo "!! 缺少 ${#missing[@]} 条（共 10 条）"
+    echo "!! 缺少 ${#missing[@]} 条（共 9 条）"
     printf '   %s\n' ${missing[@]+"${missing[@]}"}
     exit 1
 fi
@@ -90,4 +85,5 @@ printf '%s\n' "$cur" > "$BACKUP"
   printf '%s\n' ${missing[@]+"${missing[@]}"}; } | crontab -
 echo "✓ 已补 ${#missing[@]} 条（原 crontab 备份：$BACKUP）"
 crontab -l | grep -F "scheme mother agent tick" | sed 's/^/   /'
+
 
