@@ -167,6 +167,13 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ## 变更记录（Changelog）
 
+### 2026-11-30（交易日：plan #24 执行；:8081 engine 健康假红修复）
+
+- **plan #24 执行**：09:30 done，买入 **000848 100@7.43**；持仓 000792 400 / 603979 100 / 000848 200；live 总资产 97,119.31（data_asof 11-27）。`check_paper_agent` 绿。
+- **运维问题**：:8081 `/api/health` 在 13:10 报 `unhealthy: engine`（since_due 15021s，阈值 300s）。根因：v0.12 心跳默认要求 engine 每分钟一跳，但母侧 `engine.enabled=false`、cron 没有 engine 任务；09:00–15:59 必然假红。
+- **修复**：`scripts/install_mother_agent_cron.sh` 增加第 10 条 `paper_trading.engine --once`（09–15 每分钟；`enabled=false` 只判定/写心跳，不成交）。手动跑一次后 `healthy=true`；安装后 `--check` 十条齐全，09:30 后新增成交 0。识别键限定母侧 `logs/engine.log`，避免误匹配 :8080。
+- **注意**：母侧 cron 现为 **10 条**；engine 行为仍受 `engine.enabled=false` 约束，不会开盘中自动交易。
+
 ### 2026-11-28（R4-lite：研究助手设置 + 实验复核）
 
 - **面板设置**：`/llm` 新增“研究助手（R4-lite）”卡，默认开启；模型来源可选“跟随分析模型”或“自定义”（provider/api_base/model/Key/temperature/max_tokens）；Key 存 `.env` 的 `STOCK_RESEARCH_AI_API_KEY`，页面只显示脱敏预览。
