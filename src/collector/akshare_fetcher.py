@@ -792,6 +792,23 @@ def _mark_deep_progress(dao, code: str, records: list[dict],
     return status
 
 
+def expected_latest_report(day=None) -> str:
+    """按 A 股披露节奏返回"今天本应已披露的最新报告期"。
+
+    Q1 04-30 / H1 08-31 / Q3 10-31 / 年报次年 04-30；在披露截止日前，
+    不把"还没到披露日"当成数据陈旧。用于增量采集，避免季度末 800 只全量重拉。
+    """
+    from datetime import date
+    d = day or date.today()
+    if d >= date(d.year, 10, 31):
+        return f"{d.year}-09-30"
+    if d >= date(d.year, 8, 31):
+        return f"{d.year}-06-30"
+    if d >= date(d.year, 4, 30):
+        return f"{d.year}-03-31"
+    return f"{d.year - 1}-09-30"
+
+
 def collect_historical_financial_data(all_stocks: list[dict],
                                       force_full: bool = False,
                                       incremental_days: int = 60) -> dict:
@@ -799,7 +816,8 @@ def collect_historical_financial_data(all_stocks: list[dict],
 
     all_stocks: 候选股列表（筛选过的）
     force_full: 为 True 时全量重新采集所有候选股（适合每周/数据修复）
-    incremental_days: 增量模式下，若最新报告期距今天数超过此阈值则重新采集
+    incremental_days: 保留兼容；陈旧判断已改用 expected_latest_report()
+    （按披露截止日，避免季度末全量重拉）
     返回: {stock_code: True} 表示获取成功的股票
     """
     from datetime import datetime, timedelta
@@ -825,6 +843,7 @@ def collect_historical_financial_data(all_stocks: list[dict],
         filled_all = dao.get_deep_field_dates(codes, EM_DEEP_FIELDS)
         periods_all = dao.get_report_dates(codes)
         cooled = dao.get_backfill_marks(EM_DEEP_TASK, codes)
+        expected = expected_latest_report(today.date())
         todo = []
         for s in all_stocks:
             code = s['code']
@@ -833,12 +852,9 @@ def collect_historical_financial_data(all_stocks: list[dict],
                 stale_added += 1
                 todo.append(s)
                 continue
-            try:
-                latest_dt = datetime.strptime(latest, "%Y-%m-%d")
-                stale = (today - latest_dt).days > incremental_days
-            except Exception:
-                stale = True
-            if stale:
+            # 2026-11-30：不再用"距今天数 >60"，改用"是否落后于本应披露的
+            # 最新报告期"。否则 09-30 报告在 11-30 刚好 61 天，800 只全部重拉。
+            if latest < expected:
                 stale_added += 1
                 todo.append(s)
                 continue
