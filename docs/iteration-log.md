@@ -170,11 +170,11 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 ### 2026-11-30（交易日：plan #24 执行；:8081 engine 健康假红修复）
 
 - **plan #24 执行**：09:30 done，买入 **000848 100@7.43**；持仓 000792 400 / 603979 100 / 000848 200；live 总资产 97,119.31（data_asof 11-27）。`check_paper_agent` 绿。
-- **运维问题**：:8081 `/api/health` 在 13:10 报 `unhealthy: engine`（since_due 15021s，阈值 300s）。根因：v0.12 心跳默认要求 engine 每分钟一跳，但母侧 `engine.enabled=false`、cron 没有 engine 任务；09:00–15:59 必然假红。
-- **修复**：`scripts/install_mother_agent_cron.sh` 增加第 10 条 `paper_trading.engine --once`（09–15 每分钟；`enabled=false` 只判定/写心跳，不成交）。手动跑一次后 `healthy=true`；安装后 `--check` 十条齐全，09:30 后新增成交 0。识别键限定母侧 `logs/engine.log`，避免误匹配 :8080。
-- **注意**：母侧 cron 现为 **10 条**；engine 行为仍受 `engine.enabled=false` 约束，不会开盘中自动交易。`ops check` red 0、warn 1（`600036/600887/600900` qfq 锚点不一致，子项目侧，待核）。
-- **上游**：已提 **[paper-trading#8](https://github.com/oldfunk/paper-trading/issues/8)**（health 未考虑 engine 关闭，第二实例假红），由子项目决定修复/合并；母侧 cron 仅绕过，不代改 subproject。
-- **门禁**：母 **1617** 全绿；vendor 本次 **1106/1107**（`test_ops_t126` 依赖 cwd 的 `var/heartbeat.json`，母 gate 根目录读不到，属环境隔离问题，不阻塞）。
+- **流水线异常慢（已修）**：15:30 启动，16:59 才完成筛选。根因：财务增量用“距今天数 >60”，09-30 报告在 11-30 正好 61 天，800 只候选全部重拉。修复：`expected_latest_report()` 按披露截止日判断（Q1 04-30 / H1 08-31 / Q3 10-31 / 年报次年 04-30）；下一交易日不再全量重拉。今日进程仍跑旧代码，需 19:00 后重启生效。
+- **运维问题**：:8081 `/api/health` 在 13:10 报 `unhealthy: engine`。根因：v0.12 心跳默认要求 engine 每分钟一跳，但母侧 `engine.enabled=false`、cron 没有 engine 任务；09:00–15:59 必然假红。
+- **上游修复**：提 **[paper-trading#8](https://github.com/oldfunk/paper-trading/issues/8)**；子项目当天发 **v0.12.1**（engine 关闭时标 `disabled`、不要求心跳），issue 已关闭。母侧临时 engine `--once` cron 已移除，恢复 **9 条**；`healthy=true`。
+- **注意**：`ops check` red 0、warn 1（`600036/600887/600900` qfq 锚点不一致，子项目侧，待核）。
+- **门禁**：母 **1619** / vendor **1111**（v0.12.1 修复后全绿；此前 vendor 1106 的 T126 cwd 问题随 v0.12.1 修复）。
 
 ### 2026-11-28（R4-lite：研究助手设置 + 实验复核）
 
