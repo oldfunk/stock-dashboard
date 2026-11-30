@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # 安装/核对母项目合并树（:8081）的 AI 交易员 cron（2026-11-19 立）。
 #
 # 为什么有这个脚本：这段运行时配置过去只存在于 nec 的 crontab 里。
@@ -64,7 +64,7 @@ KEYS=("scheme mother agent tick" "scheme mother agent tick"
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
       "5 17 * * 1-5 cd" "35 17 * * 1-5 cd"
-      "paper_trading.engine --once")
+      "paper_trading.engine --once --json >> logs/engine.log")
 
 cur="$(crontab -l 2>/dev/null || true)"
 missing=()
