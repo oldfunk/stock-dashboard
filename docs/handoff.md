@@ -23,7 +23,7 @@
 - **纸盘（11-30 盘中）**：plan #24 09:30 done，买入 **000848 100@7.43**，现持仓 000792 400 / 603979 100 / 000848 200；live 总资产 97,119.31（data_asof 11-27），11-27 收盘 NAV 97,125.32（-2.87%）。
 - **今日流水线异常慢（已修）**：15:30 启动，16:59 才完成筛选；根因是财务增量用“距今天数 >60”，09-30 报告在 11-30 正好 61 天，800 只候选全部重拉。已改为按“本应披露的最新报告期”判断（`expected_latest_report`），下一交易日不再全量重拉；今日进程仍跑旧代码，需 19:00 后重启生效。
 - **:8081 健康条假红已由子项目修复**：v0.12.1（issue #8 关闭）让 `engine.enabled=false` 时 engine 标 `disabled`、不要求心跳；母侧临时 engine 绕过 cron 已移除，现为 **10 条**（含盘中分钟线采集），`healthy=true`。
-- **分时/实时估值已补**：新增 `scripts/minute_sync_mother.sh` + 盘中每 5 分钟 cron，只采持仓分钟线；`:8081 /api/intraday` 由 `available=false` 变为有曲线，`overview.today_pnl` 可估算（estimated=true）。
+- **分时/实时估值已补**：新增 `scripts/minute_sync_mother.sh` + 盘中每 5 分钟 cron，只采持仓分钟线；`:8081 /api/intraday` 由 `available=false` 变为有曲线，`overview.today_pnl` 可估算（estimated=true）。上游已提 **[paper-trading#9](https://github.com/oldfunk/paper-trading/issues/9)**（第二实例 minute 采集/空态），由子项目优化。
 - 门禁母 **1619** / vendor **1111**；基线已更新；母套件超时下限 900s。
 - **vendor v0.12.1 已合流（2026-11-30）**：修复 issue #8（engine 关闭时 health 假红），vendor 用例 1107 → **1111**；母侧 engine 绕过 cron 已移除，当前 10 条（含分钟线）；:8081 由子项目更新到 v0.12.1。
 - **vendor v0.12.0 已合流（2026-11-28 晚）**：远端 main 的 `paper-trading v0.12.0`（squash 032b896..0091b9b）合入 nightly，无冲突；vendor 用例 996 → **1107**。v0.12.0 的 `test_audit_passes_local_secrets` 要求 secrets 0600，gate 仅对 vendor 套件用 umask 077，vendor 1107 全绿；母侧功能不受影响。:8081 生产进程仍归子项目，母方未重启/未改其配置。

@@ -173,7 +173,7 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **用户问题：有交易记录但无分时线/实时营收**。根因不是图表 bug：母侧第二实例没有分钟线采集 cron，`/api/intraday` 返回 `available=false`；`overview.today_pnl` 因缺当日分钟/raw 价格为 null（`estimated=true` 但不估算）。实时 `/api/quotes` 有价，但组合估值按分钟/收盘口径。
 - **修复**：新增 `scripts/minute_sync_mother.sh`（只采当前持仓）+ 盘中每 5 分钟 cron（09–11、13–15）；手动同步 000848 后 `/api/intraday` 立即有曲线，`overview.today_pnl=-10.18`（estimated=true），`prices_ready=true`。cron 恢复/扩为 **10 条**。
 - **观察**：plan #25 生成于 11-30 16:53，11-30 AI 分析 18:33 才完成；计划写“持有”，执行时用更新的 AVOID 强制卖出。计划与执行的信号时点不一致，需后续评估（可能要让计划窗口等当日 AI 分析完成，或把执行信号冻结到计划快照）。
-- **注意**：盘中实时 P&L 是估算值，最终以 15:30 后 raw/20:50 NAV 为准。
+- **注意**：盘中实时 P&L 是估算值，最终以 15:30 后 raw/20:50 NAV 为准。上游已提 **[paper-trading#9](https://github.com/oldfunk/paper-trading/issues/9)**（第二实例 minute 采集缺口/分时空图），由子项目决定优化。
 
 ### 2026-11-30（交易日：plan #24 执行；:8081 engine 健康假红修复）
 
