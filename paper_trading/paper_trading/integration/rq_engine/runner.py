@@ -239,6 +239,8 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                  frequency: str = "1d",           # M3b："1m" = 5 分钟 bar 驱动分钟会话
                  init_positions: Optional[dict] = None,   # M3b：期初持仓（账本对齐）
                  init_frozen: Optional[dict] = None,      # M3b：期初冻结量（T+1 对齐）
+                 slippage: float = 0.0,
+                 slippage_model: str = "PriceRatioSlippage",
                  extra: Optional[dict] = None) -> dict:
     """一个模拟日的 rqalpha 配置（纯函数，便于离线测试）。
 
@@ -290,7 +292,8 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                 "matching_type": matching_type,   # §5.4：raw 无成交额口径 → 只用 current_bar
                 "price_limit": True,              # AGENTS 合规表 #4/#5/#6
                 "volume_limit": True,
-                "slippage": 0,
+                "slippage": float(slippage or 0.0),
+                "slippage_model": slippage_model,
             },
             "ptpaper": {
                 "enabled": True,

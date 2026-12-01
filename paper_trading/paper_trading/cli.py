@@ -317,6 +317,8 @@ class TradingBridge:
             news_limit=max(0, int(agent_kwargs.get("news_limit", 12))),
             news_timeout_sec=float(agent_kwargs.get("news_timeout_sec", 15.0)),
             health_policy=str(agent_kwargs.get("health_policy", "advisory")),
+            summary_rework_attempts=max(
+                0, int(agent_kwargs.get("summary_rework_attempts", 1))),
             context_budget=max(1000, int(agent_kwargs.get("context_budget", 8000))),
         )
 
@@ -2777,8 +2779,11 @@ def main() -> None:
             today = args.today or _date.today().isoformat()
             syms, note, _, _ = _resolve_syms(bridge, args)
             hb_path = getattr(args, "heartbeat", None) or None
-            executor = _ld.executor_from_config(
-                load_engine_config(getattr(bridge, "config_path", None)))
+            _engine_cfg = load_engine_config(
+                getattr(bridge, "config_path", None))
+            executor = _ld.executor_from_config(_engine_cfg)
+            raw_gate = (bool(_engine_cfg.get("enabled"))
+                        or executor == "rqalpha")
             if m3_cmd == "daily-check":
                 from paper_trading.utils import daily_check as _dc
 
@@ -2794,7 +2799,7 @@ def main() -> None:
                     today=today, cfg=bridge.broker.config, days=args.days,
                     heartbeat_path=(_PP(hb_path) if hb_path else None),
                     executor=executor, state_dir=state_dir,
-                    work_expected=(expect == "yes"))
+                    work_expected=(expect == "yes"), raw_gate=raw_gate)
                 res["pool_source"] = note
                 res["state_dir"] = state_dir
                 if getattr(args, "json", False):
@@ -2810,7 +2815,7 @@ def main() -> None:
                                  symbols=syms, today=today,
                                  cfg=bridge.broker.config, days=args.days,
                                  heartbeat_path=(_PP(hb_path) if hb_path else None),
-                                 executor=executor)
+                                 executor=executor, raw_gate=raw_gate)
             res["pool_source"] = note
             if getattr(args, "money_only", False):
                 res["items"] = [i for i in res["items"] if i["money"]]
@@ -3313,6 +3318,14 @@ def main() -> None:
                 emit(r, ok=not r.get("error"), error=r.get("error"))
                 return
             if args.engine_command in ("optimize", "walkforward"):
+                engine_name = str(cfg.get("backtest_engine") or "legacy")
+                bundle = (getattr(args, "bundle", None)
+                          or str(Path.home() / ".rqalpha" / "bundle"))
+                if engine_name == "rqalpha" and args.grid in INTRADAY_GRIDS:
+                    emit(None, ok=False,
+                         error="rqalpha optimize/walkforward P3 只支持日线网格；"
+                               "日内网格请用 backtest_engine=legacy")
+                    sys.exit(2)
                 days_n = int(args.days)
                 syms = list(args.symbols or [])
                 for r0 in (cfg.get("rules") or []):
@@ -3325,7 +3338,12 @@ def main() -> None:
                 qfq_gate = _qfq_gate(syms, days_n)
                 bars_by_sym, all_days = {}, set()
                 for s in syms:
-                    bars = bridge.data_db.get_bars(s, limit=days_n + 10)
+                    if engine_name == "rqalpha":
+                        bars = bridge.data_db.get_raw_bars(s, limit=days_n + 10)
+                    else:
+                        bars = (bridge.get_bars(s, limit=days_n + 10)
+                                if hasattr(bridge, "get_bars")
+                                else bridge.data_db.get_bars(s, limit=days_n + 10))
                     if bars:
                         bars_by_sym[s] = bars
                         all_days.update(b.timestamp.date().isoformat() for b in bars)
@@ -3351,13 +3369,21 @@ def main() -> None:
                                        initial_cash=args.cash, top=args.top,
                                        split=args.split,
                                        slippage_fixed=slip_fixed, risk=risk_cfg,
-                                       minutes_by_day=grid_minutes)
+                                       minutes_by_day=grid_minutes,
+                                       engine=engine_name,
+                                       data_db=str(getattr(bridge.data_db,
+                                                           "db_path", "data.db")),
+                                       bundle=bundle, fee_cfg=tcfg)
                 else:
                     out = grid_search(cfg, bars_by_sym, grid_days,
                                       args.grid, syms, value=args.value, fee=fee,
                                       initial_cash=args.cash, top=args.top,
                                       slippage_fixed=slip_fixed, risk=risk_cfg,
-                                      minutes_by_day=grid_minutes)
+                                      minutes_by_day=grid_minutes,
+                                      engine=engine_name,
+                                      data_db=str(getattr(bridge.data_db,
+                                                          "db_path", "data.db")),
+                                      bundle=bundle, fee_cfg=tcfg)
                 # M2 可复现：网格/前向的全部变体共用同一数据快照，绑一次哈希
                 from paper_trading.engine.provenance import bars_fingerprint
 
@@ -3378,10 +3404,18 @@ def main() -> None:
             if not syms:
                 emit(None, ok=False, error="规则集为空或未指定 --symbols")
                 sys.exit(2)
+            engine_name = str(cfg.get("backtest_engine") or "legacy")
             qfq_gate = _qfq_gate(syms, args.days)
             bars_by_sym, all_days = {}, set()
             for s in syms:
-                bars = bridge.data_db.get_bars(s, limit=max(args.days, 30) + 5)
+                if engine_name == "rqalpha":
+                    bars = bridge.data_db.get_raw_bars(
+                        s, limit=max(args.days, 30) + 5)
+                else:
+                    bars = (bridge.get_bars(s, limit=max(args.days, 30) + 5)
+                            if hasattr(bridge, "get_bars")
+                            else bridge.data_db.get_bars(
+                                s, limit=max(args.days, 30) + 5))
                 if bars:
                     bars_by_sym[s] = bars
                     all_days.update(b.timestamp.date().isoformat() for b in bars)
@@ -3399,12 +3433,30 @@ def main() -> None:
                    for r in (cfg.get("rules") or [])):
                 minutes_by_day = load_minutes(bridge.data_db, syms, days)
             # 回测默认口径 = 实盘：固定滑点 + 同一组仓位上限（config.yaml）
-            res = Backtester(cfg, fee=fee,
-                             slippage_pct=args.slippage_pct,
-                             slippage_fixed=float(tcfg.slippage_fixed),
-                             risk=risk_cfg).run(
-                                 bars_by_sym, days, initial_cash=args.cash,
-                                 minutes_by_day=minutes_by_day)
+            if engine_name == "rqalpha":
+                if minutes_by_day:
+                    emit(None, ok=False,
+                         error="rqalpha 回测 P1 只支持日线规则；"
+                               "日内规则接线在 P2")
+                    sys.exit(2)
+                from paper_trading.engine.rq_backtest import RqBacktester
+
+                res = RqBacktester(
+                    cfg, fee=fee, fee_cfg=tcfg,
+                    slippage_pct=args.slippage_pct,
+                    slippage_fixed=float(tcfg.slippage_fixed),
+                    risk=risk_cfg,
+                    data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
+                    bundle=(getattr(args, "bundle", None)
+                            or str(Path.home() / ".rqalpha" / "bundle")),
+                ).run(bars_by_sym, days, initial_cash=args.cash)
+            else:
+                res = Backtester(cfg, fee=fee,
+                                 slippage_pct=args.slippage_pct,
+                                 slippage_fixed=float(tcfg.slippage_fixed),
+                                 risk=risk_cfg).run(
+                                     bars_by_sym, days, initial_cash=args.cash,
+                                     minutes_by_day=minutes_by_day)
             m = metrics(res, len(days))
             m["qfq_gate"] = qfq_gate
             m["trades_detail"] = res.trades[-50:]

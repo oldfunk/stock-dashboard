@@ -67,6 +67,7 @@ class BacktestResult:
     total_fees: float = 0.0
     skipped: list[dict] = field(default_factory=list)
     per_rule: dict[str, dict] = field(default_factory=dict)
+    signals: list[dict] = field(default_factory=list)  # T 日收盘产生的待执行信号
     intraday_days: int = 0          # 有分钟线并重放了日内规则的天数（0=未重放）
     fingerprint: dict = field(default_factory=dict)   # 数据/参数指纹（M2 可复现）
 
@@ -212,6 +213,11 @@ class Backtester:
         day_pos = {d: i for i, d in enumerate(days)}
 
         for day in days:
+            # 日内报单/成交上限必须**按日重置**（2026-12-01 P1 parity 发现：
+            # 旧实现只在外层初始化一次，阈值实际变成“整个回测累计上限”，
+            # 第 6 笔之后所有信号都被静默跳过）。
+            day_orders = 0
+            day_turnover = 0.0
             # px：当日真实收盘（没有就不成交）；px_last：沿用最近一次有效收盘（算市值用）
             # prev_px：**昨日及更早**的最后收盘（涨跌停判定；不能拿今日收盘判今日）
             px = {s: px_idx[s].get(day) for s in bars_by_sym}
@@ -387,6 +393,10 @@ class Backtester:
                         it = evaluate(r, ctx)
                         if it:
                             pending.append((rid, it, next_day))
+                            res.signals.append({
+                                "day": day, "rule": rid, "symbol": sym,
+                                "side": it.side, "reason": it.reason,
+                                "exec_day": next_day})
                             break
 
         res.start = days[0] if days else ""

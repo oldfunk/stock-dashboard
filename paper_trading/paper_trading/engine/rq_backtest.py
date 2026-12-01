@@ -1,0 +1,503 @@
+"""P1：rqalpha 日线回测适配器（自研 L1 → rqalpha）。
+
+边界：
+- **策略层仍用自研** `engine.rules.evaluate`：T 日收盘产生 pending；
+- **撮合/费用/持仓/现金/T+1** 交给 rqalpha（`sys_simulation` + 费用 overlay）；
+- T+1 开盘：`handle_bar` 只记信号，下一交易日 `open_auction` 下单
+  （G1-2 已验证：BAR 事件按 `open_auction=True` 用日线 open 成交）。
+
+这是 P1 的**单标的/组合对照**实现，默认不接生产；`engine.backtest_engine`
+开关切到 `rqalpha` 才走这里。
+
+注意：
+- rqalpha 日线 `matching_type=next_bar` 会被强制成 `current_bar`；
+  所以本适配器只用 `open_auction` 表达 T+1 开盘，`handle_bar` 不下单。
+- `sys_simulation.slippage_model` 默认 `TickSizeSlippage` + `rate=fixed/0.01`
+  来复现自研的固定 0.01 滑点；百分比滑点走 `PriceRatioSlippage`。
+  两者同时配置时以固定滑点为准（P1 只对照现网默认 `use_slippage_pct=false`）。
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from paper_trading.broker.paper_broker import PaperBroker
+from paper_trading.engine.backtest import BacktestResult, FeeModel
+from paper_trading.engine.rules import PositionView, RuleContext, evaluate, size_for_value
+from paper_trading.models import Position, Signal, SignalType
+from paper_trading.risk.risk_manager import RiskManager
+
+RISK_DEFAULTS = {
+    "max_single_order_value": 30000.0, "max_position_pct": 0.3,
+    "max_total_position_pct": 0.95, "max_drawdown_pct": 0.2,
+}
+
+
+class RqBacktester:
+    """rqalpha 日线回测：自研规则评估 + 框架撮合。"""
+
+    def __init__(self, cfg: dict, *, fee: Optional[FeeModel] = None,
+                 fee_cfg=None, slippage_pct: float = 0.0,
+                 slippage_fixed: float = 0.01,
+                 risk: Optional[dict] = None,
+                 data_db: str = "data.db",
+                 bundle: Optional[str] = None,
+                 require_bands: bool = True) -> None:
+        self.cfg = cfg
+        self.fee = fee or FeeModel()
+        self.fee_cfg = fee_cfg
+        self.slippage_pct = float(slippage_pct or 0.0)
+        self.slippage_fixed = float(slippage_fixed or 0.0)
+        self.data_db = str(data_db)
+        self.bundle = bundle or str(Path.home() / ".rqalpha" / "bundle")
+        self.require_bands = bool(require_bands)
+        self.risk = None
+        self._risk_cfg = None
+        if risk != {}:
+            self._risk_cfg = {**RISK_DEFAULTS, **(risk or {})}
+            self.risk = RiskManager(**self._risk_cfg)
+
+        self.rules = [r for r in (cfg.get("rules") or [])
+                      if isinstance(r, dict) and r.get("enabled") is not False]
+        self.rule_by_id = {str(r.get("id")): r for r in self.rules}
+        self.min_ticket = float(cfg.get("min_ticket_cny") or 0.0)
+        self.max_orders = int(cfg.get("max_orders_per_day") or 0) or 10 ** 9
+        self.max_turnover = (float(cfg.get("max_turnover_per_day") or 0.0)
+                             or float("inf"))
+        self.day_orders = 0
+        self.day_turnover = 0.0
+
+        self.pending: list[tuple[str, object, str]] = []
+        self.order_map: dict[str, tuple[str, object]] = {}
+        self.skipped: list[dict] = []
+        self.equity_curve: list[dict] = []
+        self.trades: list[dict] = []
+        self.signals: list[dict] = []
+        self.per_rule: dict[str, dict] = {}
+        self.entry_day: dict[str, str] = {}
+        self.peak: dict[str, float] = {}
+        self.prev_close: dict[str, float] = {}
+        self.fired_today: set[str] = set()
+        self.fired_day = ""
+        self.days: list[str] = []
+        self.day_pos: dict[str, int] = {}
+        self.bars_by_sym: dict[str, list] = {}
+        self.bar_idx: dict[str, dict] = {}
+        self.px_idx: dict[str, dict] = {}
+
+    # ---------- 口径工具 ----------
+
+    def _exec_price(self, ref: float, side: str) -> float:
+        px = ref + (self.slippage_fixed if side == "buy" else -self.slippage_fixed)
+        if self.slippage_pct:
+            px *= (1.0 + self.slippage_pct if side == "buy"
+                   else 1.0 - self.slippage_pct)
+        return round(px, 2)
+
+    def _slippage_config(self) -> tuple[str, float]:
+        if self.slippage_fixed > 0:
+            # A 股 tick_size=0.01；rate=固定滑点/tick
+            return "TickSizeSlippage", round(self.slippage_fixed / 0.01, 6)
+        if self.slippage_pct > 0:
+            return "PriceRatioSlippage", self.slippage_pct
+        return "PriceRatioSlippage", 0.0
+
+    def _closes_until(self, bars: list, day: str) -> list[float]:
+        return [float(b.close) for b in bars
+                if b.timestamp.date().isoformat() <= day]
+
+    def _positions_for_risk(self, context) -> dict:
+        out = {}
+        for obid, p in context.portfolio.positions.items():
+            q = int(getattr(p, "quantity", 0) or 0)
+            if q <= 0:
+                continue
+            sym = self._sym(obid)
+            out[sym] = Position(
+                symbol=sym, total_volume=q,
+                available_volume=int(getattr(p, "sellable", q) or 0),
+                avg_cost=float(getattr(p, "avg_price", 0) or 0.0),
+                last_update=datetime.now())
+        return out
+
+    @staticmethod
+    def _sym(order_book_id: str) -> str:
+        from paper_trading.integration.rq_engine.store import to_symbol
+
+        return to_symbol(str(order_book_id))
+
+    def _risk_reject(self, context, side: str, sym: str, vol: int,
+                     price: float) -> str:
+        if self.risk is None:
+            return ""
+        positions = self._positions_for_risk(context)
+        prices = {}
+        for obid, p in context.portfolio.positions.items():
+            prices[self._sym(obid)] = float(
+                getattr(p, "last_price", 0) or 0.0)
+        prices[sym] = price
+        sig = Signal(symbol=sym,
+                     direction=SignalType.BUY if side == "buy" else SignalType.SELL,
+                     volume=vol, price=price)
+        ok, why = self.risk.check_signal(
+            sig, price, float(context.portfolio.cash), positions,
+            float(context.portfolio.total_value), prices=prices)
+        return "" if ok else why
+
+    # ---------- 规则信号 ----------
+
+    def _rule_symbols(self, rule: dict) -> list[str]:
+        syms = [str(s) for s in (rule.get("symbols")
+                                 or [rule.get("symbol")] or [])]
+        if not syms and str(self.cfg.get("universe") or "") == "auto":
+            syms = sorted(self.bars_by_sym)
+        return syms
+
+    def _on_bar(self, context, bar_dict) -> None:
+        day = context.now.date().isoformat()
+        if day not in self.day_pos:
+            return
+        # 今日收盘/峰值（规则判定用今日定稿）
+        for sym, bars in self.bars_by_sym.items():
+            b = self.bar_idx.get(sym, {}).get(day)
+            if not b:
+                continue
+            self.prev_close[sym] = float(b.close)
+            self.peak[sym] = max(self.peak.get(sym, 0.0),
+                                 float(b.high or b.close or 0.0))
+
+        if day == self.days[-1]:
+            return
+        next_day = self.days[self.day_pos[day] + 1]
+        for r in self.rules:
+            rid = str(r.get("id"))
+            for sym in self._rule_symbols(r):
+                bars = self.bars_by_sym.get(sym) or []
+                closes = self._closes_until(bars, day)
+                if len(closes) < 2:
+                    continue
+                b = self.bar_idx.get(sym, {}).get(day)
+                if not b:
+                    continue
+                obid = self._obid(sym)
+                p = context.portfolio.positions.get(obid)
+                qty = int(getattr(p, "quantity", 0) or 0) if p else 0
+                if qty > 0 and not self.entry_day.get(sym):
+                    self.entry_day[sym] = day
+                view = PositionView(
+                    symbol=sym, total_volume=qty,
+                    available_volume=int(getattr(p, "sellable", 0) or 0) if p else 0,
+                    avg_cost=float(getattr(p, "avg_price", 0) or 0.0) if p else 0.0,
+                    entry_day=self.entry_day.get(sym, ""),
+                    peak_price=self.peak.get(sym, 0.0))
+                ctx = RuleContext(
+                    now=f"{day}T15:00:00", day=day, symbol=sym,
+                    price=float(closes[-1]), prev_close=float(closes[-2]),
+                    day_high=float(b.high or 0.0), day_low=float(b.low or 0.0),
+                    closes=closes, position=view,
+                    trading_days_held=max(0, self.day_pos[day]
+                                          - self.day_pos.get(view.entry_day,
+                                                             self.day_pos[day])))
+                it = evaluate(r, ctx)
+                if it:
+                    self.pending.append((rid, it, next_day))
+                    self.signals.append({
+                        "day": day, "rule": rid, "symbol": sym,
+                        "side": it.side, "reason": it.reason,
+                        "exec_day": next_day})
+                    break
+
+    # ---------- T+1 开盘执行 ----------
+
+    def _on_open_auction(self, context, bar_dict) -> None:
+        from rqalpha.api import order_shares
+
+        day = context.now.date().isoformat()
+        if self.fired_day != day:
+            self.fired_day = day
+            self.fired_today = set()
+            self.day_orders = 0
+            self.day_turnover = 0.0
+        for rid, it, exec_day in list(self.pending):
+            if exec_day != day:
+                continue
+            rule = self.rule_by_id.get(rid) or {}
+            sym = str(it.symbol)
+            obid = self._obid(sym)
+            try:
+                bar = bar_dict[obid]
+            except (KeyError, TypeError):
+                bar = None
+            if bar is None:
+                self.skipped.append({"day": day, "symbol": sym,
+                                     "why": "停牌/无当日K线，不成交"})
+                continue
+            ref = float(bar.open or 0.0)
+            if ref <= 0:
+                continue
+            prev = float(self.prev_close.get(sym) or 0.0)
+            if prev > 0:
+                lim = PaperBroker.limit_pct_for(sym)
+                if it.side == "buy" and ref >= prev * (1 + lim) - 0.005:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "开盘涨停，保守不成交"})
+                    continue
+                if it.side == "sell" and ref <= prev * (1 - lim) + 0.005:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "开盘跌停，保守不成交"})
+                    continue
+            price = self._exec_price(ref, it.side)
+            act = rule.get("action") or {}
+            if it.side == "buy":
+                value = float(act.get("value") or 0) or 10000.0
+                if value < self.min_ticket:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "低于最小下单金额"})
+                    continue
+                vol = size_for_value(price, value)
+                if vol <= 0:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "金额不足一手"})
+                    continue
+            else:
+                p = context.portfolio.positions.get(obid)
+                avail = int(getattr(p, "sellable", 0) or 0) if p else 0
+                if avail <= 0:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "无可卖持仓（T+1 或空仓）"})
+                    continue
+                vol = avail if (it.all_out or act.get("all")) else min(
+                    int(act.get("volume") or 0) or avail, avail)
+                vol = (vol // 100) * 100
+                if vol <= 0:
+                    continue
+            if (self.day_orders >= self.max_orders
+                    or self.day_turnover >= self.max_turnover):
+                self.skipped.append({"day": day, "symbol": sym,
+                                     "why": "日内上限"})
+                continue
+            why = self._risk_reject(context, it.side, sym, vol, price)
+            if why:
+                self.skipped.append({"day": day, "symbol": sym,
+                                     "why": f"风控拒绝：{why}"})
+                continue
+            order = order_shares(obid, vol if it.side == "buy" else -vol)
+            if order is None:
+                self.skipped.append({"day": day, "symbol": sym,
+                                     "why": "框架拒单（order=None）"})
+                continue
+            oid = str(getattr(order, "order_id", ""))
+            if oid:
+                self.order_map[oid] = (rid, it)
+            self.day_orders += 1
+            self.day_turnover += price * vol
+            once = bool(rule.get("once", True))
+            if once:
+                self.fired_today.add(rid)
+        self.pending = [p for p in self.pending if p[2] != day]
+
+    # ---------- 收盘记账 ----------
+
+    def _on_after_trading(self, context) -> None:
+        day = context.now.date().isoformat()
+        pf = context.portfolio
+        self.equity_curve.append({
+            "day": day,
+            "cash": round(float(pf.cash), 2),
+            "market_value": round(float(pf.market_value), 2),
+            "equity": round(float(pf.total_value), 2),
+        })
+        for obid, p in pf.positions.items():
+            sym = self._sym(obid)
+            q = int(getattr(p, "quantity", 0) or 0)
+            if q > 0:
+                if not self.entry_day.get(sym):
+                    self.entry_day[sym] = day
+            else:
+                self.entry_day.pop(sym, None)
+                self.peak.pop(sym, None)
+
+    @staticmethod
+    def _obid(sym: str) -> str:
+        from paper_trading.integration.rq_engine.store import to_order_book_id
+
+        return to_order_book_id(str(sym))
+
+    # ---------- 主入口 ----------
+
+    def run(self, bars_by_sym: dict[str, list], days: list[str],
+            initial_cash: float = 100000.0,
+            minutes_by_day: Optional[dict] = None) -> BacktestResult:
+        if not bars_by_sym or not days:
+            return BacktestResult(initial_cash=initial_cash)
+        if minutes_by_day:
+            raise NotImplementedError(
+                "rqalpha 回测适配器 P1 只支持日线规则；日内规则见 P2")
+        try:
+            from rqalpha import run_func
+        except ImportError as exc:
+            raise RuntimeError(f"rqalpha 不可用：{exc}") from exc
+
+        from paper_trading.integration.rq_engine.runner import (
+            _register_mod, build_config,
+        )
+
+        self.bars_by_sym = bars_by_sym
+        self.days = list(days)
+        self.day_pos = {d: i for i, d in enumerate(self.days)}
+        self.bar_idx = {
+            s: {b.timestamp.date().isoformat(): b for b in bars}
+            for s, bars in bars_by_sym.items()
+        }
+        self.px_idx = {
+            s: {b.timestamp.date().isoformat(): float(b.close) for b in bars}
+            for s, bars in bars_by_sym.items()
+        }
+        self.pending = []
+        self.order_map = {}
+        self.skipped = []
+        self.equity_curve = []
+        self.trades = []
+        self.signals = []
+        self.per_rule = {}
+        self.entry_day = {}
+        self.peak = {}
+        self.prev_close = {}
+        self.fired_today = set()
+        self.fired_day = ""
+
+        _register_mod()
+        tmp = Path(tempfile.mkdtemp(prefix="pt-rq-backtest-"))
+        ev_path = str(tmp / "evidence.json")
+        model, rate = self._slippage_config()
+        cfg = build_config(
+            today=self.days[-1], data_db=self.data_db, bundle=self.bundle,
+            symbols=sorted(bars_by_sym), init_cash=initial_cash,
+            state_dir="", evidence=ev_path,
+            require_bands=self.require_bands,
+            require_today_reference=False, ledger=False, frequency="1d",
+            fee=self.fee_cfg, slippage=rate, slippage_model=model)
+        cfg["base"]["start_date"] = self.days[0]
+        cfg["base"]["end_date"] = self.days[-1]
+        cfg["base"]["run_type"] = "p"
+        cfg["base"]["persist"] = False
+        cfg["mod"]["ptpaper"]["today"] = self.days[-1]
+        cfg["mod"]["ptpaper"]["state_dir"] = ""
+        cfg["mod"]["ptpaper"]["ledger"] = False
+        cfg["mod"]["ptpaper"]["evidence"] = ev_path
+        cfg["mod"]["sys_analyser"]["enabled"] = False
+        # 显式限价/涨跌停检查在策略层做；框架侧关掉 volume/price limit 以免双重口径
+        cfg["mod"]["sys_simulation"]["price_limit"] = False
+        cfg["mod"]["sys_simulation"]["volume_limit"] = False
+        cfg["mod"]["sys_simulation"]["matching_type"] = "current_bar"
+
+        def init(context):
+            return None
+
+        def handle_bar(context, bar_dict):
+            self._on_bar(context, bar_dict)
+
+        def open_auction(context, bar_dict):
+            self._on_open_auction(context, bar_dict)
+
+        def after_trading(context):
+            self._on_after_trading(context)
+
+        try:
+            run_func(config=cfg, init=init, handle_bar=handle_bar,
+                     open_auction=open_auction,
+                     after_trading=after_trading)
+        except BaseException as exc:                 # noqa: BLE001
+            raise RuntimeError(f"rqalpha 回测失败：{type(exc).__name__}: {exc}") from exc
+
+        self._load_evidence(ev_path)
+        res = BacktestResult(
+            start=self.days[0], end=self.days[-1],
+            initial_cash=float(initial_cash),
+            final_equity=(self.equity_curve[-1]["equity"]
+                          if self.equity_curve else float(initial_cash)),
+            equity_curve=self.equity_curve,
+            trades=self.trades,
+            total_fees=round(sum(
+                float(t.get("commission") or 0)
+                + float(t.get("stamp_duty") or 0)
+                + float(t.get("transfer_fee") or 0)
+                for t in self.trades), 2),
+            skipped=self.skipped,
+            per_rule=self.per_rule,
+            signals=self.signals,
+            intraday_days=0,
+        )
+        try:
+            from paper_trading.engine.provenance import backtest_fingerprint
+
+            res.fingerprint = backtest_fingerprint(
+                bars_by_sym=bars_by_sym, days=days, cfg=self.cfg,
+                fee=self.fee, slippage_pct=self.slippage_pct,
+                slippage_fixed=self.slippage_fixed,
+                risk_cfg=self._risk_cfg, initial_cash=initial_cash,
+                minutes_by_day=None)
+            res.fingerprint["engine"] = "rqalpha"
+            res.fingerprint["matching"] = "open_auction"
+        except Exception:                           # noqa: BLE001
+            res.fingerprint = {"engine": "rqalpha"}
+        return res
+
+    def _load_evidence(self, path: str) -> None:
+        p = Path(path)
+        if not p.exists():
+            return
+        try:
+            ev = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        shadow: dict[str, dict] = {}
+        for t in ev.get("trades") or []:
+            sym = self._sym(t.get("symbol") or "")
+            side = str(t.get("side") or "").lower()
+            vol = int(t.get("volume") or 0)
+            px = float(t.get("price") or 0.0)
+            comm = float(t.get("commission") or 0.0)
+            stamp = float(t.get("tax") or 0.0)
+            transfer = float(t.get("other_fees") or 0.0)
+            fees = comm + stamp + transfer
+            p = shadow.setdefault(sym, {"vol": 0, "avg": 0.0})
+            pnl = None
+            if side == "buy":
+                newvol = p["vol"] + vol
+                p["avg"] = ((p["avg"] * p["vol"] + px * vol + fees) / newvol
+                            if newvol else 0.0)
+                p["vol"] = newvol
+            else:
+                pnl = round((px * vol - fees) - p["avg"] * vol, 2)
+                p["vol"] = max(0, p["vol"] - vol)
+            oid = str(t.get("order_id") or "")
+            rid = (self.order_map.get(oid) or ("", None))[0]
+            rec = {
+                "day": str(t.get("datetime") or "")[:10],
+                "symbol": sym, "side": side, "volume": vol, "price": px,
+                "amount": round(px * vol, 2),
+                "commission": round(comm, 4),
+                "stamp_duty": round(stamp, 4),
+                "transfer_fee": round(transfer, 4),
+                "rule": rid,
+            }
+            if pnl is not None:
+                rec["pnl"] = pnl
+            self.trades.append(rec)
+            if rid:
+                st = self.per_rule.setdefault(
+                    rid, {"trades": 0, "pnl": 0.0, "fees": 0.0})
+                st["trades"] += 1
+                st["fees"] = round(st["fees"] + fees, 4)
+                if pnl is not None:
+                    st["pnl"] = round(st["pnl"] + pnl, 2)
+        for r in ev.get("rejects") or []:
+            self.skipped.append({
+                "day": str(r.get("datetime") or "")[:10],
+                "symbol": self._sym(r.get("symbol") or ""),
+                "why": "框架拒绝：" + str(r.get("reason") or "")[:80],
+            })

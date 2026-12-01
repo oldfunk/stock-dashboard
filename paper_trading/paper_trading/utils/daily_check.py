@@ -513,14 +513,15 @@ def daily_check(*, data_db, account_db, symbols: list, today: str, cfg,
                 state_dir: str = "var/rq_state/live",
                 days: int = 60, heartbeat_path=None,
                 now: Optional[datetime] = None, executor: str = "rqalpha",
-                broker=None, work_expected: Optional[bool] = None) -> dict:
+                broker=None, work_expected: Optional[bool] = None,
+                raw_gate: bool = True) -> dict:
     """全套每日核对 = `m3 verify` 的 12 项 + 本模块 3 项，一个退出码。"""
     from paper_trading.utils import m3_verify
 
     base = (m3_verify.verify_all(broker=broker, data_db=data_db, symbols=symbols,
                                  today=today, cfg=cfg, days=days,
                                  heartbeat_path=heartbeat_path, now=now,
-                                 executor=executor)
+                                 executor=executor, raw_gate=raw_gate)
             if broker is not None else {"items": [], "today": today})
     items = list(base.get("items") or []) + [
         check_init_align(state_dir, account_db, today, work_expected=work_expected),

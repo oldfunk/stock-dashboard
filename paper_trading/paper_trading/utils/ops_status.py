@@ -25,13 +25,127 @@ def _check(cid: str, name: str, status: str, detail: str,
             "detail": detail, "fix": fix}
 
 
+def _plan_action_symbols(bridge) -> set[str]:
+    """最新计划里真正 buy/sell 的标的（持仓之外的有效交易宇宙）。
+
+    为什么不是整张 stock_pool：母方案实例用 `--pool-from screening`，本地
+    config stock_pool 可能长期不喂 raw；拿它做行情红灯等于把“没用的池子”
+    当成交易故障。计划里 buy/sell 的标的才是明天开盘会被执行/拒单的。
+    """
+    try:
+        p = getattr(getattr(bridge, "broker", None), "db_path", None)
+        if not p:
+            return set()
+        import sqlite3
+
+        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        try:
+            row = conn.execute(
+                "SELECT plan_json FROM agent_plans ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or not row[0]:
+            return set()
+        obj = json.loads(row[0])
+        out = set()
+        for a in obj.get("actions") or []:
+            if not isinstance(a, dict):
+                continue
+            if str(a.get("action", "")).lower() not in ("buy", "sell"):
+                continue
+            s = str(a.get("symbol") or "")
+            if s:
+                out.add(s)
+        return out
+    except Exception:                       # noqa: BLE001 - 巡检不因计划坏失败
+        return set()
+
+
 def _symbols(bridge) -> list[str]:
-    syms = {str(s) for s in (getattr(bridge, "stock_pool", None) or []) if s}
+    """巡检/行情闸的有效宇宙：持仓 ∪ 最新计划买卖 ∪ 已启用引擎规则。
+
+    没有计划、没有持仓、引擎也没开时，才回退到 config stock_pool（fail-closed）。
+    """
+    syms: set[str] = set()
     try:
         syms |= {p.symbol for p in bridge.broker.get_all_positions()}
     except Exception:                       # noqa: BLE001
         pass
+    syms |= _plan_action_symbols(bridge)
+    try:
+        from paper_trading.engine.config import load_engine_config
+
+        eng = load_engine_config(getattr(bridge, "config_path", "config.yaml"))
+        if bool(eng.get("enabled")):
+            for r in eng.get("rules") or []:
+                syms |= {str(s) for s in (r.get("symbols")
+                                          or [r.get("symbol")] or []) if s}
+    except Exception:                       # noqa: BLE001
+        pass
+    if not syms:
+        syms |= {str(s) for s in (getattr(bridge, "stock_pool", None) or []) if s}
     return sorted(syms)
+
+
+def _effective_quote_check(bridge, syms: list[str], day: str) -> dict:
+    """按实例**实际执行源**检查日线新鲜度（auto/local/mother），不是只看 raw。"""
+    if not syms:
+        return _check("quote", "行情/执行源新鲜度", "skip",
+                      "无有效宇宙（无持仓/计划/启用规则）")
+    try:
+        from paper_trading.utils.config import load_config
+
+        ds = str(((load_config(getattr(bridge, "config_path", "config.yaml"))
+                   .get("data") or {}).get("daily_source") or "auto"))
+    except Exception:                       # noqa: BLE001
+        ds = "auto"
+    missing: list[str] = []
+    stale: list[tuple[str, str]] = []
+    for s in syms:
+        try:
+            bars = bridge.get_bars(s, limit=5)
+        except Exception:                   # noqa: BLE001
+            bars = []
+        if not bars:
+            missing.append(s)
+            continue
+        try:
+            last = bars[-1].timestamp.date().isoformat()
+        except Exception:                   # noqa: BLE001
+            missing.append(s)
+            continue
+        if last < day:
+            stale.append((s, last))
+    if missing or stale:
+        bits = []
+        if stale:
+            bits.append(f"落后 {len(stale)}/{len(syms)} 只"
+                        f"（示例 {[f'{s}@{d}' for s, d in stale[:3]]}）")
+        if missing:
+            bits.append(f"无可用日线 {len(missing)}/{len(syms)} 只"
+                        f"（示例 {missing[:3]}）")
+        return _check("quote", "行情/执行源新鲜度", "red",
+                      "；".join(bits) + f"（daily_source={ds}）",
+                      "检查 sync/fetch-raw 或母库源")
+    return _check("quote", "行情/执行源新鲜度", "green",
+                  f"{len(syms)} 只全部新鲜（daily_source={ds}）")
+
+
+def _quote_check(bridge, syms: list[str], day: str, *,
+                 engine_enabled, executor: str) -> dict:
+    """引擎/rqalpha 用本地 raw；legacy/关闭引擎用实际 bar_source。"""
+    if engine_enabled is not False or str(executor) == "rqalpha":
+        from paper_trading.utils.m3_verify import check_raw_gate
+
+        rg = check_raw_gate(bridge.data_db, syms, day, days=60)
+        level = str(rg.get("status") or "warn")
+        return _check("quote", "行情/raw 口径与新鲜度",
+                      "green" if level == "green" else
+                      ("red" if level == "red" else "warn"),
+                      str(rg.get("detail") or level),
+                      "data raw-coverage --gate；检查 fetch-raw cron 与母库参照")
+    return _effective_quote_check(bridge, syms, day)
 
 
 def build_status(bridge, *, backup_dir: Optional[str] = None,
@@ -57,13 +171,16 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
         "ledger backup --keep 20；检查 backups/ 目录与 cron"))
 
     # 2) 心跳（不调 check()，避免把 health_status 覆盖成非看门狗口径）
+    engine_cfg: dict = {}
     try:
         from paper_trading.engine.config import load_engine_config
 
-        engine_enabled = bool(load_engine_config(
-            getattr(bridge, "config_path", "config.yaml")).get("enabled"))
+        engine_cfg = load_engine_config(
+            getattr(bridge, "config_path", "config.yaml"))
+        engine_enabled = bool(engine_cfg.get("enabled"))
     except Exception:                       # noqa: BLE001 - 配置坏按 fail-closed
         engine_enabled = None
+    executor = str(engine_cfg.get("executor") or "legacy")
     hp = hb.probe(now=now, engine_enabled=engine_enabled)
     bad = hp.get("unhealthy") or []
     checks.append(_check(
@@ -76,23 +193,16 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
     # 3) 行情 raw_gate（本地 raw + 母库参照）
     if check_quote:
         try:
-            from paper_trading.utils.m3_verify import check_raw_gate
-
             syms = _symbols(bridge)
-            rg = check_raw_gate(bridge.data_db, syms, day, days=60)
-            level = str(rg.get("status") or "warn")
-            checks.append(_check(
-                "quote", "行情/raw 口径与新鲜度",
-                "green" if level == "green" else
-                ("red" if level == "red" else "warn"),
-                str(rg.get("detail") or level),
-                "data raw-coverage --gate；检查 fetch-raw cron 与母库参照"))
+            checks.append(_quote_check(
+                bridge, syms, day, engine_enabled=engine_enabled,
+                executor=executor))
         except Exception as exc:            # noqa: BLE001
-            checks.append(_check("quote", "行情/raw 口径与新鲜度", "warn",
+            checks.append(_check("quote", "行情/执行源新鲜度", "warn",
                                  f"检查失败：{type(exc).__name__}: {exc}",
                                  "data raw-coverage --gate 手动复核"))
     else:
-        checks.append(_check("quote", "行情/raw 口径与新鲜度", "skip",
+        checks.append(_check("quote", "行情/执行源新鲜度", "skip",
                              "已按参数跳过"))
 
     # 3b) 前复权锚点/源切换（本地 vs 母库同日比值）
@@ -120,6 +230,65 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
     else:
         checks.append(_check("qfq", "前复权锚点/源切换", "skip",
                              "已按参数跳过"))
+
+    # 3c) 分时采集：未启用只标 skip，不判红；启用但心跳过期才 warn
+    try:
+        from paper_trading.utils.config import load_config
+
+        raw = (load_config(getattr(bridge, "config_path", "config.yaml"))
+               .get("raw") or {})
+        val = (raw.get("data") or {}).get("intraday_enabled", "auto")
+        if isinstance(val, bool):
+            enabled = val
+        else:
+            s = str(val).strip().lower()
+            if s in ("false", "0", "off", "no", "disabled"):
+                enabled = False
+            elif s in ("true", "1", "on", "yes", "enabled"):
+                enabled = True
+            else:
+                enabled = hb.age("minute") is not None
+                if not enabled:
+                    p = getattr(getattr(bridge, "data_db", None), "db_path", None)
+                    if p:
+                        import sqlite3
+
+                        try:
+                            conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+                            try:
+                                row = conn.execute(
+                                    "SELECT MAX(substr(ts,1,10)) FROM minute_bars"
+                                ).fetchone()
+                            finally:
+                                conn.close()
+                            enabled = bool(row and row[0])
+                        except sqlite3.Error:
+                            pass
+        if not enabled:
+            checks.append(_check("intraday", "分时采集", "skip",
+                                 "未启用分时采集（data.intraday_enabled=false/auto 未检出）；不是故障",
+                                 "需要分时：MINUTE=1 安装分钟 cron"))
+        else:
+            mc = (hb.probe(thresholds={"minute": hb.MINUTE_THRESHOLD},
+                           now=now, engine_enabled=False)
+                  .get("checks") or {}).get("minute") or {}
+            if mc.get("state") == "not-due":
+                checks.append(_check("intraday", "分时采集", "green",
+                                     "已启用（当前非采集时段）"))
+            elif mc.get("ok"):
+                checks.append(_check("intraday", "分时采集", "green",
+                                     "已启用，心跳正常"))
+            else:
+                age = mc.get("age_sec")
+                checks.append(_check(
+                    "intraday", "分时采集", "warn",
+                    ("已启用但未见到 minute 心跳" if age is None else
+                     f"minute 心跳 {int(age)}s 前，阈值 {int(hb.MINUTE_THRESHOLD)}s"),
+                    "检查 m3_minute_intraday.sh / cron 与日志"))
+    except Exception as exc:                # noqa: BLE001
+        checks.append(_check("intraday", "分时采集", "warn",
+                             f"检查失败：{type(exc).__name__}: {exc}",
+                             "手动检查 minute cron"))
 
     # 4) 熔断态（只读；不锚定日亏基线）
     try:

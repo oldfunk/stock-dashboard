@@ -80,6 +80,12 @@ def load_config(path: str | Path = "config.yaml") -> dict[str, Any]:
     return {
         "raw": raw,
         "trading_config": tcfg,
+        "data": {
+            "daily_source": str((raw.get("data") or {}).get("daily_source")
+                                or "auto"),
+            "intraday_enabled": (raw.get("data") or {}).get(
+                "intraday_enabled", "auto"),
+        },
         "strategy": {
             "active": str(strategy.get("active", "general") or "general"),
             "short_window": int(strategy.get("short_window", 20)),
@@ -123,6 +129,8 @@ def load_config(path: str | Path = "config.yaml") -> dict[str, Any]:
             "news_limit": int(agent.get("news_limit", 12)),
             "news_timeout_sec": float(agent.get("news_timeout_sec", 15.0)),
             "health_policy": str(agent.get("health_policy", "advisory")).strip().lower(),
+            "summary_rework_attempts": max(
+                0, int(agent.get("summary_rework_attempts", 1))),
             # 安全门禁（v0.7.6：漏白名单 = config 写了也失效，见 wiring_audit）
             "require_stop": bool(agent.get("require_stop", False)),
             "require_basis": bool(agent.get("require_basis", False)),

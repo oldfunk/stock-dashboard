@@ -78,7 +78,10 @@ def run_research(bridge, *, grid: str = "ma_cross",
     bars_by_sym: dict = {}
     all_days: set[str] = set()
     for s in syms:
-        bars = bridge.data_db.get_bars(s, limit=days + 80)
+        if hasattr(bridge, "get_bars"):
+            bars = bridge.get_bars(s, limit=days + 80)
+        else:
+            bars = bridge.data_db.get_bars(s, limit=days + 80)
         if bars:
             bars_by_sym[s] = bars
             all_days.update(b.timestamp.date().isoformat() for b in bars)

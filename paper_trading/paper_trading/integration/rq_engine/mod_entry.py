@@ -71,6 +71,7 @@ class PtPaperMod(AbstractMod):
         commission = float(getattr(t, "commission", 0) or 0)
         tax = float(getattr(t, "tax", 0) or 0)
         self._trades.append({
+            "order_id": getattr(t, "order_id", None),
             "symbol": t.order_book_id, "datetime": str(t.datetime),
             "side": str(getattr(t.side, "value", t.side)).upper(),
             "price": round(float(t.last_price), 4), "volume": int(t.last_quantity),

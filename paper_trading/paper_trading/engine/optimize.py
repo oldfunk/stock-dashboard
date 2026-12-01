@@ -93,7 +93,10 @@ def _rules_for(grid_name: str, symbol: str, params: dict, value: float) -> list[
 def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
               fee: FeeModel, initial_cash: float, slippage_pct: float,
               minutes_by_day: Optional[dict], slippage_fixed: float = 0.01,
-              risk: Optional[dict] = None) -> dict:
+              risk: Optional[dict] = None,
+              engine: str = "legacy",
+              data_db: str = "data.db", bundle: Optional[str] = None,
+              fee_cfg=None) -> dict:
     """跑一组规则并返回可比较的指标（样本内/样本外同一口径）。"""
     trial = dict(cfg)
     trial["rules"] = rules
@@ -101,10 +104,21 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
     trial.setdefault("max_orders_per_day", 10 ** 6)
     trial["max_turnover_per_day"] = 0
     intraday = any(str(r.get("type") or "") in INTRADAY_TYPES for r in rules)
-    res = Backtester(trial, fee=fee, slippage_pct=slippage_pct,
-                     slippage_fixed=slippage_fixed, risk=risk).run(
-        bars_by_sym, days, initial_cash=initial_cash,
-        minutes_by_day=minutes_by_day if intraday else None)
+    if engine == "rqalpha":
+        if intraday:
+            raise ValueError("P3 rqalpha optimize/walkforward 只支持日线规则")
+        from paper_trading.engine.rq_backtest import RqBacktester
+
+        res = RqBacktester(
+            trial, fee=fee, fee_cfg=fee_cfg,
+            slippage_pct=slippage_pct, slippage_fixed=slippage_fixed,
+            risk=risk, data_db=data_db, bundle=bundle).run(
+                bars_by_sym, days, initial_cash=initial_cash)
+    else:
+        res = Backtester(trial, fee=fee, slippage_pct=slippage_pct,
+                         slippage_fixed=slippage_fixed, risk=risk).run(
+            bars_by_sym, days, initial_cash=initial_cash,
+            minutes_by_day=minutes_by_day if intraday else None)
     m = metrics(res, len(days))
     bench = buy_and_hold(bars_by_sym, days, initial_cash, fee)
     bench_ret = bench.get("total_return_pct", 0.0)
@@ -131,7 +145,10 @@ def grid_search(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
                 risk: Optional[dict] = None,
                 top: int = 10,
                 minutes_by_day: Optional[dict] = None,
-                min_trades: int = 1) -> dict:
+                min_trades: int = 1,
+                engine: str = "legacy",
+                data_db: str = "data.db", bundle: Optional[str] = None,
+                fee_cfg=None) -> dict:
     """对单个网格做参数搜索；返回按超额收益排序的变体结果。
 
     min_trades：至少成交多少笔才算"一条策略"。**默认剔除 0 笔的变体**——
@@ -166,7 +183,9 @@ def grid_search(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
     for tag, rules in groups.items():
         m = _evaluate(cfg, rules, bars_by_sym, days, fee, initial_cash,
                       slippage_pct, minutes_by_day if intraday else None,
-                      slippage_fixed=slippage_fixed, risk=risk)
+                      slippage_fixed=slippage_fixed, risk=risk,
+                      engine=engine, data_db=data_db, bundle=bundle,
+                      fee_cfg=fee_cfg)
         intraday_days = max(intraday_days, int(m.get("intraday_days") or 0))
         rec = {
             "tag": tag, "symbol": rules[0]["symbol"], "params": rules[0]["params"],
@@ -209,7 +228,10 @@ def walk_forward(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
                  slippage_fixed: float = 0.01, risk: Optional[dict] = None,
                  top: int = 5, split: float = 0.6,
                  minutes_by_day: Optional[dict] = None,
-                 min_trades: int = 1) -> dict:
+                 min_trades: int = 1,
+                 engine: str = "legacy",
+                 data_db: str = "data.db", bundle: Optional[str] = None,
+                 fee_cfg=None) -> dict:
     """样本内选参数 → 样本外检验（walk-forward）。
 
     这是"参数网格"能不能用的关键：样本内排第一的参数，换到没见过的数据上
@@ -227,7 +249,9 @@ def walk_forward(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
                             value=value, fee=fee, initial_cash=initial_cash,
                             slippage_pct=slippage_pct,
                             slippage_fixed=slippage_fixed, risk=risk, top=top,
-                            minutes_by_day=minutes_by_day, min_trades=min_trades)
+                            minutes_by_day=minutes_by_day, min_trades=min_trades,
+                            engine=engine, data_db=data_db, bundle=bundle,
+                            fee_cfg=fee_cfg)
     if in_sample.get("error"):
         return in_sample
     intraday = grid_name in INTRADAY_GRIDS
@@ -238,7 +262,9 @@ def walk_forward(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
             continue
         m = _evaluate(cfg, rules, bars_by_sym, oos_days, fee, initial_cash,
                       slippage_pct, minutes_by_day if intraday else None,
-                      slippage_fixed=slippage_fixed, risk=risk)
+                      slippage_fixed=slippage_fixed, risk=risk,
+                      engine=engine, data_db=data_db, bundle=bundle,
+                      fee_cfg=fee_cfg)
         oos_rows.append({
             "symbol": rec["symbol"], "params": rec["params"],
             "in_excess_pct": rec["excess_pct"], "in_trades": rec["trades"],

@@ -80,6 +80,12 @@ AI 上下文里的 `data_provenance` 汇总每个接口的 `source/asof/stale`�
   （前复权），子项目取价优先 `close_qfq` → 与本地 akshare **同口径、绝对价位可比**；
   `close_qfq` 为 NULL 的老数据逐行降级 `close_adj`（后复权）→ 不复权，并通过
   `adj` 标注。`data compare` 输出的 `mother.adj` 反映当前口径（`qfq`/`hfq`/`raw`）。
+- **OHLC 同口径（2026-12-01，v0.12.7）**：`close_qfq`/`close_adj` 只覆盖
+  `close`，`open/high/low` 仍是原始价。子项目按 `adj_close/raw_close`
+  同步缩放 open/high/low，并返回 `adj_factor`；603998 11-11 实测
+  open 10.0986 / close 10.0087，与本地 qfq 10.10/10.01 一致。
+  更权威的做法是母库直接给 `open_qfq/high_qfq/low_qfq` 或 `adj_factor`，
+  已提 issue #14。
 
 ## 5.2 母库 Issue 台账与验收（#4–#11）
 
@@ -92,6 +98,7 @@ AI 上下文里的 `data_provenance` 汇总每个接口的 `source/asof/stale`�
 | 最小数据契约汇总（qfq/基准/日历/主键/覆盖度） | #8 | ✅ P0/P1 项已交付；P2（覆盖度视图）随回填推进 |
 | `benchmark_daily` 只在周六刷新，`sh000300` 停在 11-13；`sector` 缺契约 | #10 | ✅ 2026-11-24 关闭：每交易日 15:30 后刷新；`sh000300`/`000001`/`399001`/`399006` 到 11-23，`sh000922` 11-20（stale）；sector 全表 5247/5527，NULL 不回退；探针 `data contract` 验收 |
 | 子项目 v0.10.1 vendor 通知（:8081 方案切换免口令 + intents 降级） | #11 | ✅ 2026-11-24 关闭：gate 母 1522 / vendor 996；:8081 三条验收通过 |
+| OHLC 只有 close 复权；`market_index` 停 2026-07-03；`sector` NULL 280/5527 | #14 | ⏳ 2026-12-01 已提：子项目 v0.12.7 先按 adj/raw 缩放 OHLC；请母项目决定是否补 adjusted OHLC/adj_factor、刷新 market_index、回填 sector |
 
 验收方式：Pi 上 `PAPER_TRADING_MOTHER_DIR=/home/pi/stock-dashboard venv/bin/python -m pytest tests/test_mother_contract.py -q`
 （含 `close_qfq` 近 30 天非空、基准代码、日历有 `is_open=1` 行三项数据级校验）。

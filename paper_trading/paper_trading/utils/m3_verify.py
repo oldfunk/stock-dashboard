@@ -615,7 +615,8 @@ def check_heartbeat(path=None, now: Optional[datetime] = None,
 # ---------------- 汇总 ----------------
 def verify_all(*, broker, data_db, symbols: list, today: str,
                cfg, days: int = 60, heartbeat_path=None,
-               now: Optional[datetime] = None, executor: str = "legacy") -> dict:
+               now: Optional[datetime] = None, executor: str = "legacy",
+               raw_gate: bool = True) -> dict:
     """跑全套并给结论；钱类红 ⇒ `rollback_required=True`（§5.6 底线）。"""
     conn = sqlite3.connect(str(broker.db_path))
     conn.row_factory = sqlite3.Row
@@ -625,7 +626,10 @@ def verify_all(*, broker, data_db, symbols: list, today: str,
             check_t_plus_one(conn, today),
             check_nav(conn, today, now=now, data_db=data_db),
             check_duplicate_fills(conn, today),
-            check_raw_gate(data_db, symbols, today, days=days),
+            (check_raw_gate(data_db, symbols, today, days=days) if raw_gate
+             else item("raw_gate", "行情口径与新鲜度闸", "skip",
+                       "engine.enabled=false / executor=legacy："
+                       "M3 raw 闸不适用（日常行情看 ops check）")),
             check_minute_feed(data_db, symbols, today, now=now, executor=executor),
             check_intent_queue(conn, today, now=now, executor=executor),
             check_parity_trace(conn, today, now=now),
