@@ -433,25 +433,54 @@ def daily_bars(codes: Iterable[str], days: int = 250,
                 except Exception:           # noqa: BLE001 - 单只失败不影响其他
                     rows = []
                 if rows:
-                    def _close(r):
-                        return (r.get("close_qfq") or r.get("close_adj")
-                                or r["close"])
+                    # 一条序列只能用一个复权列：close_qfq 全有→qfq；否则
+                    # close_adj 全有→hfq；否则退回 close（母库 close 是 qfq）。
+                    # 之前逐行 `close_qfq or close_adj or close` 会把“部分 qfq +
+                    # 部分 hfq”混在同一条序列里，比单纯的 raw/qfq 混用更隐蔽。
+                    qfq_all = all(r.get("close_qfq") is not None for r in rows)
+                    adj_all = all(r.get("close_adj") is not None for r in rows)
+                    price_col = ("close_qfq" if qfq_all else
+                                 ("close_adj" if adj_all else "close"))
+                    adj = "hfq" if price_col == "close_adj" else "qfq"
 
-                    bars = [{
-                        "date": _as_date(r["trade_date"]),
-                        "open": r["open"], "high": r["high"],
-                        "low": r["low"], "close": _close(r),
-                        "volume": r["volume"],
-                        "amount": r.get("amount"),
-                    } for r in rows]
+                    def _pick_close(r):
+                        v = r.get(price_col)
+                        return r["close"] if v is None else v
+
+                    def _adj_factor(r):
+                        # OHLC 必须同口径：母库的 open/high/low 是原始价，
+                        # close_qfq/close_adj 是复权价。只换 close 会得到
+                        # “raw open + qfq close”的混合 bar（回测 T+1 开盘价
+                        # 会错，2026-12-01 603998 实测差 0.09）。
+                        try:
+                            raw = float(r.get("close") or 0)
+                            adj = float(_pick_close(r) or 0)
+                        except (TypeError, ValueError):
+                            return 1.0
+                        return (adj / raw) if raw > 0 and adj > 0 else 1.0
+
+                    def _scaled(v, factor):
+                        try:
+                            return float(v) * factor
+                        except (TypeError, ValueError):
+                            return v
+
+                    def _bar(r):
+                        f = _adj_factor(r)
+                        return {
+                            "date": _as_date(r["trade_date"]),
+                            "open": _scaled(r["open"], f),
+                            "high": _scaled(r["high"], f),
+                            "low": _scaled(r["low"], f),
+                            "close": _pick_close(r),
+                            "volume": r["volume"],
+                            "amount": r.get("amount"),
+                            "adj_factor": round(f, 8),
+                        }
+
+                    bars = [_bar(r) for r in rows]
                     source = mother_source("kline_daily")
                     asof = _as_date(rows[0]["trade_date"])
-                    r0 = rows[0]
-                    # 标签必须与**实际取到的那一列**一致（§5.5 裁决 1）：兜底列
-                    # ``close`` 是前复权，不是不复权 ⇒ 这里不能再报 "raw"，
-                    # 否则 provenance 会把 qfq 数字当成交易所价来用（尺度污染事故类）。
-                    adj = ("hfq" if not r0.get("close_qfq") and r0.get("close_adj")
-                           else "qfq")
             # —— 尺度闸（v0.7.6，跨源对照，2026-10-27 事故教训）——
             # 母库有价且调用方给了本地源时，同日收盘比对；超容差=尺度污染
             # （取错列/复权口径回退），拒用母库这批 bars 回退本地并告警。

@@ -85,3 +85,44 @@ def test_ops_check_red_without_backup_then_green(tmp_path):
     p = ops.write_status(out2, tmp_path / "ops.json")
     assert Path(p).exists()
     assert ops.read_status(tmp_path / "ops.json")["ok"] is True
+
+def test_ops_intraday_disabled_is_skip(monkeypatch, tmp_path):
+    b = _bridge(tmp_path)
+    monkeypatch.setattr(
+        "paper_trading.utils.config.load_config",
+        lambda *a, **k: {"raw": {"data": {"intraday_enabled": False}}})
+    out = ops.build_status(b, backup_dir=tmp_path / "bk", check_quote=False)
+    ids = {c["id"]: c for c in out["checks"]}
+    assert ids["intraday"]["status"] == "skip"
+    assert "不是故障" in ids["intraday"]["detail"]
+
+
+def test_ops_intraday_enabled_stale_is_warn(monkeypatch, tmp_path):
+    b = _bridge(tmp_path)
+    monkeypatch.setattr(
+        "paper_trading.utils.config.load_config",
+        lambda *a, **k: {"raw": {"data": {"intraday_enabled": True}}})
+    monkeypatch.setattr(
+        "paper_trading.utils.heartbeat.probe",
+        lambda **kw: {"checks": {"minute": {"ok": False, "state": "stale",
+                                            "age_sec": 1800}},
+                      "unhealthy": ["minute"], "healthy": False})
+    out = ops.build_status(b, backup_dir=tmp_path / "bk", check_quote=False)
+    ids = {c["id"]: c for c in out["checks"]}
+    assert ids["intraday"]["status"] == "warn"
+    assert "1800s" in ids["intraday"]["detail"]
+
+
+def test_ops_intraday_enabled_ok_is_green(monkeypatch, tmp_path):
+    b = _bridge(tmp_path)
+    monkeypatch.setattr(
+        "paper_trading.utils.config.load_config",
+        lambda *a, **k: {"raw": {"data": {"intraday_enabled": True}}})
+    monkeypatch.setattr(
+        "paper_trading.utils.heartbeat.probe",
+        lambda **kw: {"checks": {"minute": {"ok": True, "state": "ok",
+                                            "age_sec": 120}},
+                      "unhealthy": [], "healthy": True})
+    out = ops.build_status(b, backup_dir=tmp_path / "bk", check_quote=False)
+    ids = {c["id"]: c for c in out["checks"]}
+    assert ids["intraday"]["status"] == "green"

@@ -72,9 +72,13 @@ print(json.dumps({
 }, ensure_ascii=False, sort_keys=True))
 PY
 
-# 1) 全量测试
+# 1) 全量测试（pytest-timeout 是可选插件；生产 venv 未装时不要因此 NO-GO）
 if [ "$SKIP_TESTS" = "0" ]; then
-  step "pytest (full)" "$PY" -m pytest -q --timeout=180 -p no:cacheprovider
+  PYTEST_TIMEOUT=""
+  if "$PY" -c "import pytest_timeout" >/dev/null 2>&1; then
+    PYTEST_TIMEOUT="--timeout=180"
+  fi
+  step "pytest (full)" "$PY" -m pytest -q $PYTEST_TIMEOUT -p no:cacheprovider
 else
   echo ""; echo "=== pytest (skipped) ==="
 fi

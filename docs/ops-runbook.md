@@ -27,6 +27,12 @@ python -m paper_trading.cli ops check --json
 | `qfq` | 本地 vs 母库前复权同日比值漂移/尺度不一致（`data qfq-check`） |
 | `risk` | `drawdown_halt` / `daily_loss_halt` 是否触发 |
 
+`quote` / `qfq` 的标的范围是**有效宇宙**：当前持仓 ∪ 最新计划里
+`buy/sell` 的标的 ∪ `engine.enabled=true` 的规则标的；三者都为空时才回退
+`config.stock_pool`。母方案实例用 `--pool-from screening`，本地
+`config.stock_pool` 可能长期不喂 raw——不再因此报红。要检查整池，显式跑
+`data raw-coverage --symbols ...`。
+
 ## 2. 安装 cron（生产）
 
 ```bash

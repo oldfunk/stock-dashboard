@@ -1,5 +1,6 @@
 """T120：安全复核只读检查（B3）。"""
 import json
+import os
 
 from paper_trading.utils.security_audit import audit
 
@@ -9,6 +10,12 @@ def _secrets(tmp_path, token="x" * 40, key="sk-test"):
     p.write_text(json.dumps({"admin_token": token,
                              "provider": {"preset": "deepseek",
                                           "api_key": key}}), encoding="utf-8")
+    # POSIX 上 audit 要求 secrets 为 0600（Windows 只 warn）；Linux 生产
+    # release-gate 会跑这条用例，fixture 必须模拟“配置正确”的权限。
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
     return p
 
 

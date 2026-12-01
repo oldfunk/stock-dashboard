@@ -1998,6 +1998,90 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   验收：`tests/test_heartbeat.py`、`tests/test_ops_t126.py`、
   `tests/test_dashboard.py`；补丁发布 v0.12.1。
 
+- [x] **T136 修复 issue #9：第二实例无分时/盘中盈亏**（2026-12-01）：
+  `deploy/m3_minute_intraday.sh` 抽出 `PT_ROOT/PT_PY/PT_DATA_DB/PT_SYMBOLS`，
+  第二实例可直接复用；`deploy/install-instance-cron.sh` 增加第 4 条分钟 cron
+  （`MINUTE=1` 默认装，`MINUTE=0` 关；`--check` 缺行 exit 1）；
+  `data.intraday_enabled=auto/true/false`；`/api/intraday`、`/api/overview`
+  增加 `intraday_enabled`，区分“未启用分时采集（不是故障）”与“已启用但无数据”；
+  `ops check` 新增 `intraday`：未启用 `skip`、启用过期 `warn`（不判红）。
+  文档 `docs/second-instance.md`（四条 cron）、`docs/release-v0.12.2.md`。
+  验收：`tests/test_intraday_config_t136.py` 6 条 + `tests/test_ops_t126.py`
+  新增 3 条；全量 **1120 passed / 13 skipped**。
+  发布：tag `v0.12.2`（`752d0d3`）+ GitHub Release；生产 :8080 已部署
+  （`release-gate` GO，钱类快照未变，`ops intraday=green`）；母项目待
+  `subtree pull v0.12.2` + 第 4 条 cron。附带修复 `release-gate.sh`
+  （未装 pytest-timeout 不再 NO-GO）与 POSIX secrets fixture `0600`。
+
+- [x] **T137 G1-2/G1-3：T+1 开盘可行性 + 引擎迁移拍板**（2026-12-01）：
+  `tools/rqalpha_t1_probe.py` 验证 `handle_bar` 只记信号、下一交易日
+  `open_auction` 下单；rqalpha 在 BAR 事件按 `open_auction=True` 撮合，
+  成交价取日线 `open`。实测 000858：信号 11-03 close 75.55 → 11-04
+  开盘 75.54 成交；immediate 对照仍为 11-03 15:00 @75.55。
+  **用户决定（G1-3）：替换自研 L1 撮合/回测 → rqalpha**，不再把自研
+  `Backtester` 当主引擎；路线 `docs/engine-migration-rqalpha.md`（P0–P6）。
+  自研保留：策略信号（规则/AI）、数据适配、账本审计、风控闸门。
+  G1 分支未合并、未部署；G1-4 从 P0 开关/骨架开始。
+
+- [x] **T138 修复 issue #11：摘要一致性 + AI 返工**（2026-12-01）：
+  `summary_issues` 校验完成态买卖必须有“已成交”凭据，6 位代码逐只核对；
+  `finalize_summary` 不一致时让 AI 只重写摘要（默认 1 次），失败降级为
+  确定性摘要；`summary_meta` 写入 `ai:decide`/`agent_decisions.result` 审计；
+  只改文案，不回写 actions/orders/fills。配置 `agent.summary_rework_attempts`
+  三件套（默认 1，0=关闭）。验收：`tests/test_agent_summary_rework.py` 10 条；
+  全量 **1130 passed / 13 skipped**。发布 v0.12.3（tag `0a84c75`）；
+  生产 :8080 已部署，`verify-instance.sh` PASS。
+
+- [x] **T139 引擎迁移 P0–P3：rqalpha 回测适配与 parity**（2026-12-01）：
+  - `paper_trading/engine/rq_backtest.py`：自研 `engine.rules` 产信号，T 收盘
+    pending → 次日 `open_auction` 下单；撮合/费用/持仓/T+1 交给 rqalpha；
+  - `engine.backtest_engine=legacy|rqalpha`（默认 legacy），CLI backtest 路由；
+  - `optimize/walk_forward` 接 rqalpha（日线），日内网格 fail-closed；
+  - `tools/rq_backtest_parity.py`：单标的/组合对照；
+  - **P1 7/7 单标的通过**；**P2 5 标的/35k 组合通过**；**P3 网格 top5 排序/参数一致**；
+  - 发现并修自研 `Backtester` 日上限累计 bug（改为按日重置）；
+  - 已知数据差异：603998 11-11 qfq 10.10 vs raw 10.20，P2 复权口径待统一；
+  - 发布 **v0.12.4**（tag `3f8458d`）；:8080 已部署；默认 `backtest_engine=legacy`
+    未切；P4 影子 cron `10 21 * * 1-5` 已装，首份报告 `ok=true`；
+  - 验收：全量 **1132 passed / 13 skipped**。
+
+- [x] **T140 修复 :8081 ops 行情红灯误报**（2026-12-01）：
+  - 18:09 `:8081` `ops check` `quote=red`（10/11 只落后）；`m3 daily-check`
+    `raw_gate=red`；
+  - 实际计划 #26 用母库 screening 池，动作 `buy 002215`、`hold 000848`；
+    `002215` 本地 raw 无记录，但 `daily_source=auto` 从母库取到 12-01；
+    engine 关闭，不存在引擎吃坏 raw；
+  - v0.12.5：行情闸宇宙=持仓 ∪ 计划买卖 ∪ 启用规则；v0.12.6：legacy/auto
+    按 `bridge.get_bars()` 实际源检查，rqalpha/engine 仍走 `raw_gate`；
+  - 用 v0.12.6 代码对 :8081 只读跑：`ok=True`、`quote=green（2 只，
+    daily_source=auto）`、`qfq=warn`；
+  - 发布 v0.12.5/v0.12.6；:8080 已部署；:8081 待母项目 vendor v0.12.6
+    （issue #13 已更新）；
+  - 验收：全量 **1139 passed / 13 skipped**；新增
+    `tests/test_ops_effective_universe.py` 7 条。
+
+- [x] **T141 母库接口“定位/口径”审计与修复**（2026-12-01）：
+  - `mother.daily_bars` 只替换 close，open/high/low 仍 raw → 混合 bar；
+    改为按 `adj_close/raw_close` 同步缩放 OHLC + `adj_factor`；
+    603998 11-11 auto bar 10.0986/10.0087 与本地 qfq 10.10/10.01 一致；
+  - 面板回测/网格、`strategy research`、legacy `engine backtest/optimize`
+    改走 `bridge.get_bars`（`data.daily_source`），与执行/AI 同源；
+  - `m3 daily-check` 在 engine 关闭+legacy 时 `raw_gate` 标 skip；
+    :8081 用 v0.12.7 代码只读跑：0 红 / 1 黄（NAV 窗口）/ 10 skip；
+  - 母库数据请求 issue #14：adjusted OHLC/adj_factor、`market_index`
+    停在 2026-07-03、`sector` NULL 280/5527；
+  - 发布 **v0.12.7**（tag `b8b17b6`）；:8080 已部署。
+  - 验收：全量 **1139 passed / 13 skipped**。
+
+- [x] **T142 母库日线部分 qfq/hfq 混序列修复**（2026-12-01）：
+  - `close_qfq or close_adj or close` 逐行混用，在 `close_qfq` 部分 NULL
+    时会把 qfq/hfq 拼成一条序列，且 `adj` 标签按首行误标；
+  - 改为整条序列选一列（全 qfq→qfq；全 adj→hfq；否则 close），
+    OHLC 按同列比例缩放，`adj`/`adj_factor` 一致；
+  - 新增 partial-qfq 测试；发布 v0.12.8；全量 **1140 passed / 13 skipped**。
+
+
+
 
 
 

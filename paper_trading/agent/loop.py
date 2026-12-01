@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json as _json
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Optional
@@ -105,6 +106,9 @@ class AgentConfig:
     #: 策略健康策略：off=不注入；advisory=只注入建议（默认）；enforce=demote 时
     #: 拒绝新买入（卖出/持有不受影响）。enforce 是**用户显式策略**，不是默认。
     health_policy: str = "advisory"
+    #: 决策摘要返工：发现摘要与最终动作不一致时，让 AI 只重写摘要（不改动作）。
+    #: 0=关闭；默认 1 次，失败降级为确定性摘要并留痕。
+    summary_rework_attempts: int = 1
 
     def __post_init__(self):
         hp = str(self.health_policy or "advisory").strip().lower()
@@ -198,6 +202,158 @@ def _extract_json(text: str) -> Optional[dict]:
         return obj if isinstance(obj, dict) else None
     except Exception:
         return None
+
+
+#: 摘要返工只改文案，不改动作/成交；默认最多 1 次，失败降级为确定性摘要。
+SUMMARY_REWORK_ATTEMPTS = 1
+
+#: 这些词所在的从句是“计划/未执行/等待”，不算完成态，避免误报。
+_SKIP_CLAUSE_WORDS = ("未执行", "未买入", "未卖出", "未成交", "计划",
+                      "等待", "条件", "暂不", "不买", "不卖", "观望")
+_BUY_CLAIM_WORDS = ("新买入", "已买入", "买入")
+_SELL_CLAIM_WORDS = ("已卖出", "卖出")
+
+
+def _summary_clauses(text: str) -> list[str]:
+    return [c.strip() for c in re.split(r"[；;。\n，,]", str(text or ""))
+            if c.strip()]
+
+
+def summary_issues(summary: str, decided: list[dict]) -> list[str]:
+    """粗校验：摘要里的完成态买卖必须有最终“已成交”凭据。
+
+    只做高置信度检查，避免把“等待买入/计划买入/未执行买入”误判；
+    真正的改写由 `finalize_summary()` 让 AI 返工或降级确定性摘要。
+    """
+    issues: list[str] = []
+    clauses = [c for c in _summary_clauses(summary)
+               if not any(w in c for w in _SKIP_CLAUSE_WORDS)]
+    filled_buys = [d for d in decided
+                   if str(d.get("action")) == "buy"
+                   and "已成交" in str(d.get("status") or "")]
+    filled_sells = [d for d in decided
+                    if str(d.get("action")) == "sell"
+                    and "已成交" in str(d.get("status") or "")]
+    buy_claims = [c for c in clauses if any(w in c for w in _BUY_CLAIM_WORDS)]
+    sell_claims = [c for c in clauses if any(w in c for w in _SELL_CLAIM_WORDS)]
+    if buy_claims and not filled_buys:
+        issues.append("摘要出现买入完成态，但最终没有已成交买入："
+                      + "；".join(buy_claims)[:80])
+    if sell_claims and not filled_sells:
+        issues.append("摘要出现卖出完成态，但最终没有已成交卖出："
+                      + "；".join(sell_claims)[:80])
+    # 摘要里带 6 位代码时，逐只核对最终成交；名称无法稳定映射，退回粗校验。
+    filled_buy_syms = {str(d.get("symbol")) for d in filled_buys}
+    filled_sell_syms = {str(d.get("symbol")) for d in filled_sells}
+    for clause in buy_claims:
+        missing = [s for s in re.findall(r"\d{6}", clause)
+                   if s not in filled_buy_syms]
+        if missing:
+            issues.append("摘要称买入 " + "、".join(missing)
+                          + "，但最终无该标的成交买入")
+    for clause in sell_claims:
+        missing = [s for s in re.findall(r"\d{6}", clause)
+                   if s not in filled_sell_syms]
+        if missing:
+            issues.append("摘要称卖出 " + "、".join(missing)
+                          + "，但最终无该标的成交卖出")
+    return issues
+
+
+def deterministic_summary(decided: list[dict]) -> str:
+    """从最终动作/状态生成确定性摘要（返工失败时的兜底）。"""
+    sells = [d for d in decided if str(d.get("action")) == "sell"]
+    buys = [d for d in decided if str(d.get("action")) == "buy"]
+    holds = [d for d in decided if str(d.get("action")) == "hold"]
+    parts: list[str] = []
+    for d in sells + buys:
+        sym = str(d.get("symbol") or "")
+        st = str(d.get("status") or "")
+        act = "卖出" if str(d.get("action")) == "sell" else "买入"
+        if "已成交" in st:
+            parts.append(f"{act}{sym}（{st}）")
+        elif "已入意图队列" in st:
+            parts.append(f"{act}{sym}已入队待执行")
+        elif "拒绝" in st or "未" in st:
+            parts.append(f"未执行{act}{sym}")
+        else:
+            parts.append(f"{act}{sym}（{st[:40]}）")
+    if holds:
+        syms = [str(d.get("symbol") or "") for d in holds if d.get("symbol")]
+        if syms:
+            parts.append("持有" + "、".join(syms))
+    return ("；".join(parts)[:200] if parts else "无交易")
+
+
+def _rework_prompt(summary: str, decided: list[dict],
+                   issues: list[str]) -> str:
+    facts = [{"symbol": d.get("symbol"), "action": d.get("action"),
+              "volume": d.get("volume"), "status": d.get("status"),
+              "filled_price": d.get("filled_price")} for d in decided]
+    return (
+        "下面是已经执行完的最终动作（status 是唯一事实）：\n"
+        + _json.dumps(facts, ensure_ascii=False)
+        + "\n\n原始摘要：\n" + str(summary or "")[-400:]
+        + "\n\n校验问题：\n" + "\n".join(issues)
+        + "\n\n请只重写一句不超过 200 字的中文摘要："
+          "已成交才写买入/卖出；已入队未成交写“已入队待执行”；"
+          "被拒绝或未执行写“未执行”；不要把计划买入写成已完成；"
+          "不要新增任何未出现在最终动作里的标的。"
+          "只输出 {\"summary\": \"...\"}。"
+    )
+
+
+def finalize_summary(summary: str, decided: list[dict], *,
+                     llm_cfg=None, agent_cfg=None,
+                     issues: Optional[list[str]] = None,
+                     logger=None) -> tuple[str, dict]:
+    """校验并按需让 AI 返工摘要；失败降级为确定性摘要。
+
+    边界：**只改 summary 文案，不碰 actions/orders/fills**。调用方必须在
+    动作执行完成后调用，且不能把返工结果回写到交易路径。
+    """
+    issues = list(issues if issues is not None
+                  else summary_issues(summary, decided))
+    meta = {"source": "llm", "attempts": 0, "issues": issues,
+            "original": str(summary or "")[:200]}
+    if not issues:
+        return summary, meta
+    attempts = max(0, int(getattr(agent_cfg, "summary_rework_attempts",
+                                  SUMMARY_REWORK_ATTEMPTS) or 0))
+    current = summary
+    for i in range(attempts):
+        if llm_cfg is None:
+            break
+        try:
+            _rework_max = min(1024, max(
+                128, int(getattr(agent_cfg, "llm_max_tokens", 8192) or 8192)))
+            _rework_thinking = str(
+                getattr(agent_cfg, "llm_thinking", "disabled"))
+            raw = _ask_llm(
+                llm_cfg, _rework_prompt(current, decided, issues),
+                "你是交易决策摘要校对器；只输出 JSON，不解释。",
+                timeout=float(getattr(agent_cfg, "llm_timeout", 120.0) or 120.0),
+                retries=int(getattr(agent_cfg, "llm_retries", 0) or 0),
+                max_tokens=_rework_max,
+                thinking=_rework_thinking)
+        except Exception as exc:                # noqa: BLE001 - 返工失败必须可降级
+            if logger:
+                logger.warning("summary rework failed: %s", exc)
+            break
+        obj = _extract_json(raw or "")
+        cand = str((obj or {}).get("summary") or "").strip()[:200]
+        if not cand:
+            break
+        current = cand
+        meta["attempts"] = i + 1
+        issues = summary_issues(current, decided)
+        if not issues:
+            meta.update(source="llm_reworked", issues=[])
+            return current, meta
+    fallback = deterministic_summary(decided)
+    meta.update(source="deterministic_fallback", issues=issues,
+                reworked=str(current or "")[:200])
+    return fallback, meta
 
 
 def parse_picks(raw: Optional[str], cap: int = 5) -> list[dict]:
@@ -1599,6 +1755,24 @@ class AgentTrader:
         # 每日 NAV 由收盘计划窗口（_snapshot_close_nav）或 20:50 `rq nav-close`
         # 专门负责；这里只算不写。
         nav2 = b.broker.get_nav(latest)
+        # 摘要一致性（issue #11）：只改文案；不一致时让 AI 返工一次，
+        # 仍不一致则降级为确定性摘要。绝不回写 actions/orders/fills。
+        _sissues = summary_issues(summary, decided)
+        if _sissues and not dry_run:
+            _llm_cfg = None
+            try:
+                _llm_cfg = b._llm_config()
+            except Exception as exc:            # noqa: BLE001 - 返工失败可降级
+                logger.warning("summary rework config unavailable: %s", exc)
+            summary, summary_meta = finalize_summary(
+                summary, decided, llm_cfg=_llm_cfg, agent_cfg=self.cfg,
+                issues=_sissues, logger=logger)
+        elif _sissues:
+            summary_meta = {"source": "llm", "attempts": 0,
+                            "issues": _sissues,
+                            "original": str(summary or "")[:200]}
+        else:
+            summary_meta = {"source": "llm", "attempts": 0, "issues": []}
         b.broker.log_operation(
             "ai:decide", {"symbols": symbols, "mode": mode, "from_plan": from_plan,
                           "pool_source": pool_source, "summary": summary,
@@ -1610,6 +1784,7 @@ class AgentTrader:
             {"decisions": decided, "picks": picks or [], "conditions": cond_res,
              "strategy_health": _health_snap,
              "strategy_allocations": _alloc_snap,
+             "summary_meta": summary_meta,
              **({"freshness": freshness} if freshness else {})},
             nav2.cash, nav2.total_value)
         # 决策落库（供回放/审计）；失败不阻断决策链
@@ -1620,7 +1795,8 @@ class AgentTrader:
                 actions=decided, conditions=cond_res,
                 result={"decisions": decided, "conditions": cond_res,
                         "strategy_health": _health_snap,
-                        "strategy_allocations": _alloc_snap})
+                        "strategy_allocations": _alloc_snap,
+                        "summary_meta": summary_meta})
         except Exception:                       # noqa: BLE001
             logger.warning("save agent_decision failed")
         logger.info(f"AI decide done: {len(decided)} actions, mode={mode}, from_plan={from_plan}")
@@ -1636,4 +1812,5 @@ class AgentTrader:
                 "from_plan": from_plan, "pool_source": pool_source,
                 "summary": summary, "decisions": decided,
                 "picks": picks or [], "conditions": cond_res,
+                "summary_meta": summary_meta,
                 "freshness": freshness, "nav": nav2.__dict__}

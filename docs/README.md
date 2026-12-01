@@ -31,9 +31,17 @@
 | `matching-refinement.md` | 撮合细化设计（成交量/涨跌停排队/竞价）与回归清单（未改代码） |
 | `research-process.md` | 参数研究流程（样本内→样本外→前向；不自动上生产） |
 | `rqalpha-backtest-parity.md` | G1 回测 parity 方案与容差/决策模板（M1 架构缺口） |
+| `engine-migration-rqalpha.md` | **引擎迁移决定与 P0–P6 路线**：自研 L1 → rqalpha（2026-12-01） |
 | `release-v0.12.0.md` | v0.12.0 发布说明 |
 | `release-v0.12.0-checklist.md` | v0.12.0 发布检查单 |
 | `release-v0.12.1.md` | v0.12.1 补丁说明（issue #8 engine disabled 假红） |
+| `release-v0.12.2.md` | v0.12.2 补丁说明（issue #9 第二实例分时采集） |
+| `release-v0.12.3.md` | v0.12.3 补丁说明（issue #11 摘要一致性 + AI 返工） |
+| `release-v0.12.4.md` | v0.12.4 功能说明（引擎迁移 P0–P4） |
+| `release-v0.12.5.md` | v0.12.5 补丁说明（第二实例 ops 行情闸有效宇宙） |
+| `release-v0.12.6.md` | v0.12.6 补丁说明（legacy/auto 按实际 bar_source 巡检） |
+| `release-v0.12.7.md` | v0.12.7 补丁说明（母库 OHLC 同口径 + 回测/研究/面板同源） |
+| `release-v0.12.8.md` | v0.12.8 补丁说明（母库日线单一复权列） |
 | `panel-information-architecture.md` | 面板信息架构与取舍（重要/可删/后置） |
 | `ui-iteration-20261119.md` | 面板 P0/P1/P2 的实现契约与变更记录 |
 | `architecture-map.md` | 模块依赖快照（2026-10-29 基线 + 11-24 复核计数） |
