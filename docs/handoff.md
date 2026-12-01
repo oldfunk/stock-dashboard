@@ -22,9 +22,10 @@
 - **R4-lite 已落地**：`/llm` 新增“研究助手”卡（默认开启；跟随分析模型或自定义模型/Key/地址）；只读假设/实验/结果，生成实验复核备忘录，带引用/未知引用/建议/数字校验；不写策略、不下单。E-H002b 真实试跑通过（1 分钟，引用 E/R、无建议）。
 - **纸盘（11-30 盘中）**：plan #24 09:30 done，买入 **000848 100@7.43**，现持仓 000792 400 / 603979 100 / 000848 200；live 总资产 97,119.31（data_asof 11-27），11-27 收盘 NAV 97,125.32（-2.87%）。
 - **今日流水线异常慢（已修）**：15:30 启动，16:59 才完成筛选；根因是财务增量用“距今天数 >60”，09-30 报告在 11-30 正好 61 天，800 只候选全部重拉。已改为按“本应披露的最新报告期”判断（`expected_latest_report`），下一交易日不再全量重拉；今日进程仍跑旧代码，需 19:00 后重启生效。
-- **:8081 健康条假红已由子项目修复**：v0.12.1（issue #8 关闭）让 `engine.enabled=false` 时 engine 标 `disabled`、不要求心跳；母侧临时加的 engine `--once` cron 已移除，恢复 **9 条**，`healthy=true`。
+- **:8081 健康条假红已由子项目修复**：v0.12.1（issue #8 关闭）让 `engine.enabled=false` 时 engine 标 `disabled`、不要求心跳；母侧临时 engine 绕过 cron 已移除，现为 **10 条**（含盘中分钟线采集），`healthy=true`。
+- **分时/实时估值已补**：新增 `scripts/minute_sync_mother.sh` + 盘中每 5 分钟 cron，只采持仓分钟线；`:8081 /api/intraday` 由 `available=false` 变为有曲线，`overview.today_pnl` 可估算（estimated=true）。
 - 门禁母 **1619** / vendor **1111**；基线已更新；母套件超时下限 900s。
-- **vendor v0.12.1 已合流（2026-11-30）**：修复 issue #8（engine 关闭时 health 假红），vendor 用例 1107 → **1111**；母侧 engine 绕过 cron 已移除，恢复 9 条。:8081 由子项目更新到 v0.12.1。
+- **vendor v0.12.1 已合流（2026-11-30）**：修复 issue #8（engine 关闭时 health 假红），vendor 用例 1107 → **1111**；母侧 engine 绕过 cron 已移除，当前 10 条（含分钟线）；:8081 由子项目更新到 v0.12.1。
 - **vendor v0.12.0 已合流（2026-11-28 晚）**：远端 main 的 `paper-trading v0.12.0`（squash 032b896..0091b9b）合入 nightly，无冲突；vendor 用例 996 → **1107**。v0.12.0 的 `test_audit_passes_local_secrets` 要求 secrets 0600，gate 仅对 vendor 套件用 umask 077，vendor 1107 全绿；母侧功能不受影响。:8081 生产进程仍归子项目，母方未重启/未改其配置。
 
 > 以下为 11-24 及更早的历史状态，保留原文（只追加不删）；最新状态以上面为准。
@@ -126,7 +127,7 @@
 - ~~生产树 11-05 的旧应用残留~~：**2026-11-19 已清出**——`main.py`/`src/app.py`/`src/database.py`/`templates/`/`.venvdeb/`/`nightly-report.md`/`paper_trading/data.db.pre-t35.bak` 全部 `mv` 到 `/home/nec/attic/20261119-old-hermes/`，附 `MANIFEST.txt`（sha256 + 原路径，可逆）。移动前确认：无进程占用、全仓零引用、根 `templates/` 不是 `src/web/templates`。生产树现在 `git status` 干净。
 - ~~`sse-starlette` 约束与 venv 漂移~~：**2026-11-19 已解决**——全仓（src/tests/scripts/vendor）零引用，已从 `pyproject.toml` 删除；生产 venv 里已装的 3.6.0 不动（没有代码引用）。`pip install -e .` 不会再因 `<3` 约束降级它。
 - **v0.12 vendor 的 `test_ops_t126` 依赖 cwd 的 `var/heartbeat.json`（2026-11-30 门禁观察）**：母 gate 从仓库根跑 vendor 套件，测试读不到 `paper_trading/var` 的心跳，`ops check` 把 engine 判红，vendor 1106/1107；子项目仓库内跑正常。vendor 域内失败不阻塞母项目，**不要**为此降低 vendor 基线；等上游把心跳路径注入测试或改 cwd。
-- **母侧纸盘的运行时配置曾只存在于 crontab（2026-11-19 实证）**：10-23 之后三条任务被一次 crontab 重写丢失，面板照常 200、计划与交易静默停摆三周，无任何告警。现已把任务（当前 **10 条**：交易 3 + raw 2 + NAV/指数兜底 2 + A2 二次 K 线 2 + engine 心跳 1）写进 `scripts/install_mother_agent_cron.sh`（幂等 + `--check`）；**任何改 crontab 的操作之后都要跑一次 `--check`**，并注意母侧与独立版 :8080 的 cron 行不能互相覆盖。母侧目前**没有**看门狗能发现"tick 停了"，只能靠 `logs/agent.log` 与 `agent_plans` 日期人工看。
+- **母侧纸盘的运行时配置曾只存在于 crontab（2026-11-19 实证）**：10-23 之后三条任务被一次 crontab 重写丢失，面板照常 200、计划与交易静默停摆三周，无任何告警。现已把任务（当前 **10 条**：交易 3 + raw 2 + NAV/指数兜底 2 + A2 二次 K 线 2 + 盘中分钟线 1）写进 `scripts/install_mother_agent_cron.sh`（幂等 + `--check`）；**任何改 crontab 的操作之后都要跑一次 `--check`**，并注意母侧与独立版 :8080 的 cron 行不能互相覆盖。母侧目前**没有**看门狗能发现"tick 停了"，只能靠 `logs/agent.log` 与 `agent_plans` 日期人工看。
 - **:8081 健康条曾因 engine.enabled=false 假红（2026-11-30，已由 v0.12.1 修复）**：v0.12 心跳默认要求 engine 每 5 分钟一跳，但母侧价值路线不跑引擎；09:00–15:59 会显示 `unhealthy: engine`。上游 issue [#8](https://github.com/oldfunk/paper-trading/issues/8) 已关闭：v0.12.1 在 `engine.enabled=false` 时标 `disabled`、不要求心跳；母侧临时 engine cron 已移除，恢复 9 条，`healthy=true`。
 - **母侧 `nav_history` 10-23 → 11-19 断档是既成事实**：20:50 `nav_close_mother.py` 上线后 11-20 起恢复每日写入（B2 绩效表 11-20 之后连续）。断档段**不插值、不编造**，`paper_performance.py` 按 NAV 实际日期与基准取交集；引用 09-28 → 11-27 累计收益时要记得中间少了一段交易日。
 - **计划新鲜度被 `asof=max` 掩盖（2026-11-19 实录，上游 #5）**：v0.10.1 的 T96 已改为逐只覆盖率、持仓必须当日；母侧 17:05/17:35 二次拉取作为源晚发布兜底。**尚未连续 3 日验收**，不要把它当成"数据已经是最新"的证据。
