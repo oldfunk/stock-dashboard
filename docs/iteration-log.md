@@ -167,6 +167,16 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ## 变更记录（Changelog）
 
+### 2026-12-03（交易日：12-02/12-03 运行检查；F1 刷新防覆盖；子项目 basis 拒单 #12）
+
+- **12-03 流水线**：run `20261203_153025` completed 15:30:25→15:35:59（334s）；screening 20 只；AI 20/20（16:07:31→17:02:38，0 失败）；`pipeline_progress` screened 20/20。12-02 同类 340s、20/20；12-01 437s。
+- **F1 12-03 首跑 ok、20:55 刷新降级并覆盖**：15:45 首跑 `[收盘检阅] ok：ok`（30 条/0 事件）；20:55 面板 asof 到 12-03 后刷新，正文 LLM 返回空（`llm_empty`），旧逻辑用回退稿覆盖了已发布的 AI 笔记。当前 `ai_journal` 2698 字、7/7、30 来源、20 引用、0 建议，但结尾标“降级原因：llm_empty”；`news_review_run` 12-03 `degraded / llm_empty`。这不是完整 AI 正文。
+- **修复**：`run_close_review(..., allow_fallback=False)` 用于 18:30 重试 / 20:55 刷新；LLM 正文为空且当天已有笔记时保留旧正文，只把本次运行记 degraded；当天无笔记仍写回退稿。`scheduler._run_close_review` 传 `allow_fallback=first_attempt`。新增 2 条回归（保留旧 AI 笔记 / 无旧笔记仍写回退稿）。
+- **纸盘**：12-02 plan #26、12-03 plan #27 都写买 002215 100 + 持有 000848；09:30 `ai:decide` 均被 `拒绝：basis 含未知数据字段` 拦住（basis 写顶层 `ai_trade_strategy.signal/buy_zone`，白名单只认 `screening` 前缀），两天无成交；最后成交仍是 12-01 卖 000792/603979。12-04 plan #28 pending（asof 12-03，freshness 1.0），仍写买 002215；已提子项目 **[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)**，母侧不改 vendor，等 tag。
+- **NAV/基准**：12-03 收盘 NAV 97,227.12（-2.77%），今日 -14.00（-0.01%），现金 95,719.12，持仓 000848 200@7.465（市值 1,508）；12-02 97,241.12、12-01 97,201.12。`sh000300` 到 12-03；`sh000922` 仍 11-30（落后 3 个交易日，EM 断连、Sina 未补；主策略基准是 sh000300，绩效不受影响）。
+- **数据/健康**：`daily_close` 12-03 5527/5527，screening 20/20 有 K 线；`financial_summary` screening 20/20 有，但全市场仍 308 只缺；`kline_daily` 13 只无记录 = 10 只退市 + 3 只活跃（601059/601198/920305）；`stock_snapshot.sector` NULL 280/5527（5.1%）。`:9527/:8081/:8080` 200，服务 active；`verify-instance.sh --root /home/nec/stock-dashboard/paper_trading --port 8081 --expect 0.12.8 --allow-external-minute` PASS（0.12.8，分钟线 48 根最新 15:00，`today_pnl=-14.0`，`/api/health healthy=True`）。`check_news_review`/`news_review_eval --check` 硬检查通过；`check_paper_agent` 绿（只看计划 pending，看不出买入被拒）。
+- **注意**：12-03 的回退稿不重建（无原始 AI 正文）；12-04 09:30 先看 plan #28 是否仍被 basis 拒，12-04 20:55 看刷新是否保留首跑笔记。
+
 ### 2026-12-01（盘中：plan #25 执行；分时/实时估值缺失修复；vendor v0.12.8）
 
 - **vendor v0.12.8**：按 issue #13 合流（含 #9 分时/#11 摘要/ops/日线混序列），vendor 1111→1140；`:8081` 重启后 `verify-instance.sh` PASS（0.12.8，`today_pnl=-4.18`，分钟线最新 15:00）。

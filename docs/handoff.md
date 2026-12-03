@@ -4,7 +4,17 @@
 > 文档分类（真相源 / 规程 / 设计 / 快照报告）见 `docs/README.md`——引用报告里的数字前先确认它是哪一类。
 > 每班收尾必须重写本文件（"最后状态"+"下一步方向"+"已知隐患"三段重写，"历史交接区"只追加不删），写完再 push + 简报。后一班只读它 + 账本当日条目就能接上。
 
-## 最后状态（2026-12-01 晚：v0.12.8；流水线 7 分钟；分时/摘要口径收口）
+## 最后状态（2026-12-03 晚：12-02/12-03 运行检查；F1 刷新防覆盖；子项目 basis 拒单 #12）
+
+- **12-03 母流水线**：run `20261203_153025` completed 15:30:25→15:35:59（334s）；screening 20；AI 20/20（16:07–17:02，0 失败）；12-02 同类 340s、20/20。`pipeline_progress` screened 20/20。
+- **12-03 F1 降级并覆盖（已修，待部署）**：15:45 首跑 ok（30 条/0 事件）；20:55 面板刷新时正文 LLM 返回空（`llm_empty`），旧逻辑用回退稿覆盖了已发布 AI 笔记。当前笔记 2698 字、7/7、30 来源、20 引用、0 建议，但结尾标“降级原因：llm_empty”，不是完整 AI 正文。修复：`run_close_review(..., allow_fallback=False)` + scheduler 传 `allow_fallback=first_attempt`，刷新失败保留旧笔记、只把 run 记 degraded；当天无笔记仍写回退稿。新增 2 条回归。
+- **纸盘 12-02/12-03 买入被 basis 拒**：plan #26/#27 都写买 002215 100 + 持有 000848；09:30 `ai:decide` 均报 `拒绝：basis 含未知数据字段`（basis 写顶层 `ai_trade_strategy.signal/buy_zone`，白名单只认 `screening` 前缀），两天无成交；最后成交仍是 12-01 卖 000792/603979。12-04 plan #28 pending（asof 12-03，freshness 1.0），仍写买 002215。已提子项目 **[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)**，母侧不改 vendor，等 tag。
+- **NAV/基准**：12-03 收盘 NAV **97,227.12（-2.77%）**，今日 -14.00（-0.01%），现金 95,719.12，持仓 000848 200@7.465（市值 1,508）；12-02 97,241.12、12-01 97,201.12。`sh000300` 到 12-03；`sh000922` 仍 11-30（落后 3 个交易日；主策略基准是 sh000300，绩效不受影响）。
+- **数据/健康**：`daily_close` 12-03 5527/5527，screening 20/20 有 K 线；`financial_summary` screening 20/20 有，全市场仍 308 只缺；`kline_daily` 13 只无记录 = 10 只退市 + 3 只活跃（601059/601198/920305）；`stock_snapshot.sector` NULL 280/5527（5.1%）。`:9527/:8081/:8080` 200，服务 active；`verify-instance.sh --root /home/nec/stock-dashboard/paper_trading --port 8081 --expect 0.12.8 --allow-external-minute` PASS（0.12.8，分钟线 48 根最新 15:00，`today_pnl=-14.0`，`/api/health healthy=True`）。
+- **巡检口径**：`check_news_review` / `news_review_eval --check` 硬检查通过，但都不看 `news_review_run.status`；12-03 实际是 degraded。`check_paper_agent` 绿（只看计划 pending），看不出买入被拒。两处都要人工补看 run/op_log。
+- **门禁**：本次 F1 修复后待跑生产 gate；上次母 **1619** / vendor **1140**。
+
+### 12-01 基线（历史，保留）
 
 - **F0 收盘检阅完成（提前）**：11-25/26/27 三份真实新闻笔记已发布到 `ai_journal`（`note_type=close_review`）；引用 14/11/18 条、无效引用 0、买卖建议 0；NAV/成交按笔记日期截断。`/news` 页与首页"收盘检阅"卡可读。
 - **F1 代码就绪**：15:45 首跑 / 18:30 重试 / **20:55 面板 asof 到当天时刷新当日笔记**（不覆盖人工批注）；新闻源扩到财联社/东财快讯；P0/P1/P2 规则事件只落库提醒，不交易。
@@ -114,16 +124,21 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **Q0 稳定验收（11/29–12/05）**：A2 三日 freshness、F1 五日自动检阅、B1 启动、交易日预检脚本/调度触发测试；F1 先不改阈值。
-2. **Q1 数据可信（12/01–12/19）**：13 只无 K 线、308 只无 `financial_summary`、`pe_percentile_5y`、2026-10 分析缺口、B3 全市场复核。
-3. **Q2 分析与研究（12/08–12/26）**：F5 标注集、R4/R5、H-001/H-002、R6 一条完整链。
-4. **Q3 纸盘纪律（12/15–01/09）**：C0 dry-run、执行质量、风险预算、B1 收官；仍不接真实账户。
-5. **Q4 产品收尾（12/22–01/23）**：日报/周报/巡检/备份、v2.3/v2.4。
-6. **Q5 接管设计（2027-01 起）**：只写门槛与评估方法，不实现真实下单；第二个子项目/分支届时另立项。
-7. **批21 验收 / 批18-a 派工 / Qoder 两个连带项**（与主线无冲突时做）。
+1. **12-04 运行复核**：09:30 看 plan #28 是否仍被 basis 拒（子项目 #12 未修前预计仍拒）；20:55 看 F1 刷新是否保留首跑笔记（新逻辑部署后生效）。这两项优先于 Q0 计数。
+2. **Q0 稳定验收（11/29–12/05）**：A2 三日 freshness、F1 五日自动检阅、B1 启动、交易日预检脚本/调度触发测试；12-03 F1 是 degraded，不能算全绿。
+3. **Q1 数据可信（12/01–12/19）**：13 只无 K 线（10 退市 + 3 活跃）、308 只无 `financial_summary`、`pe_percentile_5y`、2026-10 分析缺口、B3 全市场复核。
+4. **Q2 分析与研究（12/08–12/26）**：F5 标注集、R4/R5、H-001/H-002、R6 一条完整链。
+5. **Q3 纸盘纪律（12/15–01/09）**：C0 dry-run、执行质量、风险预算、B1 收官；仍不接真实账户。
+6. **Q4 产品收尾（12/22–01/23）**：日报/周报/巡检/备份、v2.3/v2.4。
+7. **Q5 接管设计（2027-01 起）**：只写门槛与评估方法，不实现真实下单；第二个子项目/分支届时另立项。
+8. **批21 验收 / 批18-a 派工 / Qoder 两个连带项**（与主线无冲突时做）。
 
 ## 已知隐患
 
+- **F1 20:55 刷新曾用回退稿覆盖已发布 AI 笔记（2026-12-03 实录，已修待部署）**：15:45 首跑 ok，20:55 刷新正文返回空（`llm_empty`），旧逻辑把 2698 字回退稿写回 `ai_journal`。修复后刷新失败只记 `news_review_run=degraded`、保留旧正文；旧笔记正文已被覆盖，无法恢复，不重建。`check_news_review`/`news_review_eval --check` 仍只做内容硬检查，不看 run 状态。
+- **子项目 basis 白名单拦住合法买入（2026-12-02/03 实录，paper-trading#12）**：AI 把 basis 写成顶层 `ai_trade_strategy.signal/buy_zone`，校验只认 `screening` 前缀，连续两日买入被拒；plan 仍会变 `done`，`check_paper_agent` 仍绿。母侧不改 vendor，等子项目 tag。
+- **`sh000922` 基准落后 3 个交易日（2026-12-03）**：最新 11-30，EM 断连后 Sina 未补；主策略/纸盘绩效用 `sh000300`（到 12-03），Q4 基准邻域会受影响。
+- **13 只无 `kline_daily` = 10 只退市 + 3 只活跃（601059 信达证券 / 601198 东兴证券 / 920305 *ST云创）**：`daily_close` 已覆盖 5527/5527；这 3 只活跃的 K 线仍缺，Q1 逐只归因后再定白名单，不用错源硬凑。
 - ~~生产树 11-05 的旧应用残留~~：**2026-11-19 已清出**——`main.py`/`src/app.py`/`src/database.py`/`templates/`/`.venvdeb/`/`nightly-report.md`/`paper_trading/data.db.pre-t35.bak` 全部 `mv` 到 `/home/nec/attic/20261119-old-hermes/`，附 `MANIFEST.txt`（sha256 + 原路径，可逆）。移动前确认：无进程占用、全仓零引用、根 `templates/` 不是 `src/web/templates`。生产树现在 `git status` 干净。
 - ~~`sse-starlette` 约束与 venv 漂移~~：**2026-11-19 已解决**——全仓（src/tests/scripts/vendor）零引用，已从 `pyproject.toml` 删除；生产 venv 里已装的 3.6.0 不动（没有代码引用）。`pip install -e .` 不会再因 `<3` 约束降级它。
 - **v0.12 vendor 的 `test_ops_t126` 依赖 cwd 的 `var/heartbeat.json`（2026-11-30 门禁观察）**：母 gate 从仓库根跑 vendor 套件，测试读不到 `paper_trading/var` 的心跳，`ops check` 把 engine 判红，vendor 1106/1107；子项目仓库内跑正常。vendor 域内失败不阻塞母项目，**不要**为此降低 vendor 基线；等上游把心跳路径注入测试或改 cwd。
@@ -158,10 +173,11 @@
 - **`analysis_outcome` 写入方停滞（2026-11-12）**：10 月 0 条、11 月仅 1 条（9 月 73 条）。非重复行（双基准是设计）。外部 AI 分析写入方，待查。
 - **`daily_close` 间歇缺口（2026-11-12）**：11-10 缺 80 只（603/605 开头）、11-12 缺 7 只（3016xx/3021xx）；缺失代码均 active 且其它日有数据。疑腾讯批查漏拉/停牌，待查。
 - **`market_state` 覆盖虚高（2026-11-12）**：每日 pass、coverage=1.0，但 `pe_percentile_5y` 缺失；11-09/10/11 三天指标完全一致（疑似同一份快照）。
-- **母仓库 `paper-upstream` remote 指向 GitHub `oldfunk/paper-trading`**：`subtree pull` 是**只读拉取**（不写子项目仓库、不推 main/tag/Release）。当前 vendored **v0.12.0**；下次跟新 tag 同样只读拉取，发布权归子方。:8081 进程重启归子项目，母方不代重启。
+- **母仓库 `paper-upstream` remote 指向 GitHub `oldfunk/paper-trading`**：`subtree pull` 是**只读拉取**（不写子项目仓库、不推 main/tag/Release）。当前 vendored **v0.12.8**；下次跟新 tag 同样只读拉取，发布权归子方。:8081 进程重启归子项目，母方不代重启。
 - **nec 独立版框架状态与账本曾脱节（2026-11-12 修复）**：`portfolio.state` 停在 11-06（2 仓 vs 账本 8 仓）。修复用 `ledger reset-state --only rq_session_state`；若再出现 `InitPositionError`，同样处置。
 
 ## 历史交接区（追加，不删）
+- 2026-12-03 运行检查：12-03 流水线 334s/20 只、AI 20/20；F1 首跑 ok、20:55 刷新 `llm_empty` 覆盖旧笔记（已修 `keep_previous`）；plan #26/#27 买入被 basis 拒（[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)）；NAV 97,227.12（-2.77%）；`verify-instance` PASS；gate 待跑。
 - 2026-11-18 门禁加固：pytest-timeout 单条用例超时（挂起报出用例名，`5ef42f8`）；`[project.optional-dependencies].dev` 入册；顺手修 iteration-log 两处历史编辑残留（`<tool_call>` 文本 + 重复段落）
 - 2026-10-30 数据来源收口日（批9–批12 四批验收：温度计回填/申万扩图/季报披露日/北交所接入/判败加固；F2 覆盖层上线首跑 regime=risk_off；北交所 321 只价格回填；三次 gate 拦截教训三条；gate 1063→1124）
 - 2026-10-29 员工批1-4 全量验收合入（N1-N4/N19-N22/N17-N18/T1 共 10 commit）+ 用户四决策落地（U9-A 双拉三列 / N5① 门修活 / N8① pe_ttm 落列 / P0-3b）+ 假门清理；gate 875→907；协作规程更新（独立 worktree）

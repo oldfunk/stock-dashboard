@@ -70,6 +70,16 @@ class FakeAnalyzer:
                 "fake-model", {"completion_tokens": 20})
 
 
+class EmptyTextAnalyzer(FakeAnalyzer):
+    """判断调用正常，正文调用返回空串（复现 llm_empty）。"""
+
+    def ask_raw(self, prompt, system=None, timeout=None):
+        if system and "JSON" in system:
+            return super().ask_raw(prompt, system=system, timeout=timeout)
+        self.calls.append(system)
+        return ("", "fake-model", {})
+
+
 def test_run_close_review_publishes_and_links(env, monkeypatch):
     from src.models.news_review import NewsEventDAO, NewsReviewDAO
     from src.news_review import pipeline
@@ -120,6 +130,46 @@ def test_run_close_review_no_news_degrades(env):
     assert row is not None
     assert "今日无可用要闻" in row["content_md"]
     assert NewsReviewDAO().get_run("2026-11-28")["status"] == "degraded"
+
+
+def test_refresh_fallback_keeps_previous_ai_review(env):
+    from src.models.news_review import NewsReviewDAO
+    from src.news_review import pipeline
+
+    with db_mod.db_conn() as conn:
+        conn.execute("INSERT INTO news_item (code,name,title,summary,url,source,"
+                     "published_at,fetched_at) VALUES ('000792','盐湖股份',"
+                     "'盐湖股份被立案调查','公司公告', '', 'em_global',"
+                     "'2026-11-27 10:00:00',?)", (now_cn().isoformat(),))
+
+    pipeline.run_close_review(analyzer=FakeAnalyzer(), date="2026-11-27",
+                              cfg={"news": {}})
+    dao = NewsReviewDAO()
+    before = dao.get_review("2026-11-27")["content_md"]
+    assert "AI 自主生成" in before and "降级原因" not in before
+
+    res = pipeline.run_close_review(
+        analyzer=EmptyTextAnalyzer(), date="2026-11-27",
+        cfg={"news": {}}, allow_fallback=False)
+    after = dao.get_review("2026-11-27")
+    assert after["content_md"] == before
+    assert res["status"] == "degraded"
+    assert res["actions"]["saved"]["reason"] == "keep_previous"
+    run = dao.get_run("2026-11-27")
+    assert run["status"] == "degraded" and run["error"] == "llm_empty"
+
+
+def test_refresh_fallback_without_previous_still_saves(env):
+    from src.models.news_review import NewsReviewDAO
+    from src.news_review import pipeline
+
+    res = pipeline.run_close_review(
+        analyzer=EmptyTextAnalyzer(), date="2026-11-29",
+        cfg={"news": {}}, allow_fallback=False)
+    row = NewsReviewDAO().get_review("2026-11-29")
+    assert row is not None and "降级原因" in row["content_md"]
+    assert res["actions"]["saved"].get("reason") != "keep_previous"
+    assert NewsReviewDAO().get_run("2026-11-29")["status"] == "degraded"
 
 
 def test_annotated_review_is_not_overwritten(env):

@@ -205,8 +205,14 @@ def collect_inputs(date: str, limit: int = 200,
 
 
 def run_close_review(analyzer=None, date: Optional[str] = None,
-                     dry_run: bool = False, cfg: Optional[dict] = None) -> dict:
-    """生成并发布收盘检阅；失败不抛，返回 {ok, status, reason}。"""
+                     dry_run: bool = False, cfg: Optional[dict] = None,
+                     allow_fallback: bool = True) -> dict:
+    """生成并发布收盘检阅；失败不抛，返回 {ok, status, reason}。
+
+    allow_fallback=False 用于 18:30 重试 / 20:55 刷新：LLM 正文为空时，如果
+    当天已有笔记，保留旧正文、只把本次运行记为 degraded，不用回退稿覆盖已发布
+    的 AI 笔记；当天没有笔记时仍写回退稿，保证面板有内容。
+    """
     from src.models.news import NewsDAO
     from src.models.news_review import NewsEventDAO, NewsReviewDAO
 
@@ -271,7 +277,9 @@ def run_close_review(analyzer=None, date: Optional[str] = None,
     else:
         degraded = "no_news"
 
+    fallback = False
     if not content_md:
+        fallback = True
         content_md = _fallback_markdown(date, facts, news,
                                         degraded or "llm_empty")
         if not degraded:
@@ -311,11 +319,18 @@ def run_close_review(analyzer=None, date: Optional[str] = None,
     title = f"{date} 收盘检阅（AI 自主）"
 
     if not dry_run:
-        saved = NewsReviewDAO().save_review(
-            date, title, content_md, sources, facts, actions,
-            run_id=f"news_review:{date}",
-            status="published" if not degraded else "published",
-            model=model)
+        keep_previous = (fallback and not allow_fallback
+                         and NewsReviewDAO().get_review(date) is not None)
+        if keep_previous:
+            logger.warning("[收盘检阅] 正文为空，保留当日已有笔记（%s）", date)
+            saved = {"saved": False, "reason": "keep_previous",
+                     "journal_date": date}
+        else:
+            saved = NewsReviewDAO().save_review(
+                date, title, content_md, sources, facts, actions,
+                run_id=f"news_review:{date}",
+                status="published" if not degraded else "published",
+                model=model)
         NewsEventDAO().upsert_many(events)
         NewsReviewDAO().save_run(
             date, "degraded" if degraded else "ok",

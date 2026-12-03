@@ -689,7 +689,8 @@ class MarketScheduler:
             from src.config import load_config
             from src.news_review import run_close_review
             cfg = load_config()
-            res = run_close_review(cfg=cfg)
+            # 首跑允许回退稿兜底；18:30 重试 / 20:55 刷新失败时保留已发布笔记
+            res = run_close_review(cfg=cfg, allow_fallback=first_attempt)
             logger.info("[收盘检阅] %s：%s（新闻 %s 条 / 事件 %s 条）",
                         "ok" if res.get("ok") else "failed",
                         res.get("status") or res.get("reason"),
