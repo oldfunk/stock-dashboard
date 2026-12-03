@@ -7,7 +7,7 @@
 ## 最后状态（2026-12-03 晚：12-02/12-03 运行检查；F1 刷新防覆盖；子项目 basis 拒单 #12）
 
 - **12-03 母流水线**：run `20261203_153025` completed 15:30:25→15:35:59（334s）；screening 20；AI 20/20（16:07–17:02，0 失败）；12-02 同类 340s、20/20。`pipeline_progress` screened 20/20。
-- **12-03 F1 降级并覆盖（已修，gate 通过，待部署）**：15:45 首跑 ok（30 条/0 事件）；20:55 面板刷新时正文 LLM 返回空（`llm_empty`），旧逻辑用回退稿覆盖了已发布 AI 笔记。当前笔记 2698 字、7/7、30 来源、20 引用、0 建议，但结尾标“降级原因：llm_empty”，不是完整 AI 正文。修复：`run_close_review(..., allow_fallback=False)` + scheduler 传 `allow_fallback=first_attempt`，刷新失败保留旧笔记、只把 run 记 degraded；当天无笔记仍写回退稿。新增 2 条回归。
+- **12-03 F1 降级并覆盖（已修，gate 通过，已部署 eb64f59）**：15:45 首跑 ok（30 条/0 事件）；20:55 面板刷新时正文 LLM 返回空（`llm_empty`），旧逻辑用回退稿覆盖了已发布 AI 笔记。当前笔记 2698 字、7/7、30 来源、20 引用、0 建议，但结尾标“降级原因：llm_empty”，不是完整 AI 正文。修复：`run_close_review(..., allow_fallback=False)` + scheduler 传 `allow_fallback=first_attempt`，刷新失败保留旧笔记、只把 run 记 degraded；当天无笔记仍写回退稿。新增 2 条回归。23:43 重启后调度器再次触发当日 20:55 刷新，结果以 `news_review_run`/`ai_journal.updated_at` 为准（失败不会再覆盖）。
 - **纸盘 12-02/12-03 买入被 basis 拒**：plan #26/#27 都写买 002215 100 + 持有 000848；09:30 `ai:decide` 均报 `拒绝：basis 含未知数据字段`（basis 写顶层 `ai_trade_strategy.signal/buy_zone`，白名单只认 `screening` 前缀），两天无成交；最后成交仍是 12-01 卖 000792/603979。12-04 plan #28 pending（asof 12-03，freshness 1.0），仍写买 002215。已提子项目 **[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)**，母侧不改 vendor，等 tag。
 - **NAV/基准**：12-03 收盘 NAV **97,227.12（-2.77%）**，今日 -14.00（-0.01%），现金 95,719.12，持仓 000848 200@7.465（市值 1,508）；12-02 97,241.12、12-01 97,201.12。`sh000300` 到 12-03；`sh000922` 仍 11-30（落后 3 个交易日；主策略基准是 sh000300，绩效不受影响）。
 - **数据/健康**：`daily_close` 12-03 5527/5527，screening 20/20 有 K 线；`financial_summary` screening 20/20 有，全市场仍 308 只缺；`kline_daily` 13 只无记录 = 10 只退市 + 3 只活跃（601059/601198/920305）；`stock_snapshot.sector` NULL 280/5527（5.1%）。`:9527/:8081/:8080` 200，服务 active；`verify-instance.sh --root /home/nec/stock-dashboard/paper_trading --port 8081 --expect 0.12.8 --allow-external-minute` PASS（0.12.8，分钟线 48 根最新 15:00，`today_pnl=-14.0`，`/api/health healthy=True`）。
@@ -177,7 +177,7 @@
 - **nec 独立版框架状态与账本曾脱节（2026-11-12 修复）**：`portfolio.state` 停在 11-06（2 仓 vs 账本 8 仓）。修复用 `ledger reset-state --only rq_session_state`；若再出现 `InitPositionError`，同样处置。
 
 ## 历史交接区（追加，不删）
-- 2026-12-03 运行检查：12-03 流水线 334s/20 只、AI 20/20；F1 首跑 ok、20:55 刷新 `llm_empty` 覆盖旧笔记（已修 `keep_previous`）；plan #26/#27 买入被 basis 拒（[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)）；NAV 97,227.12（-2.77%）；`verify-instance` PASS；gate 待跑。
+- 2026-12-03 运行检查：12-03 流水线 334s/20 只、AI 20/20；F1 首跑 ok、20:55 刷新 `llm_empty` 覆盖旧笔记（已修 `keep_previous`，eb64f59 部署）；plan #26/#27 买入被 basis 拒（[paper-trading#12](https://github.com/oldfunk/paper-trading/issues/12)）；NAV 97,227.12（-2.77%）；`verify-instance` PASS；gate 母 1621/vendor 1139（已知）。
 - 2026-11-18 门禁加固：pytest-timeout 单条用例超时（挂起报出用例名，`5ef42f8`）；`[project.optional-dependencies].dev` 入册；顺手修 iteration-log 两处历史编辑残留（`<tool_call>` 文本 + 重复段落）
 - 2026-10-30 数据来源收口日（批9–批12 四批验收：温度计回填/申万扩图/季报披露日/北交所接入/判败加固；F2 覆盖层上线首跑 regime=risk_off；北交所 321 只价格回填；三次 gate 拦截教训三条；gate 1063→1124）
 - 2026-10-29 员工批1-4 全量验收合入（N1-N4/N19-N22/N17-N18/T1 共 10 commit）+ 用户四决策落地（U9-A 双拉三列 / N5① 门修活 / N8① pe_ttm 落列 / P0-3b）+ 假门清理；gate 875→907；协作规程更新（独立 worktree）
