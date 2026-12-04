@@ -1155,3 +1155,14 @@ def test_price_map_covers_positions_outside_pool(monkeypatch, tmp_path):
     assert m["000001"] == 20.0 and m["600519"] == 10.0  # 持仓按现价，不归零
     nav = b.broker.get_nav(m)
     assert nav.market_value == 1000.0
+
+def test_agent_basis_ai_trade_strategy_alias():
+    """`ai_trade_strategy.*` 是 screening 下同一数据域的简写，规范化后应可审计。"""
+    from paper_trading.agent.loop import _basis_known, _normalize_basis
+
+    basis, err = _normalize_basis(["ai_trade_strategy.signal",
+                                   "ai_trade_strategy.buy_zone"])
+    assert err == ""
+    assert basis == ["screening.ai_trade_strategy.signal",
+                     "screening.ai_trade_strategy.buy_zone"]
+    assert all(_basis_known(x) for x in basis)

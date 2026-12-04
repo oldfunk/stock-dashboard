@@ -1814,13 +1814,30 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     fee = _fee_of(cfg_path)
+    engine_name = str(cfg.get("backtest_engine") or "legacy")
     minutes_by_day = {}
     if any(str(r.get("type") or "") in INTRADAY_TYPES
            for r in (cfg.get("rules") or [])):
+        if engine_name == "rqalpha":
+            return False, {}, "rqalpha 回测当前只支持日线规则；日内规则请用 legacy"
         minutes_by_day = load_minutes(bridge.data_db, syms, day_list)
-    res = Backtester(cfg, fee=fee, slippage_pct=float(slippage or 0.0)).run(
-        bars_by_sym, day_list, initial_cash=float(cash or 100000.0),
-        minutes_by_day=minutes_by_day)
+    if engine_name == "rqalpha":
+        from paper_trading.engine.rq_client import run_backtest
+        from paper_trading.utils.config import load_config
+
+        tcfg = load_config(cfg_path)["trading_config"]
+        res = run_backtest(
+            cfg, bars_by_sym, day_list,
+            initial_cash=float(cash or 100000.0), fee=fee, fee_cfg=tcfg,
+            slippage_pct=float(slippage or 0.0),
+            slippage_fixed=float(tcfg.slippage_fixed),
+            data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
+            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+    else:
+        res = Backtester(cfg, fee=fee,
+                         slippage_pct=float(slippage or 0.0)).run(
+            bars_by_sym, day_list, initial_cash=float(cash or 100000.0),
+            minutes_by_day=minutes_by_day)
     m = metrics(res, len(day_list))
     m["per_rule"] = res.per_rule
     m["trades_detail"] = res.trades[-30:]
@@ -1894,11 +1911,29 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     minutes = {}
+    engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
+        if engine_name == "rqalpha":
+            return False, {}, "rqalpha 优化当前只支持日线网格；日内网格请用 legacy"
         minutes = load_minutes(bridge.data_db, syms, day_list)
-    out = grid_search(cfg, bars_by_sym, day_list, grid, syms, value=float(value),
-                      fee=_fee_of(cfg_path), initial_cash=float(cash),
-                      top=int(top or 10), minutes_by_day=minutes)
+    from paper_trading.utils.config import load_config
+
+    tcfg = load_config(cfg_path)["trading_config"]
+    if engine_name == "rqalpha":
+        from paper_trading.engine.rq_client import run_optimize
+
+        out = run_optimize(
+            "optimize", cfg, bars_by_sym, day_list, grid, syms,
+            value=float(value), cash=float(cash), top=int(top or 10),
+            fee=_fee_of(cfg_path), fee_cfg=tcfg,
+            slippage_fixed=float(tcfg.slippage_fixed),
+            data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
+            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+    else:
+        out = grid_search(cfg, bars_by_sym, day_list, grid, syms,
+                          value=float(value), fee=_fee_of(cfg_path),
+                          initial_cash=float(cash), top=int(top or 10),
+                          minutes_by_day=minutes)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 
@@ -1924,12 +1959,30 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     minutes = {}
+    engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
+        if engine_name == "rqalpha":
+            return False, {}, "rqalpha 走查当前只支持日线网格；日内网格请用 legacy"
         minutes = load_minutes(bridge.data_db, syms, day_list)
-    out = walk_forward(cfg, bars_by_sym, day_list, grid, syms, value=float(value),
-                       fee=_fee_of(cfg_path), initial_cash=float(cash),
-                       top=int(top or 5), split=float(split or 0.6),
-                       minutes_by_day=minutes)
+    from paper_trading.utils.config import load_config
+
+    tcfg = load_config(cfg_path)["trading_config"]
+    if engine_name == "rqalpha":
+        from paper_trading.engine.rq_client import run_optimize
+
+        out = run_optimize(
+            "walkforward", cfg, bars_by_sym, day_list, grid, syms,
+            value=float(value), cash=float(cash), top=int(top or 5),
+            split=float(split or 0.6), fee=_fee_of(cfg_path), fee_cfg=tcfg,
+            slippage_fixed=float(tcfg.slippage_fixed),
+            data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
+            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+    else:
+        out = walk_forward(cfg, bars_by_sym, day_list, grid, syms,
+                           value=float(value), fee=_fee_of(cfg_path),
+                           initial_cash=float(cash), top=int(top or 5),
+                           split=float(split or 0.6),
+                           minutes_by_day=minutes)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 

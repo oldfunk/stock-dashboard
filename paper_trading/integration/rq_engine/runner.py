@@ -241,6 +241,7 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                  init_frozen: Optional[dict] = None,      # M3b：期初冻结量（T+1 对齐）
                  slippage: float = 0.0,
                  slippage_model: str = "PriceRatioSlippage",
+                 bars_override: Optional[dict] = None,
                  extra: Optional[dict] = None) -> dict:
     """一个模拟日的 rqalpha 配置（纯函数，便于离线测试）。
 
@@ -319,6 +320,9 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                 # 给 mod 复核用：base.init_positions 会被框架的 parse 改写形态，
                 # 拿原始 dict 对一遍才知道"有没有被静默吞掉"（InitPositionError）
                 "init_positions": dict(init_positions or {}),
+                # P2：回测用外部 bars（与 bridge.get_bars 同源）覆盖 raw store；
+                # 生产执行不传，保持 raw/分钟 store。
+                "bars_override": bars_override,
             },
         },
     }
@@ -326,6 +330,21 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
         for k, v in extra.items():
             cfg[k] = v
     return cfg
+
+
+def _canon_int_float(v):
+    """指纹里的整数值统一成 int（0 与 0.0 必须同指纹）。
+
+    2026-12-01..03 事故：v0.12.4 把 `slippage` 从 int 0 改成 float 0.0，
+    `json.dumps` 一个是 `0`、一个是 `0.0`，指纹从 34288a78 变 922580ce，
+    rq tick 连续两天拒续（配置没变、语义没变）。这里只做数值规范化，
+    不改任何真实配置。
+    """
+    try:
+        f = float(v or 0)
+    except (TypeError, ValueError):
+        return v
+    return int(f) if f.is_integer() else f
 
 
 def session_fingerprint(cfg: dict, intraday: bool = False) -> str:
@@ -347,7 +366,8 @@ def session_fingerprint(cfg: dict, intraday: bool = False) -> str:
         "capital_gain_tax_rate": base["capital_gain_tax_rate"],
         "matching_type": cfg["mod"]["sys_simulation"]["matching_type"],
         "price_limit": cfg["mod"]["sys_simulation"]["price_limit"],
-        "slippage": cfg["mod"]["sys_simulation"]["slippage"],
+        "slippage": _canon_int_float(
+            cfg["mod"]["sys_simulation"]["slippage"]),
         # T38：费率也改账本语义，必须进指纹（改了费率还想续跑昨天的状态 = 两本账混着算）
         "cost": cfg["mod"]["sys_transaction_cost"],
         "transfer_fee_rate": cfg["mod"]["ptpaper"]["transfer_fee_rate"],

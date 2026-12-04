@@ -65,6 +65,20 @@ def test_stale_during_session_is_unhealthy(tmp_path):
     assert out["healthy"] is False and out["unhealthy"] == ["engine"], out
 
 
+def test_ok_false_alert_says_execution_failed_not_stale(tmp_path):
+    """最近一次明确失败要报“执行失败”，不能套用“应跳未跳”的年龄话术。"""
+    p = _seed(tmp_path, "minute", MORNING - timedelta(seconds=60), ok=False,
+              detail="written=47 gaps=920156")
+    _seed(tmp_path, "engine", MORNING - timedelta(seconds=5), ok=True,
+          detail="ok")     # 隔离：engine 正常，只看 minute
+    status = hb.check({"minute": 900}, path=p, now=MORNING,
+                      runner=FakeRun({"paper-trading-dashboard.service": "active\n"}),
+                      status_path=tmp_path / "status.json")
+    assert status["healthy"] is False
+    assert any("最近一次执行失败" in a for a in status["alerts"]), status["alerts"]
+    assert not any("应跳未跳" in a for a in status["alerts"]), status["alerts"]
+
+
 def test_missing_record_is_unhealthy_fail_closed(tmp_path):
     """应跳时段里"根本没记录"必须算不健康——没有证据就是没跑。"""
     out = hb.probe({"engine": 300}, path=tmp_path / "nope.json", now=MORNING)
@@ -201,3 +215,11 @@ def test_window_start_grace_still_catches_real_stall(tmp_path):
     out = hb.probe({"engine": 300}, path=p, now=datetime(2026, 10, 28, 9, 6, 0))
     assert out["checks"]["engine"]["state"] == "stale", out
     assert out["unhealthy"] == ["engine"]
+
+def test_heartbeat_error_is_red_even_outside_due_window(tmp_path):
+    p = tmp_path / "heartbeat.json"
+    hb.touch("rq_tick", ok=False, detail="fingerprint drift", path=p, now=LATE)
+    out = hb.probe(thresholds={"rq_tick": 900}, path=p, now=LATE)
+    assert "rq_tick" in out["unhealthy"]
+    assert out["checks"]["rq_tick"]["state"] == "error"
+    assert "fingerprint drift" in out["checks"]["rq_tick"]["detail"]

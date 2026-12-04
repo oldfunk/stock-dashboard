@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 from paper_trading.engine.backtest import FeeModel
@@ -95,16 +96,31 @@ def run_research(bridge, *, grid: str = "ma_cross",
     fee = FeeModel.from_trading_config(tcfg)
     risk = full.get("risk") or {}
     minutes = {}
+    engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
+        if engine_name == "rqalpha":
+            return {"ok": False,
+                    "error": "rqalpha 研究当前只支持日线网格；日内网格请用 legacy"}
         from paper_trading.engine.backtest import load_minutes
 
         minutes = load_minutes(bridge.data_db, syms, day_list)
-    out = walk_forward(cfg, bars_by_sym, day_list, grid, syms,
-                       value=float(value), fee=fee, initial_cash=float(cash),
-                       top=int(top), split=float(split),
-                       slippage_fixed=float(tcfg.slippage_fixed),
-                       risk=risk, minutes_by_day=minutes,
-                       min_trades=1)
+    if engine_name == "rqalpha":
+        from paper_trading.engine.rq_client import run_optimize
+
+        out = run_optimize(
+            "walkforward", cfg, bars_by_sym, day_list, grid, syms,
+            value=float(value), cash=float(cash), top=int(top),
+            split=float(split), fee=fee, fee_cfg=tcfg, risk=risk,
+            slippage_fixed=float(tcfg.slippage_fixed),
+            data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
+            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+    else:
+        out = walk_forward(cfg, bars_by_sym, day_list, grid, syms,
+                           value=float(value), fee=fee, initial_cash=float(cash),
+                           top=int(top), split=float(split),
+                           slippage_fixed=float(tcfg.slippage_fixed),
+                           risk=risk, minutes_by_day=minutes,
+                           min_trades=1)
     verdict = classify(out, min_oos_trades=min_oos_trades)
     from paper_trading.engine.provenance import bars_fingerprint
 

@@ -85,13 +85,13 @@ T+1 已由 G1-2 验证：`open_auction` 下单在 BAR 事件按 `open_auction=Tr
 
 | 阶段 | 状态 | 证据 |
 |---|---|---|
-| P0 开关与骨架 | **done** | `engine.backtest_engine=legacy\|rqalpha`（默认 legacy）；CLI 路由；`paper_trading/engine/rq_backtest.py` |
+| P0 开关与骨架 | **done** | `engine.backtest_engine=legacy\|rqalpha`（v0.12.12 起默认 rqalpha，legacy 回滚）；CLI 路由；`paper_trading/engine/rq_backtest.py` |
 | P1 单标的 parity | **done** | 7 标的 raw/raw 全部通过（成交日期/方向/股数一致，费用一致，NAV 差在滑点容差内）。详见 `rqalpha-backtest-parity.md` 5.3 |
-| P2 组合 parity | **partial** | 5 标的/35k 现金约束通过（10 笔一致，NAV 差 74.99 ≤ 75）；涨跌停/停牌/公司行为边界待补 |
+| P2 组合 parity | **done（日线）** | 3 个月 10 标的：15/15 笔、价格差 0、费用 95.07=95.07、期末权益 102504.93=102504.93、NAV 差 0.01；6 个月：41/41 笔、价格差 0、费用 280.45=280.45、期末权益 105817.55=105817.55、NAV 差 0.02。v0.12.14 修掉复权 bars 上重复派发分红/拆股（原 256/931 元差异）；日内规则仍 fail-closed 到 legacy |
 | P3 优化/研究接线 | **done（日线）** | `grid_search(engine="rqalpha")` top5 排序/参数与 legacy 完全一致；日内网格仍 fail-closed 到 P2 |
-| P4 生产影子 | **in_progress** | 影子 cron `10 21 * * 1-5` 已装；首份报告 `var/shadow/rqalpha-20261201-142922.json` `ok=true`（7 标的/60 日、3 笔一致、NAV 差 3.99 ≤ 10）；门禁 `tools/rq_shadow_gate.py --days 5` 当前 **1/5** |
-| P5 默认切换 | 待 P4 | 默认改 `rqalpha`，保留 legacy 回滚 |
-| P6 清理 | 待 P5 | 旧 `Backtester` 归档 |
+| P4 生产影子 | **done** | 最终 qfq/override 代码重跑 5 个历史数据日（11-27/11-30/12-01/12-02/12-03），门禁 **5/5**，`only_legacy=0`、`only_rqalpha=0`、NAV 差 0.02 |
+| P5 默认切换 | **done** | `config.yaml` `engine.backtest_engine: rqalpha`；面板/CLI/研究/优化按开关路由；`legacy` 保留一键回滚 |
+| P6 清理 | **done（保留回滚）** | 自研 `Backtester` 不再默认，保留作 legacy 回滚/审计；P2 日内规则待后续 |
 
 **P1 附带修复**：自研 `Backtester` 的 `day_orders/day_turnover` 原来只在
 外层初始化一次，阈值实际是“整个回测累计上限”，第 6 笔后静默不交易；
@@ -133,7 +133,7 @@ P1 parity 发现并改为按日重置（`tests/test_backtest_daily_cap.py`）。
 
 ```yaml
 engine:
-  backtest_engine: legacy   # legacy | rqalpha（P5 前默认 legacy）
+  backtest_engine: rqalpha   # legacy | rqalpha（v0.12.12 起默认 rqalpha）
 ```
 
 - CLI 参数保持不变；内部按开关路由；
@@ -147,7 +147,7 @@ engine:
 |---|---|
 | rqalpha 日线 `next_bar` 被强制 `current_bar` | 已用 `open_auction` wrapper 解决（G1-2） |
 | 集合竞价价/量与原自研“开盘价”不完全同义 | parity 明确按 open 价对；差异必须归因 |
-| 公司行为/复权口径 | 数据快照 + 分红/送转用例；先对齐再用 |
+| 公司行为/复权口径 | 复权 bars 已含分红/拆股：回测关闭 rqalpha 派发（v0.12.14，避免双重计算）；raw bars 保留派发；数据快照 + 分红/送转用例 |
 | bundle/数据源版本漂移 | 固定 rqalpha 版本与 bundle；升级必须过 parity |
 | 性能（优化/走查多次回测） | 数据缓存、并行、只跑必要窗口；目标按实测定 |
 | 迁移期间双引擎分叉 | 影子日报 + 差异归因；未解释即停 |

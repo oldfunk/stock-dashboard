@@ -43,8 +43,8 @@ def main() -> int:
     ap.add_argument("--long", type=int, default=20)
     ap.add_argument("--value", type=float, default=10000.0)
     ap.add_argument("--cash", type=float, default=100000.0)
-    ap.add_argument("--source", default="raw", choices=["raw", "qfq"],
-                    help="raw=引擎同源对照（默认）；qfq=数据口径对照")
+    ap.add_argument("--source", default="qfq", choices=["raw", "qfq"],
+                    help="qfq=执行源同口径（默认）；raw=引擎原始价对照")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     syms = [s.strip() for s in (args.symbols or args.symbol or "").split(",")
@@ -54,18 +54,20 @@ def main() -> int:
         return 2
 
     from paper_trading.data.db_manager import DataDBManager
-    from paper_trading.engine.backtest import Backtester, FeeModel, metrics
+    from paper_trading.data.source import BarSource
+    from paper_trading.engine.backtest import Backtester, FeeModel, metrics, round_bars
     from paper_trading.engine.rq_backtest import RqBacktester
     from paper_trading.utils.config import load_config
 
     db = DataDBManager(args.db)
+    src = BarSource(db, source="auto")
     bars_by_sym = {}
     all_days = set()
     for sym in syms:
         if args.source == "raw":
             bars = db.get_raw_bars(sym, limit=400)
         else:
-            bars = db.get_bars(sym, limit=400)
+            bars = src.get_bars(sym, limit=400)
         bars = [b for b in bars
                 if b.timestamp.date().isoformat() <= args.end]
         if bars:
@@ -75,6 +77,7 @@ def main() -> int:
     if not bars_by_sym:
         _emit({"ok": False, "error": f"{syms} 无数据"})
         return 3
+    bars_by_sym = round_bars(bars_by_sym)
     days = sorted(all_days)
     if len(days) < 2:
         _emit({"ok": False, "error": f"{syms} 区间数据不足：{len(days)} 天"})
@@ -103,11 +106,20 @@ def main() -> int:
         cfg, fee=fee, slippage_pct=0.0,
         slippage_fixed=float(tcfg.slippage_fixed),
         risk=risk_cfg).run(bars_by_sym, days, initial_cash=args.cash)
-    rq = RqBacktester(
-        cfg, fee=fee, fee_cfg=tcfg, slippage_pct=0.0,
-        slippage_fixed=float(tcfg.slippage_fixed), risk=risk_cfg,
-        data_db=args.db, bundle=args.bundle).run(
-            bars_by_sym, days, initial_cash=args.cash)
+    _saved_stdout = os.dup(1)
+    os.dup2(2, 1)          # rqalpha system_log 会写 stdout，别污染 JSON
+    try:
+        rq = RqBacktester(
+            cfg, fee=fee, fee_cfg=tcfg, slippage_pct=0.0,
+            slippage_fixed=float(tcfg.slippage_fixed), risk=risk_cfg,
+            data_db=args.db, bundle=args.bundle,
+            # 对照对象是 legacy（没有分红模型）：两边都关掉公司行为，
+            # 只比撮合/费用/NAV；生产 qfq 回测同样关闭（复权价已含分红）。
+            corp_actions=False).run(
+                bars_by_sym, days, initial_cash=args.cash)
+    finally:
+        os.dup2(_saved_stdout, 1)
+        os.close(_saved_stdout)
 
     lt = [_trade_key(t) for t in legacy.trades]
     rt = [_trade_key(t) for t in rq.trades]

@@ -67,7 +67,8 @@ def test_market_time_sessions_and_windows():
     assert mt.in_open_exec_window(d.replace(hour=9, minute=30))
     assert not mt.in_open_exec_window(d.replace(hour=10, minute=0))
     assert mt.in_plan_window(d.replace(hour=16, minute=30))
-    assert not mt.in_plan_window(d.replace(hour=18, minute=30))
+    assert mt.in_plan_window(d.replace(hour=18, minute=30))
+    assert not mt.in_plan_window(d.replace(hour=20, minute=30))
     assert mt.market_phase(d.replace(hour=12, minute=0)) == "午休"
 
 
@@ -304,3 +305,19 @@ def test_tick_rejects_holiday_even_with_force(tmp_path, monkeypatch):
     r = t.tick(["600519"], now=datetime(2026, 10, 1, 9, 30), force=True)
     assert r["skipped"] == "not-trading-day"
     clear_calendar_cache()
+
+
+def test_agent_llm_backoff_roundtrip(tmp_path, monkeypatch):
+    """429/1305 后 30 分钟内不再重试；成功/过期后自动失效。"""
+    from paper_trading.agent import loop
+
+    monkeypatch.setattr(loop, "AI_BACKOFF_REL",
+                        tmp_path / "var" / "ai_backoff.json")
+    now = datetime(2026, 12, 4, 16, 40)
+    assert loop._backoff_until(now) is None
+    until = loop._set_backoff(now, "HTTP 429")
+    assert until == now + timedelta(minutes=30)
+    assert loop._backoff_until(now + timedelta(minutes=29)) is not None
+    assert loop._backoff_until(now + timedelta(minutes=31)) is None
+    loop._clear_backoff()
+    assert loop._backoff_until(now) is None

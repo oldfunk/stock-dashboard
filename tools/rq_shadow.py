@@ -26,6 +26,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/home/nec/paper-trading")
     ap.add_argument("--days", type=int, default=60)
+    ap.add_argument("--end", default=None, help="影子数据截止日（默认最新）")
     ap.add_argument("--bundle", default="/home/nec/.rqalpha/bundle")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-write", action="store_true")
@@ -61,17 +62,24 @@ def main() -> int:
         return 2
 
     db = DataDBManager(str(root / "data.db"))
+    from paper_trading.data.source import BarSource
+
+    src = BarSource(db, source=str((full.get("data") or {})
+                                   .get("daily_source") or "auto"))
     bars_by_sym = {}
     latest = None
     for s in syms:
-        bars = db.get_raw_bars(s, limit=args.days + 20)
+        bars = src.get_bars(s, limit=args.days + 40)
+        if args.end:
+            bars = [b for b in bars
+                    if b.timestamp.date().isoformat() <= args.end]
         if not bars:
             continue
         bars_by_sym[s] = bars
         last = bars[-1].timestamp.date().isoformat()
         latest = last if latest is None else max(latest, last)
     if not bars_by_sym:
-        _emit({"ok": False, "error": "raw 日线为空"})
+        _emit({"ok": False, "error": "日线为空"})
         return 3
     days = sorted({b.timestamp.date().isoformat()
                    for bars in bars_by_sym.values() for b in bars
@@ -84,11 +92,17 @@ def main() -> int:
         cfg, fee=fee, slippage_pct=0.0,
         slippage_fixed=float(tcfg.slippage_fixed), risk=risk).run(
             bars_by_sym, days, initial_cash=100000.0)
-    rq = RqBacktester(
-        cfg, fee=fee, fee_cfg=tcfg, slippage_pct=0.0,
-        slippage_fixed=float(tcfg.slippage_fixed), risk=risk,
-        data_db=str(root / "data.db"), bundle=args.bundle).run(
-            bars_by_sym, days, initial_cash=100000.0)
+    _saved_stdout = os.dup(1)
+    os.dup2(2, 1)          # rqalpha/system_log 会写 stdout，别污染 --json
+    try:
+        rq = RqBacktester(
+            cfg, fee=fee, fee_cfg=tcfg, slippage_pct=0.0,
+            slippage_fixed=float(tcfg.slippage_fixed), risk=risk,
+            data_db=str(root / "data.db"), bundle=args.bundle).run(
+                bars_by_sym, days, initial_cash=100000.0)
+    finally:
+        os.dup2(_saved_stdout, 1)
+        os.close(_saved_stdout)
     diff = compare_backtests(legacy, rq, initial_cash=100000.0)
     out = {
         "ok": bool(diff["ok"]),
