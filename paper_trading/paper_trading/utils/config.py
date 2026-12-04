@@ -115,6 +115,7 @@ def load_config(path: str | Path = "config.yaml") -> dict[str, Any]:
             "llm_thinking": str(agent.get("llm_thinking", "disabled")),
             "picks_enabled": bool(agent.get("picks_enabled", True)),
             "picks_max": int(agent.get("picks_max", 5)),
+            "picks_max_tokens": int(agent.get("picks_max_tokens", 8192)),
             "conditions_enabled": bool(agent.get("conditions_enabled", True)),
             "max_conditions": int(agent.get("max_conditions", 5)),
             "condition_max_days": int(agent.get("condition_max_days", 3)),
