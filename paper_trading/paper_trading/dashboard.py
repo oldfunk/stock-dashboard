@@ -452,7 +452,7 @@ tfoot .more-cell{padding:0;border-bottom:none;text-align:center}
 <section data-tab="control">
   <div class="section-header"><h2 class="section-title">模型设置</h2></div>
   <div class="ai-panel">
-    <div class="s">先选厂商（接口地址自动填好），填 Key，拉模型列表选一个，保存即可。**本地接口（Ollama / LM Studio / vLLM / 局域网网关）不需要 Key，留空就行**。管理口令由浏览器自动保管，不用填也不用记；**只改模型名/厂商/Key 不需要口令，改接口地址才需要口令**（或填写 API Key 接管一次）。</div>
+    <div class="s">先选厂商（接口地址自动填好），填 Key，拉模型列表选一个，保存即可。**本地接口（Ollama / LM Studio / vLLM / 局域网网关）不需要 Key，留空就行**。管理口令由浏览器自动保管，不用填也不用记；**只改模型名不需要口令；换厂商请填新厂商的 Key（旧 Key 不会发到新地址）**，改接口地址会用新 Key 验证或要求管理口令。</div>
     <div class="ai-row"><label>厂商 / 接口地址 / 模型</label></div>
     <div class="ai-row">
       <select id="preset">
@@ -1205,7 +1205,7 @@ document.getElementById("preset").addEventListener("change",e=>{
   const k=document.getElementById("apikey");
   k.placeholder=TOKENLESS.has(e.target.value)
     ?"本地接口无需 Key（留空即可；服务端若设了令牌才填）"
-    :"API Key（只存本机，不回显）";
+    :"换厂商请填新厂商 API Key（旧 Key 不会发到新地址）";
 });
 async function post(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});return r.json()}
 async function llmStatus(){
@@ -1734,6 +1734,15 @@ def _scheme_low_risk(name, instruction) -> bool:
     from paper_trading.strategy.schemes import GENERAL_ID, MOTHER_ID
 
     return str(name) in (MOTHER_ID, GENERAL_ID) and instruction is None
+
+
+def _norm_base_url(url) -> str:
+    """比较 base_url 时忽略首尾空白和末尾斜杠。
+
+    只改模型名时，前端可能把同一个地址写成带/不带末尾斜杠；旧逻辑直接字符串
+    比较会误判为“改了接口地址”，进而 403 索要口令/Key，形成保存死循环。
+    """
+    return str(url or "").strip().rstrip("/")
 
 
 def _takeover_token(body: dict, secrets_path) -> str:
@@ -3188,36 +3197,59 @@ class Handler(BaseHTTPRequestHandler):
                 # 否则任何局域网客户端改一次模型就拿到全部写权限。
                 base_in = str(body.get("base_url") or "").strip()
                 key_in = str(body.get("api_key") or "").strip()
-                base_changed = bool(base_in) and base_in != str(st0.get("base_url") or "")
+                base_changed = bool(base_in) and (
+                    _norm_base_url(base_in) != _norm_base_url(st0.get("base_url")))
                 authenticated = self._admin_ok(body)
                 # 接管改地址必须证明知道**当前已存**的 Key（v0.6.9 起强校验）：
                 # 否则局域网内任何人随便填一个 Key 就能改地址并领走写入口令。
                 takeover_ok = bool(base_changed and key_in
                                    and _takeover_token(body, self.secrets_path))
-                if st0.get("configured") and base_changed and not authenticated \
-                        and not takeover_ok:
-                    _msg = ("口令错误（换了浏览器？）。改接口地址需要口令，"
-                            "或填写当前已存 API Key 接管；只改模型名/厂商可直接保存，无需口令"
-                            if st0.get("has_key") else
-                            "口令错误：当前是本地/无令牌接口，没有 Key 可用来接管。"
-                            "请在原浏览器继续修改，或删除 secrets.local.json 后重新配置")
-                    self._json({"ok": False, "error": _msg}, code=403)
-                    return
-                # 覆盖已存 Key 也必须鉴权：否则攻击者改一个 Key，再凭该 Key
-                # 走 `_takeover_token` 领走口令（等价于任意写权限）。
-                # 首次设置 Key / 切到免令牌本地预设（清空 Key）不在此列。
                 from paper_trading.llm import TOKENLESS_PRESETS, load_secrets
 
                 existing_key = str(
                     (load_secrets(self.secrets_path).get("provider") or {})
                     .get("api_key") or "")
+                preset_in = str(body.get("preset") or "custom")
+                tokenless_preset = preset_in in TOKENLESS_PRESETS
+                new_key = bool(key_in) and key_in != existing_key
+                switch_ok = False
+                switch_err = ""
+                if (st0.get("configured") and base_changed
+                        and not authenticated and not takeover_ok):
+                    if tokenless_preset:
+                        # 切到本地/无令牌预设：旧 Key 会被清掉，不会外发。
+                        switch_ok = True
+                    elif new_key:
+                        # 换厂商：用**新厂商的 Key** 验证新地址；旧 Key 会被
+                        # 替换，不会发到新地址。验证失败 fail-closed。
+                        from paper_trading.llm import LLMConfig, list_models
+
+                        try:
+                            list_models(LLMConfig(
+                                base_url=base_in, api_key=key_in,
+                                model="", timeout=8.0))
+                            switch_ok = True
+                        except Exception as exc:        # noqa: BLE001
+                            switch_err = str(exc)[:200]
+                    if not switch_ok:
+                        _msg = (
+                            "换厂商/改接口地址需要新厂商的 API Key（旧 Key 不会"
+                            "发到新地址），或使用管理口令。"
+                            + (f" 新地址/Key 验证失败：{switch_err}"
+                               if switch_err else
+                               " 只改模型名不用改接口地址，也不需要口令。"))
+                        self._json({"ok": False, "error": _msg}, code=403)
+                        return
+                # 覆盖已存 Key 也必须鉴权：否则攻击者改一个 Key，再凭该 Key
+                # 走 `_takeover_token` 领走口令（等价于任意写权限）。
+                # 首次设置 Key / 切到免令牌本地预设（清空 Key）/ 换厂商且
+                # 新 Key 已对新地址验证通过，不在此列。
                 key_changed = bool(key_in) and key_in != existing_key
-                tokenless_preset = str(body.get("preset") or "") in TOKENLESS_PRESETS
                 if st0.get("configured") and key_changed and not authenticated \
-                        and not tokenless_preset:
+                        and not tokenless_preset and not switch_ok:
                     self._json({"ok": False, "error": (
                         "修改 API Key 需要口令（或删除 secrets.local.json 后重配）；"
-                        "只改模型名/厂商可直接保存")}, code=403)
+                        "只改模型名不需要口令")}, code=403)
                     return
                 # 口令回传口径：只改模型/Key 仍免口令，但**不再**顺手回传口令——
                 # 否则局域网内任何人一次“换模型”就能拿到写权限。只在这三种
@@ -3225,7 +3257,7 @@ class Handler(BaseHTTPRequestHandler):
                 allow_token = ((not st0.get("configured")) or authenticated
                                or takeover_ok)
                 r = self._bridge().llm_save(
-                    body.get("preset", "custom"), base_in,
+                    preset_in, base_in,
                     body.get("model", ""), key_in,
                     issue_token=allow_token)
                 self._json(r, code=200 if r.get("ok") else 400)
