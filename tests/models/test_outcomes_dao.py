@@ -250,6 +250,28 @@ class TestRefreshBenchmarks:
         assert stats["sh000922"] == 1
         assert db.BenchmarkDailyDAO().get_series("sh000922")[0]["close"] == 100.0
 
+    def test_stale_sina_falls_back_to_tx(self, db, monkeypatch):
+        """2026-12-05：新浪 sh000922 停在 11-30，必须按最近交易日切腾讯。"""
+        import src.outcome_service as svc
+        import src.collector.akshare_fetcher as fetcher
+
+        monkeypatch.setattr(svc, "_latest_daily_close", lambda: "2026-12-04")
+        monkeypatch.setattr(fetcher, "fetch_index_kline_em",
+                            lambda *a, **k: [])
+        monkeypatch.setattr(fetcher, "fetch_index_kline",
+                            lambda *a, **k: [{"trade_date": "2026-11-30",
+                                              "close": 100.0}])
+        monkeypatch.setattr(fetcher, "fetch_index_kline_tx",
+                            lambda *a, **k: [{"trade_date": "2026-12-04",
+                                              "close": 101.0}])
+        cfg = {"outcomes": {"benchmarks": [
+            {"code": "sh000922", "name": "中证红利"}]}}
+        stats = svc.refresh_benchmarks(cfg)
+        assert stats["sh000922"] == 1
+        rows = db.BenchmarkDailyDAO().get_series("sh000922")
+        assert rows[-1]["trade_date"] == "2026-12-04"
+        assert rows[-1]["close"] == 101.0
+
     def test_always_refreshes_contract_codes(self, db, monkeypatch):
         """审计 F3：契约标准码（Issue #5）必须无条件进周刷，不依赖 config。"""
         import src.outcome_service as svc

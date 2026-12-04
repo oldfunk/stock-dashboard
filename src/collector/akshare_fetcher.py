@@ -1467,6 +1467,41 @@ def fetch_index_kline_em(index_code: str, limit: int = 6000) -> list[dict]:
     return records[-limit:] if len(records) > limit else records
 
 
+def fetch_index_kline_tx(index_code: str, limit: int = 6000) -> list[dict]:
+    """拉取指数日线（腾讯），东财/新浪都拿不到最新交易日时的第三兜底。
+
+    2026-12-05 实测：东财 `push2his` 连接被重置、新浪 sh000922 停在 11-30，
+    而腾讯 `stock_zh_index_daily_tx` 已有 12-01..12-04。腾讯只给 amount、
+    没有 volume，这里 volume 记 0（benchmark_daily 只落 close，不伪造成交量）。
+    返回格式与 fetch_index_kline 一致。
+    """
+    try:
+        df = ak.stock_zh_index_daily_tx(symbol=index_code)
+    except Exception as e:
+        logger.warning(f"[指数K线-TX] 拉取失败 {index_code}: {e}")
+        return []
+    if df is None or df.empty:
+        return []
+    records = []
+    for _, row in df.iterrows():
+        trade_date = str(row.get("date", row.name))[:10]
+        close = safe_float(row.get("close"))
+        if not trade_date or close is None or close <= 0:
+            continue
+        records.append({
+            "trade_date": trade_date,
+            "open": safe_float(row.get("open")),
+            "close": close,
+            "high": safe_float(row.get("high")),
+            "low": safe_float(row.get("low")),
+            "volume": 0,
+            "amount": safe_float(row.get("amount")),
+            "turnover": None,
+        })
+    records.sort(key=lambda x: x["trade_date"])
+    return records[-limit:] if len(records) > limit else records
+
+
 def fetch_kline_data(code: str, start_date: str | None = None,
                      adjust: str = "qfq") -> list[dict]:
     """拉取单只股票的日K线数据。

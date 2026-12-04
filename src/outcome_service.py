@@ -66,6 +66,22 @@ def normalize_index_code(code) -> str:
         f"或 6 位数字由系统推断前缀）")
 
 
+def _latest_daily_close() -> str | None:
+    """母库最近交易日，作为基准“够不够新”的参照；空库返回 None。"""
+    try:
+        from src.models.database import db_conn
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT MAX(trade_date) d FROM daily_close").fetchone()
+        return row["d"] if row and row["d"] else None
+    except Exception:
+        return None
+
+
+def _last_date(records: list[dict]) -> str:
+    return max((str(r.get("trade_date") or "") for r in records), default="")
+
+
 def refresh_benchmarks(config: dict | None = None,
                        limit: int = 6000) -> dict:
     """拉取并落库基准指数日线（价格指数）。返回 {code: rows}。
@@ -73,11 +89,17 @@ def refresh_benchmarks(config: dict | None = None,
     除 config ``outcomes.benchmarks``（收益验证用，经 `_benchmarks` 规范化）外，
     **固定包含子项目契约标准码**（Issue #5：000001/399001/399006）——它们是一次性
     脚本回填的，不进周刷就会在数天内 stale（审计 F3，同"有回填无调度"类）。
+
+    新鲜度兜底（2026-12-05）：东财失败、新浪 sh000922 停在 11-30 时，按母库
+    ``daily_close`` 最近交易日判断是否 stale，再试腾讯；三条源都拿不到最新日
+    就保留已取到的旧行并告警——不插值、不改写日期。
     """
     from src.collector.akshare_fetcher import (
-        fetch_index_kline, fetch_index_kline_em,
+        fetch_index_kline, fetch_index_kline_em, fetch_index_kline_tx,
     )
     from src.models.database import BenchmarkDailyDAO
+
+    reference = _latest_daily_close()
 
     # 契约标准码 → 东财/新浪指数符号（与 scripts/fix_price_contract.py 一致）
     stats = {}
@@ -89,11 +111,25 @@ def refresh_benchmarks(config: dict | None = None,
         targets.setdefault(code, src)
     for code, src in targets.items():
         try:
-            # 东财优先：新浪的 sh000922 只更新到 2019 年，会导致超额全空
+            # 东财优先：新浪的 sh000922 曾只更新到 2019 年，会导致超额全空。
+            # 2026-12-05：东财整段失败、新浪 sh000922 停在 11-30，需按
+            # daily_close 最近交易日判断 stale，再试腾讯（只选最新的一条源，
+            # 不合并、不插值）。
             records = fetch_index_kline_em(src, limit=limit)
-            if not records:
-                logger.warning(f"[收益验证] 东财无 {src} 日线，回退新浪")
-                records = fetch_index_kline(src, limit=limit)
+            if not records or (reference and _last_date(records) < reference):
+                logger.warning(
+                    "[收益验证] 东财 %s 最新 %s，回退新浪",
+                    src, _last_date(records) or "无")
+                sina = fetch_index_kline(src, limit=limit)
+                if _last_date(sina) > _last_date(records):
+                    records = sina
+            if reference and (not records or _last_date(records) < reference):
+                logger.warning(
+                    "[收益验证] 东财/新浪 %s 仍落后 %s，回退腾讯",
+                    src, reference)
+                tx = fetch_index_kline_tx(src, limit=limit)
+                if _last_date(tx) > _last_date(records):
+                    records = tx
             saved = dao.upsert_many(code, records)
             stats[code] = saved
             if not records or not saved:
