@@ -170,13 +170,13 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 ### 2026-12-04（交易日：plan #28 成交；AI 分析空策略 #15；v0.12.15 部署）
 
 - **12-04 流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
-- **AI 分析未完成（#15）**：20/20 `ai_trade_strategy` 空；3 只 `ai_failed=1`（300390/002192/000792），其余 17 只未完成；`pipeline_progress` = `ai_total=20 / ai_done=0 / ai_failed=3`。日志：`glm-4.5-flash` 连续 1302/1305 限流 + 超时，单只重试 20 次，备用 `openai-fast` 返回 JSON 解析失败；按规则未换模型。F1 12-04 也是同类 `llm_empty`。
-- **F1 12-04**：16:29 `degraded / llm_empty`，回退稿 2808 字、7/7、30 来源、20 引用、0 建议、组合 asof 12-03；`check_news_review` / `news_review_eval --check` 硬检查通过。20:55 刷新待跑；12-03 的 `keep_previous` 已上线，失败会保留旧稿。
-- **纸盘**：plan #28 09:31 done，买 **002215 100@6.69**；持仓 002215 100（可用 0）/ 000848 200；现金 95,045.12；12-04 收盘 NAV 20:50 待写，19:09 live 约 97,221.12（-2.78%）。
-- **12-07 计划**：19:10 tick 补完 12-04 qfq 日线后，19:12 AI 计划仍 429；`op_log` 17:33–19:12 连续 429，`ai_backoff.json` 退避到 19:40；最新 plan 仍是 #28。v0.12.15 计划窗口 16:30–20:30、cron 16-20，19:40/20:10/20:30 还会重试。19:12 close nav skipped（raw 未入库），等 20:50 补写。
-- **子项目 v0.12.15 部署**：`git subtree pull` v0.12.15；gate 母 **1621** / vendor **1150**；vendor 基线 1140→1150；:8081 版本 0.12.15、health healthy、三端口 200。`verify-instance` 两项 FAIL 是数据不是代码：12-04 `minute_bars=0`（源无 000848/002215 bars，手动 sync 仍 0）、`prices_ready=false/today_pnl=null`（12-04 raw 未入库，20:40/20:50 待跑）。
-- **issue**：子项目 #12（basis 简写）已由 v0.12.10 修，12-04 成交确认，已评论请关闭；#9/#7/#3 仍开；#11 已由 v0.12.3 修但 issue 仍开。母 #15（AI 空策略）已补当前重试证据；#14 数据契约、#13 部署 v0.12.2 仍开。
-- **注意**：12-04 的 AI 空策略是 12-07 计划的前置缺口；F1 20:55 刷新、NAV 20:50、benchmark 20:45 待查；minute gap 需源/补数。
+- **AI 分析未完成（#15）**：20/20 `ai_trade_strategy` 空；20:46 快照 `ai_done=1 / ai_failed=6`，仍有 13 只未完成；日志：`glm-4.5-flash` 连续 1302/1305 限流 + 超时，单只重试 20 次，备用 `openai-fast` 返回 JSON 解析失败；按规则未换模型。F1 12-04 也是同类 `llm_empty`。
+- **F1 12-04 20:55 刷新验证 keep_previous**：16:29 `degraded / llm_empty`，回退稿 2808 字、7/7、30 来源、20 引用、0 建议、组合 asof 12-03；20:55 刷新正文仍空，20:57 日志“保留当日已有笔记”，`ai_journal.updated_at` 仍 16:29，`news_review_run` 更新为 degraded。防覆盖生效，但笔记仍不是 AI 正文。
+- **纸盘**：plan #28 09:31 done，买 **002215 100@6.69**；持仓 002215 100（可用 0）/ 000848 200；20:50 NAV **97,193.12（-2.81%）**，今日 **-34.01**，现金 95,045.12；`prices_ready=True`、`estimated=False`。
+- **12-07 计划**：19:10/20:49 force 均 429/1305；21:17 把退避改 5 分钟后 force，模型返回 **1302 账户速率限制**，`ai_backoff.json` 只到 21:22；plan #29 未生成。下一个计划窗口是 12-07 16:30。
+- **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1621** / vendor **1150**；vendor 基线 1140→1150；:8081 版本 0.12.15、health healthy、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 bars，手动 sync 仍 0）；`prices_ready=True`、`today_pnl=-34.01`、NAV 97,193.12、health/version 均 OK。母侧两条 tick cron 已加 `PAPER_AI_BACKOFF_MINUTES=5`；hotfix 见 paper-trading#13。
+- **issue**：子项目 #12（basis）已由 v0.12.10 修，12-04 成交确认，已评论请关闭；**#13（退避可配置）新增**；#9/#7/#3 仍开；#11 已由 v0.12.3 修但开。母 #15（AI 空策略）已补当前重试证据；#14 数据契约、#13 部署 v0.12.2 仍开。
+- **注意**：12-04 的 AI 空策略是 12-07 计划的前置缺口；5 分钟退避已上线但模型仍 1302，plan #29 未生成；minute gap 需源/补数。模型测试：同一 key 下 glm-4.5-flash 真实纸盘请求连续 1305，临时切 glm-4.6 同一请求一次通过；用户选择先保持 glm-4.5-flash + 5 分钟退避。
 
 ### 2026-12-03（交易日：12-02/12-03 运行检查；F1 刷新防覆盖；子项目 basis 拒单 #12）
 
