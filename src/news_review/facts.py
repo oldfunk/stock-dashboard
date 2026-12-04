@@ -67,7 +67,10 @@ def _code_aliases(code: str) -> list[str]:
     if len(code) == 8 and code[:2] in ("sh", "sz"):
         out.append(code[2:])
     elif len(code) == 6 and code.isdigit():
-        out.append(("sh" if code.startswith("6") else "sz") + code)
+        # 指数前缀规则与 outcome_service.normalize_index_code 一致：
+        # 399/159/16 归深市，其余（000xxx/399 以外的沪指）归沪市。
+        out.append(("sz" if code.startswith(("399", "159", "16")) else "sh")
+                   + code)
     return out
 
 

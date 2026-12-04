@@ -130,6 +130,10 @@ def refresh_benchmarks(config: dict | None = None,
                 tx = fetch_index_kline_tx(src, limit=limit)
                 if _last_date(tx) > _last_date(records):
                     records = tx
+            if reference and records and _last_date(records) < reference:
+                logger.warning(
+                    "[收益验证] 基准 %s 三条源都未到 %s（最新 %s），"
+                    "保留旧行，不插值", code, reference, _last_date(records))
             saved = dao.upsert_many(code, records)
             stats[code] = saved
             if not records or not saved:

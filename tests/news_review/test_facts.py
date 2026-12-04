@@ -72,6 +72,14 @@ def test_market_facts_indices_turnover_breadth():
     assert out["breadth"]["up"] == 1 and out["breadth"]["down"] == 1
 
 
+def test_code_aliases_use_index_prefix_rules():
+    # 6 位指数裸码：399/159/16 归深市，其余归沪市（000300 不能猜成 sz）
+    assert "sh000300" in facts._code_aliases("000300")
+    assert "sh000001" in facts._code_aliases("000001")
+    assert "sz399001" in facts._code_aliases("399001")
+    assert "sz399006" in facts._code_aliases("399006")
+
+
 def test_market_facts_falls_back_to_latest_available_date():
     conn = _conn()
     out = facts.market_facts(conn, "2026-11-30")   # 周末/非交易日

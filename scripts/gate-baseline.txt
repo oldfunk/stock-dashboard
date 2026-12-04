@@ -1,2 +1,2 @@
-1623
-# 2026-12-05 生产 worktree gate 实测 1623（1621 -> 1623；Nemotron max_tokens/重试上限/批次熔断 +2 用例；vendor v0.12.15 1150）
+1628
+# 2026-12-05 生产 worktree gate 实测 1628（1623 -> 1628；Q0/F1 index alias + 腾讯基准兜底 + 5 条回归；vendor v0.12.16 1154）

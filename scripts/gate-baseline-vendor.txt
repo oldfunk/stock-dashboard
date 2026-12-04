@@ -1,2 +1,2 @@
-1150
-# 2026-12-04 生产 worktree gate 实测 1150（1140 -> 1150；paper-trading v0.12.15；test_ops_t126 cwd 已修）
+1154
+# 2026-12-05 生产 worktree gate 实测 1154（1150 -> 1154；paper-trading v0.12.16 换厂模型设置修复 +4 用例）

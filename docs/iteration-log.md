@@ -176,7 +176,12 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **时间窗**：母 AI 分析保持 16:00–17:30；纸盘 :8081 计划窗口 16:30–20:30 → **17:45–20:30**（cron `45,50,55 17` + `*/5 18-20`），退避 **30 分钟**；F1 20:55 在纸盘后。母侧 cron `--check` 11 条通过；:8080 仍 16-20，子项目 issue #16 跟进。
 - **不采纳 02:00/20:30 后**：02:00 会用前一日数据；20:30 后纸盘会在母分析前生成计划；模型/key 分开后 16:00 母 + 17:45 纸盘足够。
 - **issue**：母 #15 已关闭；母 #16 已回复并落地母侧，纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；子项目 #13 已回复（30 分钟）；#12/#11/#9/#7/#3 仍开。
-- **注意**：plan #29 未生成，12-07 09:30 无计划；12-04 分析已 20/20，12-07 若交易需周一 08:30 人工 force；17:45 窗口生成 12-08（纸盘 NIM，picks 暂关）。gate 母 **1623** / vendor **1150**；生产 main `3327aef`。
+- **注意**：plan #29 未生成，12-07 09:30 无计划；12-04 分析已 20/20，12-07 若交易需周一 08:30 人工 force；17:45 窗口生成 12-08（纸盘 NIM，picks 暂关）。
+- **Q0 验收脚本/交易日预检（2026-12-05）**：新增 `scripts/q0_acceptance.py`（只读、fail-closed），覆盖近 5 日 run_log/screening/AI/daily_close/F1/market_state、A2 三个 plan freshness、B1 服务/三端口/cron、F1 事实指数、数据缺口、纸盘持仓/NAV/下一交易日。首次运行只有 cron 漂移失败：线上仍是 `32,37,42,47,52,57 9` 与 `7-59/15 17-20`（旧窗口，17:07/17:22 与母 AI 16:00–17:30 重叠）；按 `scripts/install_mother_agent_cron.sh` 重装 3 条并删旧 2 条，`--check` **11 条通过**（备份 `~/crontab-backup-20261205-034145.txt`）。复跑 Q0 **PASS**；warning：12-02 AI 19/20、11-30 F1 degraded、sh000922 stale、12-07 无 plan。
+- **F1 指数事实别名**：`src/news_review/facts.py` 对 `benchmark_daily` 做前缀/裸码双查（`sh000001`↔`000001` 等），并输出 `asof/stale`；`pipeline._fallback_markdown` 对 stale 指数显式写“最新 11-30（未更新到 12-04）”。12-04 实测 4 个指数到 12-04，sh000922 stale；单测覆盖契约三码 + stale。
+- **基准刷新腾讯兜底**：`refresh_benchmarks` 以 `daily_close` 最近交易日为参照，东财/新浪 latest 落后时再取腾讯 `stock_zh_index_daily_tx`，只选最新一条源；`fetch_index_kline_tx` 过滤无效收盘、volume 记 0（不伪造成交量）。新增 5 条测试；部署后刷新 sh000922 到 12-04。
+- **子项目 v0.12.16 + picks 代码部署**：生产树已含 v0.12.16（模型设置换厂修复，tag `v0.12.16`/`aaae2d3`）与 `picks_max_tokens=8192` 接线；:8081 版本 **0.12.16**、health healthy、三端口 200；`picks_enabled=false` 未重开。`verify-instance` 周末仅 minute/prices 两项 FAIL（休市/源缺）。
+- **门禁与生产同步**：最终 gate 母 **1628** / vendor **1154**（含 Q0/TX/v0.12.16，基线已升）；生产 main 同步后重启 `stock-dashboard.service`/`paper-trading-parent.service`，Q0 复跑 PASS，`refresh_benchmarks.py` 后 sh000922 到 12-04。
 
 ### 2026-12-04（交易日：plan #28 成交；AI 分析空策略 #15；v0.12.15 部署）
 
