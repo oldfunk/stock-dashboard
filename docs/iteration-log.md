@@ -177,6 +177,7 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1621** / vendor **1150**；vendor 基线 1140→1150；:8081 版本 0.12.15、health healthy、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 bars，手动 sync 仍 0）；`prices_ready=True`、`today_pnl=-34.01`、NAV 97,193.12、health/version 均 OK。母侧两条 tick cron 已加 `PAPER_AI_BACKOFF_MINUTES=5`；hotfix 见 paper-trading#13。
 - **issue**：子项目 #12（basis）已由 v0.12.10 修，12-04 成交确认，已评论请关闭；**#13（退避可配置）新增**；#9/#7/#3 仍开；#11 已由 v0.12.3 修但开。母 #15（AI 空策略）已补当前重试证据；#14 数据契约、#13 部署 v0.12.2 仍开。
 - **注意**：12-04 的 AI 空策略是 12-07 计划的前置缺口；5 分钟退避已上线但模型仍 1302，plan #29 未生成；minute gap 需源/补数。模型测试：同一 key 下 glm-4.5-flash 真实纸盘请求连续 1305，临时切 glm-4.6 同一请求一次通过；用户选择先保持 glm-4.5-flash + 5 分钟退避。
+- **调用频率分析**：母 12-03 42 POST / 13 429，12-04 102 POST / 98 429（96%）；纸盘 12-04 28 次 plan（25 失败）vs 12-03 6 次。`rpm_limit=40` 未打满，绝对频率不高；问题是 20 次/只重试 + 5 分钟 cron + 同 key 跨进程并发。建议 3-5 次/只 + 批次熔断 + 纸盘限次/指数退避，不要只靠降 rpm。
 
 ### 2026-12-03（交易日：12-02/12-03 运行检查；F1 刷新防覆盖；子项目 basis 拒单 #12）
 
