@@ -30,6 +30,15 @@ def _conn():
     conn.executemany("INSERT INTO benchmark_daily VALUES (?,?,?)", [
         ("sh000300", "2026-11-26", 3900.0),
         ("sh000300", "2026-11-27", 4063.0),
+        # 契约指数存裸码；facts.INDICES 用前缀码，必须走别名（2026-12-05）
+        ("000001", "2026-11-26", 3000.0),
+        ("000001", "2026-11-27", 3030.0),
+        ("399001", "2026-11-26", 10000.0),
+        ("399001", "2026-11-27", 10100.0),
+        ("399006", "2026-11-26", 2000.0),
+        ("399006", "2026-11-27", 2020.0),
+        # 中证红利只有 11-26，11-27 缺口：close=None 但 asof/stale 要暴露
+        ("sh000922", "2026-11-26", 5000.0),
     ])
     conn.executemany("INSERT INTO daily_close VALUES (?,?,?,?)", [
         ("000792", "2026-11-26", 10.0, 100.0),
@@ -49,6 +58,16 @@ def test_market_facts_indices_turnover_breadth():
     csi = [i for i in out["indices"] if i["code"] == "sh000300"][0]
     assert csi["close"] == 4063.0
     assert csi["pct"] == pytest.approx(4063 / 3900 - 1)
+    # 前缀码 -> 裸码别名：3 个契约指数不能再被误报缺失
+    sh = [i for i in out["indices"] if i["code"] == "sh000001"][0]
+    sz = [i for i in out["indices"] if i["code"] == "sz399001"][0]
+    cy = [i for i in out["indices"] if i["code"] == "sz399006"][0]
+    assert sh["close"] == 3030.0 and sh["asof"] == "2026-11-27"
+    assert sz["close"] == 10100.0 and cy["close"] == 2020.0
+    assert not sh["stale"] and not sz["stale"] and not cy["stale"]
+    mo = [i for i in out["indices"] if i["code"] == "sh000922"][0]
+    assert mo["close"] is None
+    assert mo["asof"] == "2026-11-26" and mo["stale"] is True
     assert out["turnover"]["cur_yi"] == pytest.approx(0.03)
     assert out["breadth"]["up"] == 1 and out["breadth"]["down"] == 1
 

@@ -55,17 +55,49 @@ def _prev_trade_date(conn, date: str) -> Optional[str]:
     return row["d"] if row else None
 
 
-def _close_on(conn, code: str, date: str) -> Optional[float]:
+def _code_aliases(code: str) -> list[str]:
+    """指数代码前缀/裸码别名：benchmark_daily 同时存在两套键。
+
+    契约指数（000001/399001/399006）存裸码，config 的 sh000300/sh000922
+    存前缀码；facts 以前只查前缀，导致 3 个指数被误报缺失（2026-12-04）。
+    这里按存在性两套都查，不改任何表/源。
+    """
+    code = str(code or "")
+    out = [code]
+    if len(code) == 8 and code[:2] in ("sh", "sz"):
+        out.append(code[2:])
+    elif len(code) == 6 and code.isdigit():
+        out.append(("sh" if code.startswith("6") else "sz") + code)
+    return out
+
+
+def _last_date(conn, code: str, date: str) -> Optional[str]:
+    aliases = _code_aliases(code)
+    q = ",".join("?" * len(aliases))
     row = conn.execute(
-        "SELECT close FROM benchmark_daily WHERE code = ? AND trade_date = ?",
-        (code, date)).fetchone()
+        f"SELECT trade_date FROM benchmark_daily WHERE code IN ({q}) "
+        "AND trade_date <= ? ORDER BY trade_date DESC LIMIT 1",
+        (*aliases, date)).fetchone()
+    return row["trade_date"] if row else None
+
+
+def _close_on(conn, code: str, date: str) -> Optional[float]:
+    aliases = _code_aliases(code)
+    q = ",".join("?" * len(aliases))
+    row = conn.execute(
+        f"SELECT close FROM benchmark_daily WHERE code IN ({q}) "
+        "AND trade_date = ? ORDER BY code LIMIT 1",
+        (*aliases, date)).fetchone()
     return float(row["close"]) if row and row["close"] is not None else None
 
 
 def _close_before(conn, code: str, date: str) -> Optional[float]:
+    aliases = _code_aliases(code)
+    q = ",".join("?" * len(aliases))
     row = conn.execute(
-        "SELECT close FROM benchmark_daily WHERE code = ? AND trade_date < ? "
-        "ORDER BY trade_date DESC LIMIT 1", (code, date)).fetchone()
+        f"SELECT close FROM benchmark_daily WHERE code IN ({q}) "
+        "AND trade_date < ? ORDER BY trade_date DESC LIMIT 1",
+        (*aliases, date)).fetchone()
     return float(row["close"]) if row and row["close"] is not None else None
 
 
@@ -80,7 +112,9 @@ def market_facts(conn, date: str) -> dict:
     indices = []
     for code, name in INDICES:
         cur, before = _close_on(conn, code, d), _close_before(conn, code, d)
+        asof = _last_date(conn, code, d)
         indices.append({"code": code, "name": name, "close": cur,
+                        "asof": asof, "stale": bool(asof and d and asof < d),
                         "pct": pct(cur, before),
                         "pct_str": pct_str(pct(cur, before))})
 

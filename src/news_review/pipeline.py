@@ -89,6 +89,12 @@ def _fallback_markdown(date: str, facts: dict, news: list[dict],
             for i in idx))
     else:
         lines.append("行情数据不可用。")
+    stale = [i for i in (m.get("indices") or [])
+             if i.get("close") is not None and i.get("stale")]
+    if stale:
+        lines.append("；".join(
+            f"{i['name']} 最新 {i.get('asof')}（未更新到 {m.get('asof')}）"
+            for i in stale))
     b = m.get("breadth") or {}
     if b.get("total"):
         lines.append(f"全市场上涨 {b['up']} / 下跌 {b['down']} / 平 "
