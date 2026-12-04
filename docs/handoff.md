@@ -8,7 +8,8 @@
 
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 先关，等子项目把 picks 预算从 2048 提上去再开。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
-- **12-05 母项目 NIM 修复 + 12-04 补跑（已完成）**：模型 `nvidia/nemotron-3.5-super-vl-120b-a12b`；`max_tokens` 6000→**16000**（6000 时 reasoning 吃满预算、content=0、finish=length），`max_retries=5`，`analyze_batch_parallel` 连续 3 只失败熔断，`run_ai_analysis --retry-failed` 支持换模型后补跑。`screening_result` 12-04 **20/20 策略、ai_failed=0**；`pipeline_progress` **20/0**；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20。单只 000848 实测 4254 字 AVOID，002192 补跑成功。注意：`ai_analysis_log` 12-04 只有 9 条（慢喂补跑脚本未写全 token 日志），token 统计少 11 条。
+- **纸盘 picks 代码 hotfix（2026-12-05）**：`picks_max_tokens=8192` + `cli.py`/`utils/config.py` 接线（`5aa425f`）；gate 母 **1623** / vendor **1150**；subproject **paper-trading#14**；生产 :8081 未合并/未部署，`picks_enabled` 仍 false；纸盘 `context_budget`/`llm_max_tokens` 归子项目/用户。
+- **12-05 母项目 NIM 修复 + 12-04 补跑（已完成）**：模型 `nvidia/nemotron-3.5-super-vl-120b-a12b`；`max_tokens` 6000→16000→**98304**（6000 时 reasoning 吃满预算、content=0；先 16000 验证，后拉满到 API 上限），`max_retries=5`，`analyze_batch_parallel` 连续 3 只失败熔断，`run_ai_analysis --retry-failed` 支持换模型后补跑。`screening_result` 12-04 **20/20 策略、ai_failed=0**；`pipeline_progress` **20/0**；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20。单只 000848 实测 4254 字 AVOID，002192 补跑成功。注意：`ai_analysis_log` 12-04 只有 9 条（慢喂补跑脚本未写全 token 日志），token 统计少 11 条。
 - **12-05 调度错峰**：母 AI 分析正常 16:00–17:30；纸盘 :8081 计划窗口 16:30–20:30 → **17:45–20:30**（cron `45,50,55 17` + `*/5 18-20`），退避 **30 分钟**；F1 20:55 在纸盘后；母侧 cron `--check` 11 条通过。模型分工：价值=母项目 NIM Nemotron；量化=纸盘 :8081 也同步母项目 NIM Nemotron（用户决定），`llm ask` 真实 12k prompt 已通过；纸盘配置 `llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`（picks 2048 预算不够，先用候选池）。
 - **12-04 F1 12-05 重新生成**：用 Nemotron 生成 12-04 笔记：run=ok，1593 字、7/7、30 来源、3 引用、0 建议、asof 12-04、`paper:bridge`；`check_news_review`/eval 硬检查通过；20:55 的 fallback 已被 AI 正文替换。
 - **纸盘 12-04 收盘**：plan #28 09:31 done，买 **002215 100@6.69**；持仓 002215 100（可用 0）/ 000848 200；20:50 NAV **97,193.12（-2.81%）**，今日 **-34.01**，现金 95,045.12；`prices_ready=True`、`estimated=False`。
@@ -140,7 +141,7 @@
 
 1. **12-07 开市**：plan #29 未生成，09:30 无计划；12-04 分析已 20/20。若 12-07 要交易，周一 08:30 人工 `--force` 生成 12-07 计划（用 12-04 数据，需确认）；否则当天空仓/不交易。17:45 窗口生成的是 12-08 计划。
 2. **12-07 17:45 计划窗口**：看 12-08 计划是否生成；纸盘已同步 NIM Nemotron，`picks` 暂关（2048 预算不够），30 分钟退避；12-07 09:30 无计划，12-07 要交易需周一 08:30 人工 force。
-3. **Nemotron 观察**：12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。
+3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（11/29–12/05）**：A2 三日 freshness、F1 五日自动检阅、B1 启动、交易日预检脚本/调度触发测试；12-03/12-04 F1 都是 degraded，不能算全绿。
 6. **Q1 数据可信（12/01–12/19）**：13 只无 K 线（10 退市 + 3 活跃）、308 只无 `financial_summary`、`pe_percentile_5y`、2026-10 分析缺口、B3 全市场复核。
@@ -154,12 +155,12 @@
 
 - **F1 20:55 刷新已改为保留旧稿（2026-12-03 修复，2026-12-04 首次线上验证）**：12-03 旧逻辑把回退稿覆盖 AI 正文；修复后刷新失败只记 `news_review_run=degraded`。12-04 16:29 首跑 `llm_empty`，回退稿 2808 字（asof 12-03）；20:55 刷新仍空，20:57 日志“保留当日已有笔记”，`ai_journal.updated_at` 仍是 16:29——防覆盖生效；12-05 用 Nemotron 重新生成 12-04 笔记：run=ok，1593 字、7/7、3 引用、0 建议、asof 12-04、`paper:bridge`；`check_news_review`/eval 通过，fallback 已替换。
 - **子项目 basis 白名单拦住合法买入（2026-12-02/03 实录，paper-trading#12，已修）**：v0.12.10 增加 `ai_trade_strategy.* -> screening.ai_trade_strategy.*` 归一化；v0.12.15 已 vendor 到 :8081，12-04 plan #28 成交 **002215 100@6.69**；issue #12 等子项目关闭。
-- **12-04 AI 补跑完成（mother #15 已关闭）**：`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20；模型 NIM Nemotron。根因 `max_tokens=6000`（reasoning 吃满、content=0）→ **16000**；4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条。
+- **12-04 AI 补跑完成（mother #15 已关闭）**：`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20；模型 NIM Nemotron。根因 `max_tokens=6000`（reasoning 吃满、content=0）→ 16000→**98304**；4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条。
 - **纸盘 LLM 退避 30 分钟 + 错峰（2026-12-04/05，hotfix + paper-trading#13）**：v0.12.15 `AI_BACKOFF_MINUTES=30`；母侧 hotfix `int(os.getenv("PAPER_AI_BACKOFF_MINUTES","30"))`，三条 tick cron（09:30 / 17:45 / 18-20）设 30 分钟；纸盘计划窗口改为 17:45–20:30。21:17 force 仍 1302；plan #29 未生成。下次 vendor tag 会覆盖 hotfix，issue #13 跟踪可配置退避。
 - **模型调用频率分析（2026-12-04 实测）**：母 12-03 42 POST / 13 429，12-04 102 POST / 98 429（96%）；纸盘 12-04 28 次 plan（25 失败）vs 12-03 6 次。`rpm_limit=40` 没打满；问题是 20 次/只重试 + 原 5 分钟 cron + 同 key 跨进程并发。已改纸盘 17:45–20:30 + 30 分钟退避；母侧 **max_retries=5 + 连续 3 只熔断已做**（12-04 20/20）。
 - **12-07 交易日无计划**：plan #29 未生成；12-04 分析已 20/20；17:45 窗口生成 12-08；12-07 09:30 无计划，若要交易需人工 force（不伪造数据）。
 - **:8080 独立实例仍 16-20**：子项目自己的 cron/同一 GLM key；母侧不代管，issue #16 已请子项目同步 17:45–20:30 或换 key。
-- **模型分工已落地**：母 NIM Nemotron；纸盘 :8081 也已同步 NIM Nemotron（同一 key）；`llm ask` 真实 12k prompt 通过；`llm_max_tokens=16000`/timeout 240/ask 8192/picks false；config/secrets 为本地运行时，vendor tag 可能覆盖；`:8080` 仍 GLM。NIM trial-only/40 RPM/提示词记录。
+- **模型分工已落地**：母 NIM Nemotron，`max_tokens=98304`；纸盘 :8081 也已同步 NIM Nemotron（同一 key）；`llm ask` 真实 12k prompt 通过；纸盘 `llm_max_tokens=16000`/timeout 240/ask 8192/picks false（picks 8192 的代码 hotfix 在 paper-trading#14，子项目负责纸盘上下文）；config/secrets 为本地运行时，vendor tag 可能覆盖；`:8080` 仍 GLM。NIM trial-only/40 RPM/提示词记录。
 - **:8081 verify 周末两项 FAIL（2026-12-05）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；health/version 均 OK。12-07 再看。
 - **`sh000922` 基准落后（2026-12-04）**：最新 11-30；12-04 的 000001/399001/399006/sh000300 已补；主策略/纸盘绩效用 `sh000300`（12-04），Q4 基准邻域会受影响。
 - **13 只无 `kline_daily` = 10 只退市 + 3 只活跃（601059 信达证券 / 601198 东兴证券 / 920305 *ST云创）**：`daily_close` 已覆盖 5527/5527；这 3 只活跃的 K 线仍缺，Q1 逐只归因后再定白名单，不用错源硬凑。

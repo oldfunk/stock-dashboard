@@ -298,6 +298,7 @@ class TradingBridge:
             llm_thinking=str(agent_kwargs.get("llm_thinking", "disabled")),
             picks_enabled=bool(agent_kwargs.get("picks_enabled", True)),
             picks_max=max(1, min(10, int(agent_kwargs.get("picks_max", 5)))),
+            picks_max_tokens=max(256, int(agent_kwargs.get("picks_max_tokens", 8192))),
             conditions_enabled=bool(agent_kwargs.get("conditions_enabled", True)),
             max_conditions=max(1, min(10, int(agent_kwargs.get("max_conditions", 5)))),
             condition_max_days=max(1, min(30, int(agent_kwargs.get("condition_max_days", 3)))),

@@ -123,6 +123,7 @@ class AgentConfig:
     llm_thinking: str = "disabled"  # 格式受限决策默认关 thinking，又快又省又稳
     picks_enabled: bool = True   # AI 自主提名池外标的（候选之外也允许它选股）
     picks_max: int = 5           # 单轮最多提名多少只（1-10）
+    picks_max_tokens: int = 8192  # 推理模型提名预算；2048 对 Nemotron 偏紧，8192 留余量
     # 决策可审计：每条 buy/sell 必须引用上下文里真实存在的数据字段（basis）
     require_basis: bool = False  # True=缺 basis 直接拒单（fail-closed）；False=只记录
     require_stop: bool = False   # True=买入必须有 risk_stop 或卖出条件，否则拒单
@@ -714,7 +715,8 @@ class AgentTrader:
                 max_picks=self.cfg.picks_max)
             system = PICK_SYSTEM.format(max_picks=self.cfg.picks_max)
             raw = _ask_llm(cfg, prompt, system, self.cfg.llm_timeout,
-                           self.cfg.llm_retries, min(2048, self.cfg.llm_max_tokens),
+                           self.cfg.llm_retries,
+                           min(self.cfg.picks_max_tokens, self.cfg.llm_max_tokens),
                            self.cfg.llm_thinking)
         except (LLMError, Exception) as e:   # noqa: BLE001 - 提名失败不阻断
             logger.warning(f"AI picks skipped: {type(e).__name__}: {e}")
