@@ -240,8 +240,9 @@ def main(argv=None) -> int:
         "overview": http_status("http://127.0.0.1:8081/api/overview"),
     }
     # 下一交易日（纸盘 plan_date 应已指向它）
-    nxt = one(db, "select min(date) from trading_calendar "
-                  "where is_open=1 and date > ?", (date.today().isoformat(),))
+    nxt = one(db, "select min(trade_date) from trading_calendar "
+                  "where market_id='CN' and is_open=1 and trade_date > ?",
+                  (date.today().isoformat(),))
     report["preflight"]["next_trading_day"] = nxt
     if nxt and latest_plan and latest_plan["plan_date"] != nxt:
         warnings.append(f"纸盘最新 plan #{latest_plan['id']} 是 "
