@@ -8,7 +8,7 @@
 #
 # 三条交易任务各管一段（窗口由子项目代码写死，见 paper_trading/AGENTS.md）：
 #   09:30-10:00  开盘执行窗口：只消费当天 pending 计划，无计划静默
-#   16:30-20:30  收盘计划窗口：数据定稿到今天才做下一交易日计划
+#   17:45-20:30  收盘计划窗口：避开母项目 16:00-17:30 AI 分析；数据定稿到今天才做下一交易日计划
 #   周六 10:00   交易日历同步（母库 trading_calendar 优先）
 # 另两条 raw 收盘拉取（A1，2026-11-21）只为 NAV：15:50 给 16:30 计划窗口用，
 # 20:40 源晚发布时兜底（脚本 scripts/fetch_mother_raw.sh）。
@@ -37,7 +37,7 @@ if [ ! -x "$PY" ]; then
 fi
 mkdir -p "$PT/logs" "$ROOT/logs"
 
-TICK_CMD="cd $PT && PAPER_AI_BACKOFF_MINUTES=5 $PY -m paper_trading.cli --scheme mother agent tick --pool-from screening --pool-limit 15 --json >> logs/agent.log 2>&1"
+TICK_CMD="cd $PT && PAPER_AI_BACKOFF_MINUTES=30 $PY -m paper_trading.cli --scheme mother agent tick --pool-from screening --pool-limit 15 --json >> logs/agent.log 2>&1"
 CAL_CMD="cd $PT && $PY -m paper_trading.cli calendar sync --json >> logs/calendar.log 2>&1"
 RAW_CMD="bash $ROOT/scripts/fetch_mother_raw.sh"
 NAV_CMD="cd $ROOT && $PY scripts/nav_close_mother.py >> logs/nav_close.log 2>&1"
@@ -46,7 +46,8 @@ KLINE_CMD="cd $ROOT && $PY scripts/refresh_kline_pool.py >> logs/kline_pool.log 
 MINUTE_CMD="bash $ROOT/scripts/minute_sync_mother.sh"
 LINES=(
     "30,35,40,45,50,55 9 * * 1-5 $TICK_CMD"
-    "*/5 16-20 * * 1-5 $TICK_CMD"
+    "45,50,55 17 * * 1-5 $TICK_CMD"
+    "*/5 18-20 * * 1-5 $TICK_CMD"
     "0 10 * * 6 $CAL_CMD"
     "50 15 * * 1-5 $RAW_CMD"
     "40 20 * * 1-5 $RAW_CMD"
@@ -57,7 +58,7 @@ LINES=(
     "*/5 9-11,13-15 * * 1-5 $MINUTE_CMD"
 )
 # 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装
-KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "*/5 16-20 * * 1-5 cd $PT"
+KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "45,50,55 17 * * 1-5 cd $PT" "*/5 18-20 * * 1-5 cd $PT"
       "calendar sync --json >> logs/calendar.log"
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
@@ -73,11 +74,11 @@ for i in "${!LINES[@]}"; do
 done
 
 if [ "${#missing[@]}" -eq 0 ]; then
-    echo "✓ 母侧 AI 交易员 cron 十条齐全"
+    echo "✓ 母侧 AI 交易员 cron 11 条齐全"
     exit 0
 fi
 if [ "$CHECK" = "1" ]; then
-    echo "!! 缺少 ${#missing[@]} 条（共 10 条）"
+    echo "!! 缺少 ${#missing[@]} 条（共 11 条）"
     printf '   %s\n' ${missing[@]+"${missing[@]}"}
     exit 1
 fi
