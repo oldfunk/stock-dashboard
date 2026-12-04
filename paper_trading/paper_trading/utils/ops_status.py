@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -88,7 +88,29 @@ def _symbols(bridge) -> list[str]:
     return sorted(syms)
 
 
-def _effective_quote_check(bridge, syms: list[str], day: str) -> dict:
+def _required_bar_day(day: str, now: Optional[datetime] = None) -> str:
+    """巡检要求的最后一根**已定稿**日线日期。
+
+    15:00 前/非交易日：今天还没有收盘 bar，要求上一交易日；否则要求今天。
+    2026-12-04 00:25 的 :8081 红就是没做这层：12-03 数据已定稿，却被
+    拿 12-04 判“落后”。
+    """
+    try:
+        from paper_trading.utils.trading_calendar import is_trading_day
+
+        d = date.fromisoformat(str(day)[:10])
+        t = (now or datetime.now()).time()
+        if (not is_trading_day(d)) or t < time(15, 0):
+            d -= timedelta(days=1)
+            while not is_trading_day(d):
+                d -= timedelta(days=1)
+        return d.isoformat()
+    except Exception:                       # noqa: BLE001
+        return str(day)[:10]
+
+
+def _effective_quote_check(bridge, syms: list[str], day: str,
+                           now: Optional[datetime] = None) -> dict:
     """按实例**实际执行源**检查日线新鲜度（auto/local/mother），不是只看 raw。"""
     if not syms:
         return _check("quote", "行情/执行源新鲜度", "skip",
@@ -100,6 +122,7 @@ def _effective_quote_check(bridge, syms: list[str], day: str) -> dict:
                    .get("data") or {}).get("daily_source") or "auto"))
     except Exception:                       # noqa: BLE001
         ds = "auto"
+    required = _required_bar_day(day, now)
     missing: list[str] = []
     stale: list[tuple[str, str]] = []
     for s in syms:
@@ -115,7 +138,7 @@ def _effective_quote_check(bridge, syms: list[str], day: str) -> dict:
         except Exception:                   # noqa: BLE001
             missing.append(s)
             continue
-        if last < day:
+        if last < required:
             stale.append((s, last))
     if missing or stale:
         bits = []
@@ -126,19 +149,23 @@ def _effective_quote_check(bridge, syms: list[str], day: str) -> dict:
             bits.append(f"无可用日线 {len(missing)}/{len(syms)} 只"
                         f"（示例 {missing[:3]}）")
         return _check("quote", "行情/执行源新鲜度", "red",
-                      "；".join(bits) + f"（daily_source={ds}）",
+                      "；".join(bits)
+                      + f"（required={required}, daily_source={ds}）",
                       "检查 sync/fetch-raw 或母库源")
     return _check("quote", "行情/执行源新鲜度", "green",
-                  f"{len(syms)} 只全部新鲜（daily_source={ds}）")
+                  f"{len(syms)} 只全部新鲜（required={required}, "
+                  f"daily_source={ds}）")
 
 
 def _quote_check(bridge, syms: list[str], day: str, *,
-                 engine_enabled, executor: str) -> dict:
+                 engine_enabled, executor: str,
+                 now: Optional[datetime] = None) -> dict:
     """引擎/rqalpha 用本地 raw；legacy/关闭引擎用实际 bar_source。"""
+    required = _required_bar_day(day, now)
     if engine_enabled is not False or str(executor) == "rqalpha":
         from paper_trading.utils.m3_verify import check_raw_gate
 
-        rg = check_raw_gate(bridge.data_db, syms, day, days=60)
+        rg = check_raw_gate(bridge.data_db, syms, required, days=60)
         level = str(rg.get("status") or "warn")
         return _check("quote", "行情/raw 口径与新鲜度",
                       "green" if level == "green" else
@@ -152,7 +179,8 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
                  max_backup_age_hours: float = 26.0,
                  today: Optional[str] = None,
                  check_quote: bool = True,
-                 now: Optional[datetime] = None) -> dict:
+                 now: Optional[datetime] = None,
+                 heartbeat_path: Optional[str] = None) -> dict:
     from paper_trading.utils import heartbeat as hb
     from paper_trading.utils.ledger_backup import backup_status
 
@@ -181,7 +209,8 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
     except Exception:                       # noqa: BLE001 - 配置坏按 fail-closed
         engine_enabled = None
     executor = str(engine_cfg.get("executor") or "legacy")
-    hp = hb.probe(now=now, engine_enabled=engine_enabled)
+    hp = hb.probe(now=now, engine_enabled=engine_enabled,
+                  path=Path(heartbeat_path) if heartbeat_path else None)
     bad = hp.get("unhealthy") or []
     checks.append(_check(
         "heartbeat", "cron/守护进程心跳",
@@ -196,7 +225,7 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
             syms = _symbols(bridge)
             checks.append(_quote_check(
                 bridge, syms, day, engine_enabled=engine_enabled,
-                executor=executor))
+                executor=executor, now=now))
         except Exception as exc:            # noqa: BLE001
             checks.append(_check("quote", "行情/执行源新鲜度", "warn",
                                  f"检查失败：{type(exc).__name__}: {exc}",

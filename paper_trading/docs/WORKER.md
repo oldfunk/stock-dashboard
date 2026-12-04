@@ -2080,6 +2080,86 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     OHLC 按同列比例缩放，`adj`/`adj_factor` 一致；
   - 新增 partial-qfq 测试；发布 v0.12.8；全量 **1140 passed / 13 skipped**。
 
+- [x] **T143 事故：rq tick 指纹假漂移停摆（12-02/12-03）**（2026-12-03）：
+  - v0.12.4 把 `slippage` 从 int 0 改成 float 0.0，`session_fingerprint`
+    哈希不同（34288a78 → 922580ce），rq tick 每跳 fail-closed 拒续；
+  - 12-02/12-03 计划买入只入队不成交；`daily-check` 两天 exit=3
+    （`intent_queue`/`init_align`），21:20 `ops check` 因不在应跳时段未报红；
+  - 修复 v0.12.9：指纹数值规范化（0/0.0 同哈希）；rq tick 失败写
+    `ok=false` 心跳；`heartbeat`/`m3 verify` 对 24h 内 `ok=false` 判红；
+  - 状态恢复：`ledger reset-state --only rq_intent_pending rq_session_state`；
+  - 事故记录 `docs/incident-2026-12-03-rq-fingerprint.md`；
+  - 验收：全量 **1142 passed / 13 skipped**；12-04 首跳待验证。
+
+- [x] **T144 basis 简写 + 已入队摘要修复**（2026-12-04）：
+  - `:8081` 计划买入 `002215` 的 basis 写成 `ai_trade_strategy.*`（实际在
+    `screening.ai_trade_strategy` 下），连续“拒绝：basis 含未知数据字段”；
+  - `_normalize_basis` 补 `screening.` 前缀，白名单不放宽；审计记录指向真实字段；
+  - `summary_issues` 不再把“已入队待执行”当完成态买入，避免不必要返工；
+  - 发布 v0.12.10；全量 **1144 passed / 13 skipped**。
+
+- [x] **T145 巡检 required 日期跨午夜假红**（2026-12-04）：
+  - 00:25 检查 :8081 时，12-03 bar 已定稿，却被拿 12-04 判“落后 2/2”；
+  - `ops_status._required_bar_day`：15:00 前/非交易日要求上一交易日，
+    15:00 后要求当天；quote（legacy/auto 与 engine/raw）统一；
+  - 发布 v0.12.11；全量 **1145 passed / 13 skipped**。
+
+- [x] **T146 引擎迁移 P5：默认回测切 rqalpha**（2026-12-04）：
+  - `config.yaml` `backtest_engine: rqalpha`；`legacy` 保留回滚；
+  - `bars_override`：回测直接用 `bridge.get_bars`（母库 qfq），不再读 raw；
+  - OHLC 归一到 0.01；open_auction 补固定滑点；
+  - 面板/CLI/研究/优化按开关路由；主 venv 无 rqalpha 时走 rq-engine worker
+    子进程（`rq_client`/`rq_worker`）；
+  - 3 个月 10 标的：44/44、价格差 0、费用一致、NAV 差 0.01；
+  - 6 个月：44/44、价格差 0、NAV 差 256 = rqalpha 分红（legacy 不计）；
+  - P4 影子最终源 5/5；发布 v0.12.12；全量 **1145 passed / 13 skipped**。
+
+- [x] **T147 P5 主 venv worker + optimize CLI 修复**（2026-12-04）：
+  - 主 venv 无 rqalpha：新增 `rq_client`/`rq_worker`，回测/优化/研究/面板
+    通过 rq-engine venv 子进程执行；CLI/面板已实测；
+  - 修 `engine optimize` 直接读 `args.split`（optimize 无该参数）；
+  - 发布 v0.12.13；全量 **1145 passed / 13 skipped**；:8080 已部署，
+    `backtest_engine=rqalpha`；:8081 待母项目 vendor v0.12.13。
+
+- [x] **T148 复权回测关闭公司行为重复派发**（2026-12-04）：
+  - 6 个月 parity 差额逐日拆账：rqalpha 在 qfq bars 上又派现金分红，
+    600900 237 + 000651 400 + 601318 294 = 931 元，与权益跳变逐分吻合；
+  - `RqBacktester` 复权 bars 自动关闭 `get_dividend/get_split`，raw bars 保留；
+  - 母库 bars 补 `adjust` 标签；回测关闭 `inactive_limit`（volume=0 假撤单）；
+  - 6 个月 41/41、期末 105817.55=105817.55、NAV 差 0.02；3 个月 15/15；
+  - parity/shadow `--json` 重定向 rqalpha 日志；发布 v0.12.14。
+
+- [x] **T149 12-04 09:35 开盘执行验证**（2026-12-04）：
+  - :8080 计划 #36 `done`：BUY 400 `002192` @44.74，费 5.18，
+    09:32:04 落账（fill #50）；意图 `executed`；`rq tick` 09:32 跳成功，
+    后续 `idle`；`ops check` 0 红/1 黄（qfq）；`m3 daily-check` 0 红/1 黄
+    （NAV 收盘前未写，预期）；
+  - :8081 计划 #28 `done`：BUY 100 `002215` @6.69（计划 6.68，开盘滑点），
+    费 5.01，09:31:28 成交；basis `screening.ai_trade_strategy.*` 通过；
+  - :8081 部署仍是 v0.12.8，两个红是旧版假红：
+    `quote` 在 15:00 前拿 12-04 判落后（v0.12.11 修）；
+    `m3 heartbeat engine` 在 engine.enabled=false 时仍要求心跳
+    （v0.12.14 已 skip）；用 v0.12.14 只读跑 :8081 数据：
+    `ops check` 0 红（qfq/intraday 黄）、`m3` 0 红（nav 黄）；
+  - 结论：执行链正常；:8081 只需 vendor v0.12.14，无需新补丁。
+
+- [x] **T150 修每日假红：分钟心跳源缺口 / 休市 error**（2026-12-04）：
+  - 全天复盘：4 笔成交正常；引擎 13:00–14:59 有 120 条 JSON（11 报价/轮），
+    `rq tick` 心跳 15:57 正常、队列空；没有真实停摆；
+  - 根因：920156 源缺 11:15 一根 bar，采集器写 47 根却把整轮心跳记
+    `ok=false` → 15:30 `daily_check` exit=1、`health.log` 下午每 10 分钟
+    报 `minute 应跳未跳`；
+  - 修：`intraday_run_ok` 区分源缺口/硬失败；休市 `skipped` 不再写
+    `error`（engine.log 每天少 540 行）；`ok=false` 告警改
+    “最近一次执行失败”；
+  - LLM 429/1305：今天 :8080/:8081 各 24/14 次，12-07 计划未生成；
+    加 30 分钟退避 `var/ai_backoff.json`，计划窗口延到 20:30、
+    cron `16-20`，成功后清除；
+  - 母项目 12-04 `screening_result.ai_trade_strategy` 20/20 空
+    （3 只 ai_failed=分析失败），已提 issue #15；
+  - 发布 v0.12.15；全量 **1150 passed / 13 skipped**；部署后
+    `ops check`/`m3`/`health` 复验 0 红。
+
 
 
 

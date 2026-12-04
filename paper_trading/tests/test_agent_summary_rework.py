@@ -116,3 +116,9 @@ def test_finalize_without_llm_config_uses_fallback():
         BAD_SUMMARY, DECIDED, llm_cfg=None, agent_cfg=_cfg())
     assert meta["source"] == "deterministic_fallback"
     assert "卖出000792" in summary
+
+def test_summary_accepts_queued_buy():
+    """“买入 X 已入队待执行”是准确状态，不应触发返工。"""
+    decided = [{"action": "buy", "symbol": "002192", "volume": 200,
+                "status": "已入意图队列（新线执行）：x"}]
+    assert loop.summary_issues("买入002192已入队待执行", decided) == []

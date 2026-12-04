@@ -2554,6 +2554,12 @@ def main() -> None:
 
                 from paper_trading.integration.rq_engine import queue as _q
 
+                def _beat(detail: str, ok: bool = True) -> None:
+                    """每跳都写心跳（成功/失败都写）：`rq tick` 死了要能响。"""
+                    from paper_trading.utils import heartbeat as _hb
+
+                    _hb.touch("rq_tick", ok=ok, detail=detail[:200])
+
                 if not rq_alpha_available():
                     emit({"ok": False, "error": "本环境未安装 rqalpha（tick 需引擎 venv）"})
                     sys.exit(2)
@@ -2566,9 +2572,11 @@ def main() -> None:
                     _ex = _ld.executor_from_config(
                         load_engine_config(getattr(bridge, "config_path", None)))
                 except ValueError as exc:
+                    _beat(f"error: 底座配置非法: {exc}", ok=False)
                     emit({"ok": False, "error": f"底座配置非法：{exc}"})
                     sys.exit(2)
                 if _ex != "rqalpha":
+                    _beat(f"error: executor={_ex}", ok=False)
                     emit({"ok": False,
                           "error": f"engine.executor={_ex}，rq tick 拒绝消费（防新旧双活）；"
                                    "要切换请把 engine.local.yaml 的 executor 设为 rqalpha"})
@@ -2582,12 +2590,6 @@ def main() -> None:
                 # **说出来**而不是悄悄留着——明天开盘验证件走的正是这条路。
                 carried = _q.carried_ids(acct_db, today)
                 intents = _q.pending(acct_db)[: int(args.limit)]
-
-                def _beat(detail: str) -> None:
-                    """每跳都写心跳：`rq tick` 死了要能响（队列在长而没人消费=静默故障）。"""
-                    from paper_trading.utils import heartbeat as _hb
-
-                    _hb.touch("rq_tick", detail=detail[:200])
 
                 if not intents:
                     _beat("idle")
@@ -2617,6 +2619,7 @@ def main() -> None:
                 try:
                     st0 = _rq.ledger_init_state(acct_db)
                 except Exception as exc:            # noqa: BLE001
+                    _beat(f"error: ledger_init: {type(exc).__name__}: {exc}", ok=False)
                     emit({"ok": False,
                           "error": f"账本期初读不出，rq tick 拒绝开会话："
                                    f"{type(exc).__name__}: {exc}"})
@@ -2627,14 +2630,22 @@ def main() -> None:
                          "action": i["action"], "volume": i["volume"],
                          "decided_at": i.get("decided_at")}
                         for i in intents]
-                res = _rq.run_session(
-                    today=today, data_db=args.data_db, bundle=_bundle_path(None),
-                    symbols=syms, plan=plan, state_dir=state_dir,
-                    workdir=state_dir, fee=bridge.broker.config,
-                    frequency="1m", intraday_resume=True,
-                    executed_ids=executed, ledger=True,
-                    init_positions=init_pos, init_cash=_cash,
-                    init_frozen=init_frozen)
+                try:
+                    res = _rq.run_session(
+                        today=today, data_db=args.data_db,
+                        bundle=_bundle_path(None),
+                        symbols=syms, plan=plan, state_dir=state_dir,
+                        workdir=state_dir, fee=bridge.broker.config,
+                        frequency="1m", intraday_resume=True,
+                        executed_ids=executed, ledger=True,
+                        init_positions=init_pos, init_cash=_cash,
+                        init_frozen=init_frozen)
+                except Exception as exc:            # noqa: BLE001
+                    _beat(f"error: session: {type(exc).__name__}: {exc}",
+                          ok=False)
+                    emit({"ok": False,
+                          "error": f"rq tick 会话失败：{type(exc).__name__}: {exc}"})
+                    sys.exit(1)
                 trades = res.get("evidence", {}).get("trades") or []
                 led = None
                 posting_ok = True
@@ -2675,8 +2686,12 @@ def main() -> None:
                     # 账本落了账却没人认领 ⇒ 意图与成交对不上号，必须显式可见
                     logger.warning("落账成交有 %d 笔未被任何意图认领：%s",
                                    len(verdict["unclaimed"]), verdict["unclaimed"][:3])
+                _session_ok = (not res.get("error")
+                               and bool((res.get("gates") or {}).get("ok")))
                 _beat(f"in={len(intents)} exec={res['intent_outcomes']['executed']} "
-                      f"rej={res['intent_outcomes']['rejected']}")
+                      f"rej={res['intent_outcomes']['rejected']} "
+                      f"error={str(res.get('error') or '')[:80]}",
+                      ok=_session_ok)
                 res["minute_feed"] = {"written": feed.get("written"),
                                       "errors": feed.get("errors"),
                                       "missing": {s: v.get("missing", [])[:3] for s, v in
@@ -3338,12 +3353,9 @@ def main() -> None:
                 qfq_gate = _qfq_gate(syms, days_n)
                 bars_by_sym, all_days = {}, set()
                 for s in syms:
-                    if engine_name == "rqalpha":
-                        bars = bridge.data_db.get_raw_bars(s, limit=days_n + 10)
-                    else:
-                        bars = (bridge.get_bars(s, limit=days_n + 10)
-                                if hasattr(bridge, "get_bars")
-                                else bridge.data_db.get_bars(s, limit=days_n + 10))
+                    bars = (bridge.get_bars(s, limit=days_n + 10)
+                            if hasattr(bridge, "get_bars")
+                            else bridge.data_db.get_bars(s, limit=days_n + 10))
                     if bars:
                         bars_by_sym[s] = bars
                         all_days.update(b.timestamp.date().isoformat() for b in bars)
@@ -3363,27 +3375,33 @@ def main() -> None:
                 grid_minutes = {}
                 if args.grid in INTRADAY_GRIDS:
                     grid_minutes = load_minutes(bridge.data_db, syms, grid_days)
-                if args.engine_command == "walkforward":
+                if engine_name == "rqalpha":
+                    from paper_trading.engine.rq_client import run_optimize
+
+                    out = run_optimize(
+                        "walkforward" if args.engine_command == "walkforward"
+                        else "optimize",
+                        cfg, bars_by_sym, grid_days, args.grid, syms,
+                        value=args.value, cash=args.cash, top=args.top,
+                        split=float(getattr(args, "split", 0.6) or 0.6),
+                        fee=fee, fee_cfg=tcfg,
+                        risk=risk_cfg, slippage_fixed=slip_fixed,
+                        data_db=str(getattr(bridge.data_db, "db_path",
+                                            "data.db")),
+                        bundle=bundle)
+                elif args.engine_command == "walkforward":
                     out = walk_forward(cfg, bars_by_sym, grid_days, args.grid,
                                        syms, value=args.value, fee=fee,
                                        initial_cash=args.cash, top=args.top,
                                        split=args.split,
                                        slippage_fixed=slip_fixed, risk=risk_cfg,
-                                       minutes_by_day=grid_minutes,
-                                       engine=engine_name,
-                                       data_db=str(getattr(bridge.data_db,
-                                                           "db_path", "data.db")),
-                                       bundle=bundle, fee_cfg=tcfg)
+                                       minutes_by_day=grid_minutes)
                 else:
                     out = grid_search(cfg, bars_by_sym, grid_days,
                                       args.grid, syms, value=args.value, fee=fee,
                                       initial_cash=args.cash, top=args.top,
                                       slippage_fixed=slip_fixed, risk=risk_cfg,
-                                      minutes_by_day=grid_minutes,
-                                      engine=engine_name,
-                                      data_db=str(getattr(bridge.data_db,
-                                                          "db_path", "data.db")),
-                                      bundle=bundle, fee_cfg=tcfg)
+                                      minutes_by_day=grid_minutes)
                 # M2 可复现：网格/前向的全部变体共用同一数据快照，绑一次哈希
                 from paper_trading.engine.provenance import bars_fingerprint
 
@@ -3408,14 +3426,10 @@ def main() -> None:
             qfq_gate = _qfq_gate(syms, args.days)
             bars_by_sym, all_days = {}, set()
             for s in syms:
-                if engine_name == "rqalpha":
-                    bars = bridge.data_db.get_raw_bars(
-                        s, limit=max(args.days, 30) + 5)
-                else:
-                    bars = (bridge.get_bars(s, limit=max(args.days, 30) + 5)
-                            if hasattr(bridge, "get_bars")
-                            else bridge.data_db.get_bars(
-                                s, limit=max(args.days, 30) + 5))
+                bars = (bridge.get_bars(s, limit=max(args.days, 30) + 5)
+                        if hasattr(bridge, "get_bars")
+                        else bridge.data_db.get_bars(
+                            s, limit=max(args.days, 30) + 5))
                 if bars:
                     bars_by_sym[s] = bars
                     all_days.update(b.timestamp.date().isoformat() for b in bars)
@@ -3436,20 +3450,19 @@ def main() -> None:
             if engine_name == "rqalpha":
                 if minutes_by_day:
                     emit(None, ok=False,
-                         error="rqalpha 回测 P1 只支持日线规则；"
-                               "日内规则接线在 P2")
+                         error="rqalpha 回测当前只支持日线规则；"
+                               "日内规则请用 backtest_engine=legacy")
                     sys.exit(2)
-                from paper_trading.engine.rq_backtest import RqBacktester
+                from paper_trading.engine.rq_client import run_backtest
 
-                res = RqBacktester(
-                    cfg, fee=fee, fee_cfg=tcfg,
+                res = run_backtest(
+                    cfg, bars_by_sym, days, initial_cash=args.cash,
+                    fee=fee, fee_cfg=tcfg, risk=risk_cfg,
                     slippage_pct=args.slippage_pct,
                     slippage_fixed=float(tcfg.slippage_fixed),
-                    risk=risk_cfg,
                     data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
                     bundle=(getattr(args, "bundle", None)
-                            or str(Path.home() / ".rqalpha" / "bundle")),
-                ).run(bars_by_sym, days, initial_cash=args.cash)
+                            or str(Path.home() / ".rqalpha" / "bundle")))
             else:
                 res = Backtester(cfg, fee=fee,
                                  slippage_pct=args.slippage_pct,
@@ -3569,9 +3582,13 @@ def main() -> None:
                     res = _min.ensure_today_minutes(
                         bridge.data_db, syms, period=args.period,
                         now=(_dt.fromisoformat(args.now) if args.now else _dt.now()))
-                    _hb.touch("minute", ok=not res["errors"],
+                    # 源缺口（单只少一根）不等于采集器故障：有写入就算跑成，
+                    # 否则北交所 920156 少一根 11:15 会让心跳红一整天。
+                    hb_ok = _min.intraday_run_ok(res)
+                    _hb.touch("minute", ok=hb_ok,
                               detail=f"written={res['written']} "
-                                     f"errors={','.join(res['errors'])[:60]}")
+                                     + (f"gaps={','.join(res['errors'])[:60]}"
+                                        if res["errors"] else "ok"))
                     fp = _min.gap_fingerprint(res["day"], res["errors"])
                     # 同日同症状只落一条流水（盘中每 15 分钟一跳，11-03 一天 92 条）；
                     # 症状集合一变就立刻再落——告警不静默，也不刷屏。

@@ -98,8 +98,8 @@ agent:
 # 规则引擎（盘中量化执行层；与 LLM 分工：引擎负责择时执行，LLM 负责选股与策略）
 engine:
   enabled: false          # 总开关：false 时守护进程拒绝启动（显式开启才盘中自动交易）
-  # 回测底座：legacy=自研 Backtester（默认）；rqalpha=框架撮合（P1 parity 通过前不要切）
-  backtest_engine: legacy
+  # 回测底座：rqalpha=默认（v0.12.12 起）；legacy=自研 Backtester 回滚开关
+  backtest_engine: rqalpha
   interval_sec: 60        # 盘中轮询间隔（秒）
   universe: auto          # auto=规则未点名标的时取本地股票池；list=必须逐条点名
   universe_max: 50        # auto 模式最多订阅多少只

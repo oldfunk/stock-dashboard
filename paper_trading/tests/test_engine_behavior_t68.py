@@ -92,6 +92,17 @@ def test_enabled_false_blocks_orders_even_on_the_once_path(bridge, live_quotes):
     assert triggers_of(bridge, "blocked_disabled"), "拦下的意图必须留痕，不许静默丢弃"
 
 
+def test_non_trading_session_is_skip_not_error(bridge, monkeypatch):
+    """休市应记 skip，不写 error：否则 engine.log/心跳 detail 每天刷 540 行“报错”。"""
+    from paper_trading.data import realtime as rt
+
+    monkeypatch.setattr(rt, "is_trading_session", lambda *a, **k: False)
+    res = tick(bridge)
+    assert "error" not in res or not res["error"]
+    assert any(s.get("why") == "not-trading-session" for s in res["skipped"])
+    assert res["fired"] == []
+
+
 def test_enabled_true_and_legacy_executor_places_the_order(bridge, live_quotes):
     res = tick(bridge)
     assert len(res["fired"]) == 1, res

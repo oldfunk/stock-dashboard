@@ -69,14 +69,18 @@ def test_ops_passes_engine_enabled_flag_to_heartbeat(monkeypatch, tmp_path):
 def test_ops_check_red_without_backup_then_green(tmp_path):
     b = _bridge(tmp_path)
     out = ops.build_status(b, backup_dir=tmp_path / "bk",
-                           max_backup_age_hours=26)
+                           max_backup_age_hours=26,
+                           heartbeat_path=tmp_path / "hb.json",
+                           now=datetime(2026, 12, 3, 3, 0))
     assert out["ok"] is False
     assert "backup" in out["red"]
     assert "backup" in [c["id"] for c in out["checks"]]
 
     lb.backup(b.broker.db_path, out_dir=tmp_path / "bk", stamp="20260101T000000")
     out2 = ops.build_status(b, backup_dir=tmp_path / "bk",
-                            max_backup_age_hours=26)
+                            max_backup_age_hours=26,
+                            heartbeat_path=tmp_path / "hb.json",
+                            now=datetime(2026, 12, 3, 3, 0))
     assert out2["ok"] is True
     ids = {c["id"]: c for c in out2["checks"]}
     assert ids["backup"]["status"] == "green"

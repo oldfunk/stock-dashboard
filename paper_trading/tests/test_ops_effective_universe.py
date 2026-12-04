@@ -87,7 +87,8 @@ def test_effective_quote_red_when_missing_or_stale():
             return []
 
     assert ops_status._effective_quote_check(
-        _Missing(), ["002215"], "2026-12-01")["status"] == "red"
+        _Missing(), ["002215"], "2026-12-01",
+        now=datetime(2026, 12, 1, 23, 0))["status"] == "red"
 
     class _Stale:
         config_path = "/nonexistent.yaml"
@@ -96,7 +97,8 @@ def test_effective_quote_red_when_missing_or_stale():
             return [SimpleNamespace(timestamp=datetime(2026, 11, 30))]
 
     assert ops_status._effective_quote_check(
-        _Stale(), ["002215"], "2026-12-01")["status"] == "red"
+        _Stale(), ["002215"], "2026-12-01",
+        now=datetime(2026, 12, 1, 23, 0))["status"] == "red"
 
 
 def test_effective_quote_skip_without_universe():
@@ -109,3 +111,20 @@ def test_effective_quote_skip_without_universe():
             return []
 
     assert ops_status._effective_quote_check(_B(), [], "2026-12-01")["status"] == "skip"
+
+def test_effective_quote_before_close_uses_previous_trading_day():
+    """00:25 检查时今天还没有 bar，要求上一交易日，不能把 12-03 判落后。"""
+    from datetime import datetime
+    from paper_trading.utils import ops_status
+
+    class _B:
+        config_path = "/nonexistent.yaml"
+
+        def get_bars(self, sym, limit=5):
+            return [SimpleNamespace(timestamp=datetime(2026, 12, 3))]
+
+    out = ops_status._effective_quote_check(
+        _B(), ["000848"], "2026-12-04",
+        now=datetime(2026, 12, 4, 0, 25))
+    assert out["status"] == "green"
+    assert "required=2026-12-03" in out["detail"]

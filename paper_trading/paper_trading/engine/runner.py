@@ -183,7 +183,9 @@ class EngineRunner:
 
         from paper_trading.data import realtime as rt
         if not rt.is_trading_session():
-            out["error"] = "非交易时段"
+            # 休市是正常的“跳过”，不是错误：写 error 会污染心跳 detail 和
+            # engine.log（每天 540 行 “error: 非交易时段”），看起来像引擎坏了。
+            out["skipped"].append({"why": "not-trading-session"})
             return out
         # 持仓标的也要取价：风控按各自真实价格算总仓位（不再拿规则标的价填全场）
         held = [p.symbol for p in self.b.broker.get_all_positions()]

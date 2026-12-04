@@ -176,6 +176,19 @@ def probe(thresholds: Optional[dict] = None, path: Optional[Path] = None,
                             "state": "disabled"}
             continue
         a = age(name, path=path, now=now)
+        rec = load(path).get(name)
+        if (isinstance(rec, dict) and rec.get("ok") is False
+                and a is not None and a <= 86400):
+            # 最近一次执行明确失败（rq tick 指纹漂移/会话失败等）：
+            # 即使当前不在应跳窗口，也要红——否则 21:20 的 ops check
+            # 会漏掉白天已经停摆的任务。
+            checks[name] = {"age_sec": round(a, 1),
+                            "since_due_sec": None,
+                            "limit_sec": float(limit), "ok": False,
+                            "state": "error",
+                            "detail": str(rec.get("detail") or "")[:200]}
+            bad.append(name)
+            continue
         if not due(name, now):
             checks[name] = {"age_sec": None if a is None else round(a, 1),
                             "since_due_sec": None,
@@ -229,10 +242,20 @@ def check(thresholds: Optional[dict] = None, path: Optional[Path] = None,
                 engine_enabled=engine_enabled)
     now_dt = _now(now)
     dash = dashboard_active(runner=runner)
-    alerts = [f"{n} 应跳未跳（最后心跳 "
-              + (f"{int(c['age_sec'])}s 前" if c["age_sec"] is not None else "无记录")
-              + f"，阈值 {int(c['limit_sec'])}s）"
-              for n, c in out["checks"].items() if not c["ok"]]
+    alerts = []
+    for n, c in out["checks"].items():
+        if c["ok"]:
+            continue
+        if c.get("state") == "error":
+            # 最近一次执行明确失败：说“执行失败”，不要套用“应跳未跳”的
+            # 年龄话术（会出现“539s 前、阈值 900s”却报停滞的自相矛盾）。
+            alerts.append(f"{n} 最近一次执行失败："
+                          f"{c.get('detail') or '无详情'}")
+            continue
+        alerts.append(f"{n} 应跳未跳（最后心跳 "
+                      + (f"{int(c['age_sec'])}s 前"
+                         if c["age_sec"] is not None else "无记录")
+                      + f"，阈值 {int(c['limit_sec'])}s）")
     if dash == "inactive":
         alerts.append("面板服务未运行（systemd unit 非 active）")
     elif dash == "unknown":

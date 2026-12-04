@@ -256,11 +256,18 @@ class PtPaperMod(AbstractMod):
                 db, list(mod_config.symbols), today=today,
                 require_bands=bool(getattr(mod_config, "require_bands", True)))
         else:
-            self._store = RawDayBarStore.from_data_db(
-                db, list(mod_config.symbols), days=int(getattr(mod_config, "days", 260)),
-                today=today, require_bands=bool(getattr(mod_config, "require_bands", True)),
-                st_set=set(getattr(mod_config, "st_set", None) or ()),
-                require_today_reference=bool(getattr(mod_config, "require_today_reference", True)))
+            override = getattr(mod_config, "bars_override", None)
+            if override:
+                # P2：外部已按执行源（auto/母库 qfq）取好 bars；直接喂，
+                # 不再从 daily_bars_raw 读，避免回测/执行两套复权口径。
+                self._store = RawDayBarStore(
+                    override, today=today, require_bands=False)
+            else:
+                self._store = RawDayBarStore.from_data_db(
+                    db, list(mod_config.symbols), days=int(getattr(mod_config, "days", 260)),
+                    today=today, require_bands=bool(getattr(mod_config, "require_bands", True)),
+                    st_set=set(getattr(mod_config, "st_set", None) or ()),
+                    require_today_reference=bool(getattr(mod_config, "require_today_reference", True)))
         env.set_data_source(PaperDataSource(
             env.config.base, self._store,
             override_available_range=bool(getattr(mod_config, "override_available_range", True)),

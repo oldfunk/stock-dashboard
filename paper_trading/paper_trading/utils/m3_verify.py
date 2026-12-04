@@ -592,9 +592,18 @@ def check_heartbeat(path=None, now: Optional[datetime] = None,
     try:
         ages = {n: hb.age(n, path=resolved, now=now) for n in th}
         dues = {n: hb.due(n, now=now) for n in th}
+        recs = {n: hb.load(resolved).get(n) for n in th}
     except Exception as exc:                      # noqa: BLE001 - 读不到就明说
         return item("heartbeat", "引擎/代理心跳", "skip",
                     f"心跳读取失败：{exc}（文件 {resolved}）")
+    errs = [n for n in th
+            if isinstance(recs.get(n), dict) and recs[n].get("ok") is False
+            and ages.get(n) is not None and ages[n] <= 86400]
+    if errs:
+        detail = "；".join(f"{n}: {recs[n].get('detail')}" for n in errs)
+        return item("heartbeat", "引擎/代理心跳", "red",
+                    f"最近心跳 ok=false：{detail}｜文件 {resolved}",
+                    on_red="归因（看 rq tick/engine 日志）")
     late = [n for n in th
             if dues.get(n) and (ages.get(n) is None or ages[n] > th[n])]
     parts = []

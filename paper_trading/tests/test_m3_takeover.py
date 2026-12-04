@@ -487,6 +487,32 @@ def test_ensure_today_minutes_reports_source_gaps_and_failures(tmp_path):
     assert out2["written"] == 0 and out2["errors"] == ["600000"]
 
 
+def test_intraday_run_ok_tolerates_source_gaps_but_not_total_failure():
+    """单只源缺口 ≠ 采集器故障：有心跳写入就算跑成，全灭才 ok=false。"""
+    from paper_trading.data.minute import intraday_run_ok
+
+    assert intraday_run_ok({"written": 47, "errors": ["920156"]}) is True
+    assert intraday_run_ok({"written": 0, "errors": []}) is True
+    assert intraday_run_ok({"written": 0, "errors": ["600000"]}) is False
+    assert intraday_run_ok({"written": 0, "errors": ["600000", "920156"]}) is False
+    assert intraday_run_ok({}) is False
+    # 真实结果带 per_symbol：收完后再跑 written=0，但缺口只是“源无这些 bar”
+    assert intraday_run_ok({
+        "written": 0, "errors": ["920156"],
+        "per_symbol": {"920156": {"error": "源无这些 bar：11:15",
+                                  "missing": ["11:15"], "fetched": 144}}}) is True
+    assert intraday_run_ok({
+        "written": 0, "errors": ["600000"],
+        "per_symbol": {"600000": {"error": "RuntimeError: 限流",
+                                  "hard_error": True,
+                                  "missing": ["09:35"], "fetched": 0}}}) is False
+    # 源一行都没返回、缺口还在 ⇒ 整体失败（不是单根缺口）
+    assert intraday_run_ok({
+        "written": 0, "errors": ["002192"],
+        "per_symbol": {"002192": {"error": "源无这些 bar：14:35",
+                                  "missing": ["14:35"], "fetched": 0}}}) is False
+
+
 # ==================================================== ③c AI 直接动作的防双活互锁
 def _agent_trader(tmp_path):
     import paper_trading.cli as hb

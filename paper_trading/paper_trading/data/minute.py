@@ -287,6 +287,7 @@ def ensure_today_minutes(db, symbols, *, day: Optional[str] = None,
             have = {str(t)[:16] for t in db.minute_ts_on(sym, day, period=period)}
         except Exception as exc:                    # noqa: BLE001 - 读库失败如实带出
             per_symbol[sym] = {"written": 0, "latest": "", "missing": list(want),
+                               "hard_error": True,
                                "error": f"{type(exc).__name__}: {str(exc)[:60]}"}
             continue
         missing = [s for s in want if f"{day}T{s}" not in have]
@@ -299,6 +300,7 @@ def ensure_today_minutes(db, symbols, *, day: Optional[str] = None,
             rows = fetch(sym, period, days, tn) or []
         except Exception as exc:                    # noqa: BLE001
             per_symbol[sym] = {"written": 0, "latest": "", "missing": missing,
+                               "hard_error": True,
                                "error": f"{type(exc).__name__}: {str(exc)[:60]}"}
             if i + 1 < len(symbols) and gap > 0:
                 time.sleep(gap)
@@ -311,6 +313,7 @@ def ensure_today_minutes(db, symbols, *, day: Optional[str] = None,
         have2 = {str(t)[:16] for t in db.minute_ts_on(sym, day, period=period)}
         still = [s for s in want if f"{day}T{s}" not in have2]
         per_symbol[sym] = {"written": written,
+                           "fetched": len(rows),
                            "latest": (max(have2)[0:16] if have2 else ""),
                            "missing": still,
                            "error": "" if not still
@@ -323,6 +326,32 @@ def ensure_today_minutes(db, symbols, *, day: Optional[str] = None,
             "needed": any(v.get("missing") or v.get("written") for v in
                           per_symbol.values()),
             "errors": errs, "per_symbol": per_symbol}
+
+
+def intraday_run_ok(res: dict) -> bool:
+    """盘中采集轮次是否算“跑成”（心跳 ok 的判据）。
+
+    单只标的的**源缺口**（例如北交所 920156 少一根 11:15）不等于采集器故障：
+    只要不是硬异常（拉取抛错/读库失败），就算跑成；缺口仍由 `minute:gap`
+    流水/ops 黄灯如实暴露。全部标的都硬失败才记 ok=false。
+    """
+    if not isinstance(res, dict) or not res:
+        return False
+    errs = res.get("errors") or []
+    if not errs:
+        return True
+    per = res.get("per_symbol") or {}
+    if not per:
+        # 兼容只有汇总字段的调用方：有写入就算跑成
+        return int(res.get("written") or 0) > 0
+    for s in errs:
+        v = per.get(s) or {}
+        if v.get("hard_error"):
+            return False
+        # 源对“缺料标的”一行都没返回，且仍有缺口 ⇒ 整体失败，不是单根缺口
+        if v.get("missing") and int(v.get("fetched") or 0) == 0:
+            return False
+    return True
 
 
 def sync_day(db, symbols, *, day: Optional[str] = None, period: str = "5",

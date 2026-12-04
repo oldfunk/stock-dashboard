@@ -18,7 +18,7 @@ from typing import Optional
 from paper_trading.models import Bar
 
 
-def _to_bar(symbol: str, row: dict) -> Bar:
+def _to_bar(symbol: str, row: dict, adjust: Optional[str] = None) -> Bar:
     ts = str(row.get("date") or row.get("timestamp") or "")[:10]
     try:
         when = datetime.fromisoformat(ts) if ts else datetime.now()
@@ -29,7 +29,12 @@ def _to_bar(symbol: str, row: dict) -> Bar:
                high=float(row.get("high") or 0.0),
                low=float(row.get("low") or 0.0),
                close=float(row.get("close") or 0.0),
-               volume=int(row.get("volume") or 0))
+               volume=int(row.get("volume") or 0),
+               amount=(float(row["amount"]) if row.get("amount") is not None
+                       else None),
+               # 母库契约：kline_daily 的价格列是前复权（qfq）或后复权（hfq）；
+               # 不带标签会让回测误以为未复权，重复派发分红。
+               adjust=str(adjust or row.get("adjust") or "qfq"))
 
 
 class BarSource:
@@ -64,7 +69,8 @@ class BarSource:
                 mother=self.mother)
             b = blk.get(symbol) or {}
             if b.get("available") and b.get("bars"):
-                bars = [_to_bar(symbol, x) for x in b["bars"]]
+                bars = [_to_bar(symbol, x, adjust=b.get("adj"))
+                        for x in b["bars"]]
                 bars.sort(key=lambda x: x.timestamp)   # 母库返回倒序，统一升序
                 # Q10（2026-11-12）：新鲜度 fail-closed——`auto` 模式"母库优先"
                 # 的前提是母库**不落后**。母库有数据但停在旧日（观察期实况：

@@ -662,6 +662,32 @@ def buy_and_hold(bars_by_sym: dict[str, list], days: list[str],
             "total_fees": res.total_fees}
 
 
+def round_bars(bars_by_sym: dict[str, list], ndigits: int = 2) -> dict[str, list]:
+    """A 股最小价位 0.01：回测撮合前把 OHLC 归一到 2 位。
+
+    母库 qfq 的 open/high/low/close 是复权浮点（如 34.475），legacy 的
+    `_exec_price` 会 round 到 2 位，rqalpha 不 round ⇒ 出现 0.005~0.015 的
+    “价格差”。统一 round 后两边成交价可比（2026-12-04 6 个月 parity 修复）。
+    """
+    from dataclasses import replace
+
+    out: dict[str, list] = {}
+    for s, bars in (bars_by_sym or {}).items():
+        rows = []
+        for b in bars:
+            try:
+                rows.append(replace(
+                    b,
+                    open=round(float(b.open), ndigits),
+                    high=round(float(b.high), ndigits),
+                    low=round(float(b.low), ndigits),
+                    close=round(float(b.close), ndigits)))
+            except (AttributeError, TypeError, ValueError):
+                rows.append(b)
+        out[s] = rows
+    return out
+
+
 def metrics(res: BacktestResult, days: int) -> dict:
     curve = res.equity_curve
     if not curve:

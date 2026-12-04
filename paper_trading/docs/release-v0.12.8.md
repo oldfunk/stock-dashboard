@@ -42,3 +42,13 @@
 ## 回滚
 
 - 回 `v0.12.7` 并重启 dashboard。
+
+## 发布结果（2026-12-01）
+
+- tag：`v0.12.8`（commit `ef84ed2`）
+- Release：https://github.com/oldfunk/paper-trading/releases/tag/v0.12.8
+- 生产 `release-gate`：**GO**；全量 **1140 passed / 13 skipped**；
+  `:8080` 部署 `0.12.8`；
+- 母项目 vendor 请用 **v0.12.8**（包含 v0.12.6/7 的 ops、OHLC、同源回测修复
+  和本版单一复权列修复）；
+- 母库数据请求 issue #14 仍开。
