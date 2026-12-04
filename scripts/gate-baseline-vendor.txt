@@ -1,2 +1,2 @@
-1140
-# 2026-12-01 生产/本地 vendor 实测 1140（1111 -> 1140；paper-trading v0.12.8）
+1150
+# 2026-12-04 生产 worktree gate 实测 1150（1140 -> 1150；paper-trading v0.12.15；test_ops_t126 cwd 已修）
