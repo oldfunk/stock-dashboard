@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json as _json
 import math
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -34,9 +35,10 @@ from paper_trading.utils.trading_calendar import (
 FRESH_COVERAGE_MIN = 0.80
 
 #: LLM 429/1305 后退避：避免 16:30–20:30 每 5 分钟重试把配额打满。
-#: 失败一次后 30 分钟内不再问模型；成功出计划后清除。
+#: 默认 30 分钟；可用 PAPER_AI_BACKOFF_MINUTES 覆盖（母侧当前 5 分钟，
+#: 因为 1305 是间歇性的，30 分钟太长会错过计划窗口）。
 AI_BACKOFF_REL = Path("var") / "ai_backoff.json"
-AI_BACKOFF_MINUTES = 30
+AI_BACKOFF_MINUTES = int(os.getenv("PAPER_AI_BACKOFF_MINUTES", "30"))
 
 
 def _backoff_path() -> Path:

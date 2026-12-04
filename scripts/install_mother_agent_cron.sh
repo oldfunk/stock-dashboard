@@ -37,7 +37,7 @@ if [ ! -x "$PY" ]; then
 fi
 mkdir -p "$PT/logs" "$ROOT/logs"
 
-TICK_CMD="cd $PT && $PY -m paper_trading.cli --scheme mother agent tick --pool-from screening --pool-limit 15 --json >> logs/agent.log 2>&1"
+TICK_CMD="cd $PT && PAPER_AI_BACKOFF_MINUTES=5 $PY -m paper_trading.cli --scheme mother agent tick --pool-from screening --pool-limit 15 --json >> logs/agent.log 2>&1"
 CAL_CMD="cd $PT && $PY -m paper_trading.cli calendar sync --json >> logs/calendar.log 2>&1"
 RAW_CMD="bash $ROOT/scripts/fetch_mother_raw.sh"
 NAV_CMD="cd $ROOT && $PY scripts/nav_close_mother.py >> logs/nav_close.log 2>&1"
