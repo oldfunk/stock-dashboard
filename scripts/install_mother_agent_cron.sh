@@ -57,7 +57,7 @@ LINES=(
     "*/5 9-11,13-15 * * 1-5 $MINUTE_CMD"
 )
 # 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装
-KEYS=("30,35,40,45,50,55 9 * * 1-5" "*/5 16-20 * * 1-5"
+KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "*/5 16-20 * * 1-5 cd $PT"
       "calendar sync --json >> logs/calendar.log"
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
