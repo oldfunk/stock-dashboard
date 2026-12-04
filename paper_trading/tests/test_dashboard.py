@@ -151,13 +151,19 @@ def test_llm_config_model_only_with_valid_token_returns_it(cloud_panel):
     assert st == 200 and r["ok"] and r["admin_token"] == tok
 
 
-def test_llm_config_base_url_change_requires_token(cloud_panel):
+def test_llm_config_base_url_change_requires_token(cloud_panel, monkeypatch):
     """改接口地址（会把已存 Key 发出去的地方）必须口令或凭**已存** Key 接管。"""
+    import paper_trading.llm as _llm
+
+    def _bad(cfg):
+        raise _llm.LLMError("HTTP 401：Key 无效")
+
+    monkeypatch.setattr(_llm, "list_models", _bad)
     _, call, sec = cloud_panel
     st, r = call({"preset": "glm", "base_url": "https://evil.test/v1",
                   "model": "glm-5.3-flash", "api_key": ""})
     assert st == 403 and "口令" in r["error"]
-    # 随便填一个 Key 不能接管（否则改地址 + 领口令 = 任意写权限）
+    # 随便填一个 Key 不能接管；新 Key 必须先对新地址验证通过（这里故意失败）
     st2, r2 = call({"preset": "glm", "base_url": "https://evil.test/v1",
                     "model": "glm-5.3-flash", "api_key": "sk-ANY-KEY"})
     assert st2 == 403 and "口令" in r2["error"]
@@ -177,6 +183,69 @@ def test_llm_config_takeover_requires_saved_key(cloud_panel):
 
     saved = _json.loads(Path(sec).read_text(encoding="utf-8"))
     assert saved["provider"]["base_url"] == "https://new-provider.test/v1"
+
+
+def test_llm_config_model_only_ignores_trailing_slash(cloud_panel):
+    """只改模型名时，base_url 末尾多/少一个 `/` 不该被误判为改地址。"""
+    _, call, sec = cloud_panel
+    st, r = call({"preset": "glm",
+                  "base_url": "https://open.bigmodel.cn/api/paas/v4/",
+                  "model": "glm-5.3-flash", "api_key": ""})
+    assert st == 200 and r["ok"] and r["model"] == "glm-5.3-flash"
+    assert r["key_masked"] == "****-KEY"
+
+
+def test_llm_config_provider_switch_with_new_key(cloud_panel, monkeypatch):
+    """换厂商：新 Key 对新地址验证通过即可保存；旧 Key 被替换、不会外发。"""
+    import json as _json
+
+    import paper_trading.llm as _llm
+
+    monkeypatch.setattr(_llm, "list_models", lambda cfg: ["nv-model"])
+    _, call, sec = cloud_panel
+    st, r = call({"preset": "custom",
+                  "base_url": "https://integrate.api.nvidia.com/v1",
+                  "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+                  "api_key": "nvapi-NEW-KEY"})
+    assert st == 200 and r["ok"]
+    assert "admin_token" not in r          # 未鉴权的换厂商不回传写入口令
+    saved = _json.loads(Path(sec).read_text(encoding="utf-8"))
+    assert saved["provider"]["base_url"] == "https://integrate.api.nvidia.com/v1"
+    assert saved["provider"]["api_key"] == "nvapi-NEW-KEY"   # 旧 Key 已被替换
+    assert saved["provider"]["model"].startswith("nvidia/")
+
+
+def test_llm_config_provider_switch_bad_new_key_is_clear_error(cloud_panel, monkeypatch):
+    """新 Key 对新地址验证失败 ⇒ 403 + 可直接照着改的原因，不进入口令死循环。"""
+    import json as _json
+
+    import paper_trading.llm as _llm
+
+    def _bad(cfg):
+        raise _llm.LLMError("HTTP 401：Key 无效")
+
+    monkeypatch.setattr(_llm, "list_models", _bad)
+    _, call, sec = cloud_panel
+    st, r = call({"preset": "custom",
+                  "base_url": "https://integrate.api.nvidia.com/v1",
+                  "model": "x", "api_key": "nvapi-BAD"})
+    assert st == 403 and "验证失败" in r["error"]
+    saved = _json.loads(Path(sec).read_text(encoding="utf-8"))
+    assert saved["provider"]["base_url"] == "https://open.bigmodel.cn/api/paas/v4"
+
+
+def test_llm_config_tokenless_switch_needs_no_token(cloud_panel):
+    """切到本地/无令牌预设（ollama）时旧 Key 会被清掉，无需口令。"""
+    import json as _json
+
+    _, call, sec = cloud_panel
+    st, r = call({"preset": "ollama",
+                  "base_url": "http://127.0.0.1:11434/v1",
+                  "model": "llama3", "api_key": ""})
+    assert st == 200 and r["ok"]
+    saved = _json.loads(Path(sec).read_text(encoding="utf-8"))
+    assert saved["provider"]["base_url"] == "http://127.0.0.1:11434/v1"
+    assert saved["provider"]["api_key"] == ""       # 旧云端 Key 已清掉
 
 
 def test_read_json_bad_body_raises():
