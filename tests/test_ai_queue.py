@@ -65,6 +65,35 @@ class TestParallel:
         assert len(rows) == 3
         assert sum(r["prompt_tokens"] for r in rows) == 300
 
+    def test_three_consecutive_failures_stop_batch(self, db, monkeypatch):
+        """连续 3 只失败后触发批次熔断，剩余股票不再请求模型（2026-12-05）。"""
+        from src import ai_queue
+        holder = {"calls": 0}
+
+        class _FailingAnalyzer:
+            def __init__(self, cfg=None):
+                self.model = "m-test"
+                self._last_usage = {}
+                self._last_error = "HTTP 429"
+
+            @property
+            def configured(self):
+                return True
+
+            def analyze_stock(self, stock, extra_instruction=None):
+                holder["calls"] += 1
+                return None
+
+        monkeypatch.setattr("src.analyzer.ai_analyzer.AiAnalyzer",
+                            _FailingAnalyzer)
+        codes = ("600519", "000858", "600887", "600900", "601318")
+        _seed_screening(db, codes=codes)
+        stocks = [{"code": c, "name": "名" + c} for c in codes]
+        ok, failed = ai_queue.analyze_batch_parallel(
+            stocks, "r1", interval_seconds=0, max_workers=1)
+        assert (ok, failed) == (0, 5)
+        assert holder["calls"] == 3
+
     def test_unconfigured(self, db, monkeypatch):
         from src import ai_queue
         monkeypatch.setattr("src.analyzer.ai_analyzer.AiAnalyzer",

@@ -27,3 +27,31 @@ def test_none_content_does_not_raise_and_reports_finish_reason(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", lambda self, url, **kw: FakeResp())
     assert a._call_llm("hi") == (None, "mdl", None)
+
+
+def test_max_retries_config_caps_attempts(monkeypatch):
+    """max_retries=2 时只发 2 次请求，不再按 20 次硬扛（2026-12-05）。"""
+    monkeypatch.setattr(m, "BACKOFF_SCHEDULE", [0] * 20)
+    a = m.AiAnalyzer({"api_key": "k", "api_base": "http://x", "model": "mdl",
+                      "rpm_limit": 0, "max_retries": 2,
+                      "fallback": {"enabled": False}})
+    monkeypatch.setattr(a, "_mark_model_dead", lambda *args, **kw: None)
+    monkeypatch.setattr(a, "_resolve_model", lambda: "mdl")
+
+    calls = {"n": 0}
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"index": 0,
+                                 "message": {"content": None},
+                                 "finish_reason": "length"}]}
+
+    def _post(self, url, **kw):
+        calls["n"] += 1
+        return FakeResp()
+
+    monkeypatch.setattr(httpx.Client, "post", _post)
+    assert a._call_llm("hi") == (None, "mdl", None)
+    assert calls["n"] == 2

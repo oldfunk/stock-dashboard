@@ -922,6 +922,13 @@ class AiAnalyzer:
             self._rpm_limit = int(cfg.get('rpm_limit', 0) or 0)
         except (TypeError, ValueError):
             self._rpm_limit = 0
+        # 单只股票的最多重试次数（默认 5，配置最多不超过 BACKOFF_SCHEDULE 长度）。
+        # 20 次/只会把一次 429 放大成整批几小时的请求风暴；3-5 次足够覆盖偶发拥塞。
+        try:
+            self.max_retries = int(cfg.get('max_retries', 5) or 5)
+        except (TypeError, ValueError):
+            self.max_retries = 5
+        self.max_retries = max(1, min(self.max_retries, len(BACKOFF_SCHEDULE)))
 
         self.api_key = os.getenv('STOCK_AI_API_KEY') or os.getenv('OPENAI_API_KEY')
         self._is_free_model = self.model.endswith('-free')
@@ -1168,7 +1175,7 @@ class AiAnalyzer:
         return self._consecutive_429 >= 3
 
     def _call_llm(self, prompt: str) -> tuple[Optional[str], Optional[str], Optional[dict]]:
-        """调用 LLM API，使用 BACKOFF_SCHEDULE 做 20 次退避重试。
+        """调用 LLM API，按 BACKOFF_SCHEDULE 做最多 max_retries 次退避重试。
 
         返回 (content, used_model, usage)，失败时 content/usage 为 None。
         usage 形如 {'prompt_tokens': int, 'completion_tokens': int, 'model': str}。
@@ -1183,7 +1190,7 @@ class AiAnalyzer:
         # 当前的模型（可能会在轮换中改变）
         current_model = self._resolve_model()
         url = f"{self.api_base}/chat/completions"
-        max_retries = len(BACKOFF_SCHEDULE)
+        max_retries = self.max_retries
         consecutive_timeouts = 0
 
         for attempt in range(max_retries):

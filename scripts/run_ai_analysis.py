@@ -7,6 +7,8 @@
   python3 scripts/run_ai_analysis.py --once       # 同上，分析 1 只
   python3 scripts/run_ai_analysis.py --stale=3    # 分析 3 天未更新的股票（含已分析过的）
   python3 scripts/run_ai_analysis.py --all        # 一次全跑完（不推荐，可能限流）
+  python3 scripts/run_ai_analysis.py --all --retry-failed
+                                                  # 连当天已失败的也重跑（换模型/修复后）
 
 退出码:
   0 = 成功分析了 1 只
@@ -39,7 +41,12 @@ from src.utils import now_cn
 init_database()
 
 # ── 解析参数 ──
+if '--help' in sys.argv or '-h' in sys.argv:
+    print(__doc__)
+    sys.exit(0)
+
 analyze_all = '--all' in sys.argv
+retry_failed = '--retry-failed' in sys.argv
 stale_days = 3
 for a in sys.argv:
     if a.startswith('--stale='):
@@ -107,8 +114,8 @@ for s in stocks:
                 attempted_today = (
                     now_cn() - created
                 ).total_seconds() < 86400
-                if attempted_today:
-                    continue  # 今天已试过且失败了，跳过
+                if attempted_today and not retry_failed:
+                    continue  # 今天已试过且失败了，跳过（--retry-failed 可强制重跑）
 
     # 通用去重：无论 --all 与否，今天已有分析则跳过
     if not latest:
@@ -131,6 +138,7 @@ print(f"Pending: {len(pending)}, analyzing this run: {len(targets)}")
 
 # ── 逐一分析（复用 AiAnalyzer）──
 analyzed_ok = 0
+consecutive_failures = 0
 
 for stock in targets:
     code, name = stock['code'], stock['name']
@@ -140,13 +148,18 @@ for stock in targets:
     if not result:
         print(f"  ✗ Failed")
         _save_failure(stock, run_id)
+        consecutive_failures += 1
         if not analyze_all:
             sys.exit(2)
+        if consecutive_failures >= 3:
+            print("[STOP] 连续 3 只失败，批次熔断；剩余股票待下一批重跑")
+            break
         continue
 
     _save_analysis(stock, result, run_id)
     print(f"  ✅ Saved to analysis history")
     analyzed_ok += 1
+    consecutive_failures = 0
 
     # 非 --all 模式只分析 1 只就退出
     if not analyze_all:

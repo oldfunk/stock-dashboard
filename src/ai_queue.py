@@ -43,8 +43,28 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
     log_dao = AiAnalysisLogDAO()
     lock = threading.Lock()
     counts = {'ok': 0, 'failed': 0}
+    state = {'consecutive_failures': 0}
+    stop_event = threading.Event()
+
+    def _mark_streak_failure_locked():
+        state['consecutive_failures'] += 1
+        if state['consecutive_failures'] >= 3:
+            stop_event.set()
+            logger.warning(
+                "[AI分析] 连续 %d 只失败，触发批次熔断；剩余股票标记待重跑",
+                state['consecutive_failures'])
 
     def _one(s):
+        # 上游持续 429/1305 时，3 只连续失败就停整批，避免把一次拥塞放大成
+        # 18 只 × 5 次重试的请求风暴；剩余股票记为失败，下一批人工/定时重跑。
+        if stop_event.is_set():
+            _save_failure(s, run_id, '批次熔断：连续 3 只失败，剩余股票待下一批')
+            with lock:
+                counts['failed'] += 1
+                if on_progress:
+                    on_progress(counts['ok'], counts['failed'],
+                                counts['ok'] + counts['failed'])
+            return
         try:
             analyzer = AiAnalyzer(cfg)
             result = analyzer.analyze_stock(s, extra_instruction)
@@ -60,9 +80,11 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
                     except Exception as e:
                         logger.debug(f"[AI分析] 写 ai_analysis_log 失败（不影响主流程）: {e}")
                     counts['ok'] += 1
+                    state['consecutive_failures'] = 0
                 else:
                     _save_failure(s, run_id, getattr(analyzer, '_last_error', None) or '分析失败')
                     counts['failed'] += 1
+                    _mark_streak_failure_locked()
                 if on_progress:
                     on_progress(counts['ok'], counts['failed'],
                                 counts['ok'] + counts['failed'])
@@ -70,6 +92,7 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
             logger.warning("[AI分析] %s 并发任务异常: %s", s.get('code'), e)
             with lock:
                 counts['failed'] += 1
+                _mark_streak_failure_locked()
                 if on_progress:
                     on_progress(counts['ok'], counts['failed'],
                                 counts['ok'] + counts['failed'])
