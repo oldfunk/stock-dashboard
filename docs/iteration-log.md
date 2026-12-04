@@ -169,13 +169,14 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ### 2026-12-05（调度错峰：母 AI 16:00 / 纸盘 17:45；模型分工 Nemotron/GLM）
 
-- **模型分工（已切换）**：价值=母项目 `Nemotron-3.5-Super-120B-A12B`（NIM）；量化=纸盘保持 `glm-4.5-flash`（用户确认已路由 4.7-flash）；两边不共用同一 GLM key。
+- **模型分工（已切换）**：价值=母项目 `Nemotron-3.5-Super-120B-A12B`（NIM）；量化=纸盘 :8081 也同步母项目 NIM Nemotron（用户决定），与母同一 key；两边不再用 GLM。
+- **纸盘 :8081 模型同步**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`（picks 2048 预算不够，先用候选池）；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 重启，health healthy，三端口 200；`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺。
 - **12-04 补跑完成（#15 已关闭）**：Nemotron `max_tokens` 6000→**16000**（6000 时 reasoning 吃满预算、content=0、finish=length），`max_retries=5`，`analyze_batch_parallel` 连续 3 只失败熔断；`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20。单只 000848 4254 字 AVOID，002192 补跑成功；4 只数字抽检 1-2 处偏离未阻断；`ai_analysis_log` 12-04 仅 9 条（补跑脚本未写全 token 日志）。
 - **F1 12-04 重新生成**：Nemotron 生成 12-04 笔记：run=ok、1593 字、7/7、30 来源、3 引用、0 建议、asof 12-04、`paper:bridge`；check/eval 通过，fallback 已替换。
 - **时间窗**：母 AI 分析保持 16:00–17:30；纸盘 :8081 计划窗口 16:30–20:30 → **17:45–20:30**（cron `45,50,55 17` + `*/5 18-20`），退避 **30 分钟**；F1 20:55 在纸盘后。母侧 cron `--check` 11 条通过；:8080 仍 16-20，子项目 issue #16 跟进。
 - **不采纳 02:00/20:30 后**：02:00 会用前一日数据；20:30 后纸盘会在母分析前生成计划；模型/key 分开后 16:00 母 + 17:45 纸盘足够。
-- **issue**：母 #15 已关闭；母 #16 已回复并落地母侧；子项目 #13 已回复（30 分钟）；#12/#11/#9/#7/#3 仍开。
-- **注意**：plan #29 未生成，12-07 09:30 无计划；12-04 分析已 20/20，12-07 若交易需周一 08:30 人工 force；17:45 窗口生成 12-08。gate 母 **1623** / vendor **1150**；生产 main `3327aef`。
+- **issue**：母 #15 已关闭；母 #16 已回复并落地母侧，纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；子项目 #13 已回复（30 分钟）；#12/#11/#9/#7/#3 仍开。
+- **注意**：plan #29 未生成，12-07 09:30 无计划；12-04 分析已 20/20，12-07 若交易需周一 08:30 人工 force；17:45 窗口生成 12-08（纸盘 NIM，picks 暂关）。gate 母 **1623** / vendor **1150**；生产 main `3327aef`。
 
 ### 2026-12-04（交易日：plan #28 成交；AI 分析空策略 #15；v0.12.15 部署）
 
