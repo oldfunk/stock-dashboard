@@ -46,6 +46,7 @@ def weekly_probe(sched, monkeypatch):
             started.append(self)
 
     import src.collector.dividend_fetcher as df
+    import src.collector.akshare_fetcher as akf
     from src.collector import qfq_anchor as qa
     from src.collector import trading_calendar as fpc
     from src.collector import weekly_deep_refresh as wdr
@@ -65,6 +66,9 @@ def weekly_probe(sched, monkeypatch):
                         lambda cfg=None: called.append("bench"))
     monkeypatch.setattr(osvc, "refresh_outcomes",
                         lambda cfg=None: called.append("outcome"))
+    # 2026-12-05：financial_summary 全量重建，防止非候选（尤其 BJ）长期缺 summary。
+    monkeypatch.setattr(akf, "rebuild_financial_summaries",
+                        lambda stocks=None: called.append("summary"))
     # 批19-b 新增的深层字段全量刷新段：同理。
     monkeypatch.setattr(wdr, "run_weekly_deep_refresh",
                         lambda cfg=None: called.append("deep"))
@@ -97,7 +101,8 @@ def test_thread_body_still_runs_all_steps(weekly_probe):
     # 用 == 不用 is：每次取绑定方法都会新建对象
     assert started and started[0].target == m._run_weekly_refresh
     started[0].target(*started[0].args)
-    assert called == ["dividend", "calendar", "qfq", "bench", "outcome", "deep"]
+    assert called == ["dividend", "calendar", "qfq", "bench", "outcome",
+                      "summary", "deep"]
     assert m._weekly_in_progress is False
 
 

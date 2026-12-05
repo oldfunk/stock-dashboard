@@ -254,13 +254,35 @@ def main(argv=None) -> int:
                             "(select 1 from kline_daily k where k.code=s.code)") or 0
     sh922 = one(db, "select max(trade_date) from benchmark_daily "
                     "where code='sh000922'") or ""
+    latest_k = one(db, "select max(trade_date) from kline_daily") or (
+        days[0] if days else date.today().isoformat())
+    stale_by_prefix = {r["p"]: int(r["n"]) for r in rows(
+        db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
+            "where s.market='A' and exists(select 1 from kline_daily k "
+            "where k.code=s.code) and (select max(k.trade_date) from kline_daily k "
+            "where k.code=s.code) < date(?, '-30 days') group by p",
+        (latest_k,))}
+    fin_missing_by_prefix = {r["p"]: int(r["n"]) for r in rows(
+        db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
+            "where s.market='A' and not exists(select 1 from financial_summary f "
+            "where f.stock_code=s.code) group by p")}
     report["data"].update({
         "snapshot_total": snap_total, "sector_null": sector_null,
         "financial_missing": fin_missing, "kline_missing": kline_missing,
-        "sh000922_latest": sh922,
+        "sh000922_latest": sh922, "kline_latest": latest_k,
+        "stale_by_prefix": stale_by_prefix,
+        "financial_missing_by_prefix": fin_missing_by_prefix,
     })
     if sh922 and days and sh922 < days[0]:
         warnings.append(f"sh000922 最新 {sh922} < {days[0]}（中证红利 stale）")
+    # 系统性缺口（2026-12-05 加）：单只停牌/退市允许，整段前缀缺失必须报错。
+    # 阈值 10：可容忍个别新股/停牌，挡不住 316 只北交所或 308 只财务整段缺失。
+    for p, n in sorted(stale_by_prefix.items()):
+        if n >= 10:
+            failures.append(f"K线 stale >30 日 {p}xxx: {n} 只（最新 {latest_k}）")
+    for p, n in sorted(fin_missing_by_prefix.items()):
+        if n >= 10:
+            failures.append(f"financial_summary 缺失 {p}xxx: {n} 只")
 
     # ── 纸盘 ────────────────────────────────────────────────────
     pos = rows(paper, "select symbol,total_volume,avg_cost from positions "
@@ -306,7 +328,9 @@ def main(argv=None) -> int:
               f"sector_null={dd.get('sector_null')} "
               f"financial_missing={dd.get('financial_missing')} "
               f"kline_missing={dd.get('kline_missing')} "
-              f"sh000922={dd.get('sh000922_latest')}")
+              f"sh000922={dd.get('sh000922_latest')} "
+              f"stale_by_prefix={dd.get('stale_by_prefix')} "
+              f"fin_missing_by_prefix={dd.get('financial_missing_by_prefix')}")
         pp = report["paper"]
         print(f"- 纸盘: positions={len(pp['positions'])} "
               f"nav={pp['nav']['total_value'] if pp['nav'] else '-'} "

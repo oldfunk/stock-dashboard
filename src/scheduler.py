@@ -463,6 +463,16 @@ class MarketScheduler:
                     refresh_outcomes(cfg)
                 except Exception as e:
                     logger.warning(f"[调度器] 前向收益刷新失败: {e}")
+            # 财务汇总全量重建（2026-12-05）：日线/财务历史增量只重建候选池，
+            # 非候选（尤其北交所）的 financial_summary 会长期缺失（Q1 实录 308 只
+            # BJ 全部有 financial_history 却无 summary）。每周从历史全量重算一次，
+            # 只读历史、不拉网络；失败不阻断后续深层字段刷新。
+            try:
+                from src.collector.akshare_fetcher import rebuild_financial_summaries
+                rebuild_financial_summaries(None)
+                logger.info("[调度器] financial_summary 全量重建完成")
+            except Exception as e:
+                logger.warning(f"[调度器] financial_summary 全量重建失败: {e}")
             # 深层字段全量刷新（批19-b）：平日增量只补近窗口缺口、上游供不出还会冷却，
             # 周六在这里以 force_full 重拉一次（限量/限时/进度表续跑）。放在最后，
             # 前面几件的时点不受这段慢活影响。
