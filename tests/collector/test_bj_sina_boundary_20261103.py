@@ -55,6 +55,26 @@ def test_bj_empty_shell_skips_per_code_without_backoff(monkeypatch):
     assert sleeps == [], "单只结构性跳过不消耗退避"
 
 
+def test_bj_akshare_demjson_error_is_per_code(monkeypatch):
+    """akshare 的 demjson.JSONDecodeError 不是标准 json 类，也要按单只空壳处理。"""
+    from scripts import backfill_price_history as s
+    from src.collector import sina_price as sp
+
+    class JSONDecodeError(Exception):
+        pass
+
+    calls = []
+
+    def _raise(*a, **k):
+        calls.append(a)
+        raise JSONDecodeError("No value to decode")
+
+    monkeypatch.setattr(sp, "_sina_daily", _raise)
+    with pytest.raises(SourceUnsupportedError):
+        s.fetch_kline_sina_adjusted("920305", "2016-01-01")
+    assert len(calls) == 1
+
+
 def test_bj_supported_code_pulls_rows(monkeypatch):
     """920156 这类有数据的 BJ 必须正常双拉，不能再被整体守卫挡住。"""
     from scripts import backfill_price_history as s

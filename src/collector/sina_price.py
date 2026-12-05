@@ -96,12 +96,15 @@ def fetch_kline_sina_adjusted(code: str, start_date: str,
             if rows:
                 return rows
             last_err = RuntimeError("Sina 返回空数据")
-        except json.JSONDecodeError as e:
-            # 上游空壳 = 这只票（多半停牌）没有可用日线，不是整个市场不支持。
-            raise SourceUnsupportedError(
-                f"Sina 日线对代码 {code} 返回空壳（{e}）；按单只跳过，"
-                "不判整个北交所") from e
         except Exception as e:  # noqa: BLE001
+            # akshare 的 demjson.JSONDecodeError 不是标准 json.JSONDecodeError，
+            # 但类型名/消息一致；两者都按“单只空壳”处理。
+            if (isinstance(e, json.JSONDecodeError)
+                    or type(e).__name__ == "JSONDecodeError"
+                    or "No value to decode" in str(e)):
+                raise SourceUnsupportedError(
+                    f"Sina 日线对代码 {code} 返回空壳（{e}）；按单只跳过，"
+                    "不判整个北交所") from e
             last_err = e
         if attempt < retries:
             wait = 5 * (2 ** attempt)

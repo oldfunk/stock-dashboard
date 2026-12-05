@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +57,8 @@ EXPECTED = {
     ("financial", "920156"): "ok",
     ("financial", "920305"): "ok",
     ("index_sina", "sh000300"): "ok",
-    ("index_sina", "sh000922"): "ok",
+    # 新浪指数 sh000922 实测只到 2019-01-30；不能只看“有行”就判 ok。
+    ("index_sina", "sh000922"): "stale",
 }
 
 
@@ -80,7 +81,18 @@ def _last_kline(rows) -> str | None:
         return None
 
 
-def probe_kline(source: str, code: str) -> dict:
+def _rows_status(rows, cutoff: str | None = None) -> tuple[str, int, str | None]:
+    """有行还不算 ok：末根早于 cutoff 记 stale（防“只看行数”的盲区）。"""
+    n = _count(rows)
+    last = _last_kline(rows)
+    if not n:
+        return "empty", 0, last
+    if cutoff and last and last < cutoff:
+        return "stale", n, last
+    return "ok", n, last
+
+
+def probe_kline(source: str, code: str, cutoff: str | None = None) -> dict:
     start = "2026-12-01"
     try:
         if source == "em":
@@ -98,8 +110,8 @@ def probe_kline(source: str, code: str) -> dict:
     except Exception as e:  # noqa: BLE001 - 探针只报告
         return {"status": "error", "rows": 0, "last": None,
                 "error": f"{type(e).__name__}: {str(e)[:100]}"}
-    return {"status": "ok" if _count(rows) else "empty",
-            "rows": _count(rows), "last": _last_kline(rows)}
+    status, n, last = _rows_status(rows, cutoff)
+    return {"status": status, "rows": n, "last": last}
 
 
 def probe_financial(code: str) -> dict:
@@ -118,7 +130,7 @@ def probe_financial(code: str) -> dict:
     return {"status": "ok" if n else "empty", "rows": n, "last": last}
 
 
-def probe_index(source: str, code: str) -> dict:
+def probe_index(source: str, code: str, cutoff: str | None = None) -> dict:
     try:
         if source == "em":
             rows = af.fetch_index_kline_em(code, limit=5)
@@ -133,8 +145,8 @@ def probe_index(source: str, code: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "rows": 0, "last": None,
                 "error": f"{type(e).__name__}: {str(e)[:100]}"}
-    return {"status": "ok" if _count(rows) else "empty",
-            "rows": _count(rows), "last": _last_kline(rows)}
+    status, n, last = _rows_status(rows, cutoff)
+    return {"status": status, "rows": n, "last": last}
 
 
 def evaluate(probes: dict, expected: dict | None = None) -> tuple[list, list]:
@@ -147,6 +159,8 @@ def evaluate(probes: dict, expected: dict | None = None) -> tuple[list, list]:
             failures.append(f"{kind}:{code} 预期 ok，实际 {got}")
         if exp == "unsupported" and got == "ok":
             warnings.append(f"{kind}:{code} 原预期单只空壳，现在 ok（能力改善，需复评）")
+        if exp == "stale" and got == "ok":
+            warnings.append(f"{kind}:{code} 原预期 stale，现在 ok（能力改善，需复评）")
     return failures, warnings
 
 
@@ -156,16 +170,17 @@ def main(argv=None) -> int:
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args(argv)
 
+    cutoff = (now_cn().date() - timedelta(days=7)).isoformat()
     probes: dict = {"kline_em": {}, "kline_tx": {}, "kline_sina": {},
                     "financial": {}, "index_em": {}, "index_tx": {},
                     "index_sina": {}}
     for code in dict.fromkeys(SAMPLES.values()):
         for src in ("em", "tx", "sina"):
-            probes[f"kline_{src}"][code] = probe_kline(src, code)
+            probes[f"kline_{src}"][code] = probe_kline(src, code, cutoff)
         probes["financial"][code] = probe_financial(code)
     for code in INDEXES:
         for src in ("em", "tx", "sina"):
-            probes[f"index_{src}"][code] = probe_index(src, code)
+            probes[f"index_{src}"][code] = probe_index(src, code, cutoff)
 
     failures, warnings = evaluate(probes)
     report = {"generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

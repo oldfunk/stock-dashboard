@@ -28,3 +28,18 @@ def test_evaluate_variable_ignored():
 def test_last_kline_handles_dicts_and_empty():
     assert p._last_kline([{"trade_date": "2026-12-04"}]) == "2026-12-04"
     assert p._last_kline([]) is None
+
+
+def test_rows_status_distinguishes_stale_from_ok():
+    rows = [{"trade_date": "2019-01-30"}]
+    assert p._rows_status(rows, "2026-11-28")[0] == "stale"
+    rows = [{"trade_date": "2026-12-04"}]
+    assert p._rows_status(rows, "2026-11-28")[0] == "ok"
+    assert p._rows_status([], "2026-11-28")[0] == "empty"
+
+
+def test_evaluate_stale_improved_to_ok_is_warning():
+    probes = {"index_sina": {"sh000922": {"status": "ok"}}}
+    failures, warnings = p.evaluate(
+        probes, {("index_sina", "sh000922"): "stale"})
+    assert failures == [] and warnings and "能力改善" in warnings[0]
