@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.15**（2026-12-04；修每日假红：分钟心跳源缺口/休市 error；待部署） |
+| 版本 | **v0.12.20**（2026-12-05；verify-instance 非交易日不假 FAIL；合并验收目标） |
 | 测试 | **1145 passed / 13 skipped** |
 | 独立版 | `:8080` active，0 红 / 1 黄（qfq），v0.12.2 |
 | 母项目 | `:8081` vendor v0.12.1（待升 v0.12.2 + 第 4 条 cron），0 红 / 1 黄（qfq） |
@@ -63,7 +63,7 @@ G1 未拍板不写 G2 的撮合代码；G2 未观察不改默认成交行为。
 | G1-1 | done | 回测数据适配可行性 | `PaperDataSource + RawDayBarStore` 多日回放成功；000858 11-03..11-27 产生成交/费用；不接生产 |
 | G1-2 | done | 新旧回测对照（T+1 语义） | 已解决：rqalpha 6.4.2 日线 `next_bar` 被强制 `current_bar`；策略层 `handle_bar` 只记信号 → 下一交易日 `open_auction` 下单，实测 000858 11-03 close 75.55 → 11-04 open 75.54。见 `docs/rqalpha-backtest-parity.md` 5.2 |
 | G1-3 | done | 拍板：替换 / 保留 | **2026-12-01 用户决定：替换自研 L1 撮合/回测 → rqalpha**；路线见 `docs/engine-migration-rqalpha.md`（P0–P6） |
-| G1-4 | in_progress | 替换：接线与门禁 | **P0 done / P1 done（7/7 单标的）/ P2 partial（组合通过，边界待补）/ P3 done（日线网格 top5 一致）**；下一步 P4 生产影子，连续 5 个交易日零未解释差异后 P5 切默认 |
+| G1-4 | done | 替换：接线与门禁 | **P0–P6 done**：默认 `rqalpha`（v0.12.12 起）；3m/6m parity 完全一致；P4 影子 5/5；面板/CLI/研究/优化路由；legacy 保留回滚。详见 `docs/engine-migration-rqalpha.md` |
 | G1-5 | n/a | 若不替换：补偏差记录 | 已选择替换，本条不适用；`docs/founding-mandate.md` 的 L1 偏差随迁移关闭 |
 
 **验收硬条件**：G1-3 已书面决定“替换”；G1-4 的 P1/P2 parity 未过不得切默认；
@@ -74,8 +74,8 @@ G1 未拍板不写 G2 的撮合代码；G2 未观察不改默认成交行为。
 
 | ID | 状态 | 任务 | 交付/验收 |
 |---|---|---|---|
-| G2-1 | pending | 纯函数撮合模块 | 成交量参与率、一字板/排队、竞价口径；单测覆盖 `docs/matching-refinement.md` 全清单 |
-| G2-2 | pending | legacy 路径接线 | `PaperBroker`/回测同一口径；**默认 `max_volume_participation=0`**；卖出豁免 |
+| G2-1 | done | 纯函数撮合模块 | `engine/matching.py`：参与率/一字板/涨跌停；`tests/test_matching_refinement.py` 12 项覆盖清单 |
+| G2-2 | done | legacy 路径接线 | `PaperBroker` 买入量/一字板闸、`Backtester` 日线买入量闸；**默认 `max_volume_participation=0`**；卖出豁免；v0.12.17 |
 | G2-3 | pending | 影子统计 | rate=0.05 只记录“本应拒”，不实际拒；观察 1–2 周 |
 | G2-4 | pending | 显式启用/回滚 | 用户显式配置才启用；回滚=0；不改账本 |
 
@@ -140,9 +140,11 @@ G1 未拍板不写 G2 的撮合代码；G2 未观察不改默认成交行为。
 
 ## 7. 当前下一步（按顺序）
 
-1. **11-30 / 12-01**：G0 观察，只读；
-2. **12-02 起**：G1-1/G1-2，先做 rqalpha 回测适配与 parity，不改生产；
-3. G1-3 拍板后，再决定 G2 撮合实现方式；
+1. **G0 / G1 已完成**：G1 P0–P6 收口，默认 rqalpha，legacy 保留回滚；
+2. **G2-1 / G2-2 已完成**（v0.12.17，默认 `max_volume_participation=0`）：
+   纯函数 + legacy 接线 + 12 项回归；生产行为不变；
+3. **下一步 G2-3 影子统计**：rate=0.05 只记录“本应拒”，观察 1–2 周，
+   再决定 G2-4 是否显式启用；
 4. 之后 G3 → G4 → G5。
 
 > 本文件是执行真相源；如果代码/事实与本文件冲突，先停下来改计划，

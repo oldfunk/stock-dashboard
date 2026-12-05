@@ -54,7 +54,9 @@ def _plan_action_symbols(bridge) -> set[str]:
                 continue
             if str(a.get("action", "")).lower() not in ("buy", "sell"):
                 continue
-            s = str(a.get("symbol") or "")
+            from paper_trading.utils.markets import ai_symbol
+
+            s = ai_symbol(a.get("symbol"))
             if s:
                 out.add(s)
         return out

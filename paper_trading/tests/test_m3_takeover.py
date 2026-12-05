@@ -247,9 +247,17 @@ def data_db_with_minutes(tmp_path):
 
 
 def test_minute_feed_red_when_no_today_bars_in_session(data_db_with_minutes):
+    # 2026-11-02 周一（交易日）无当天 bar ⇒ 盘中红
+    r = mv.check_minute_feed(data_db_with_minutes, ["002192"], "2026-11-02",
+                             now=datetime(2026, 11, 2, 10, 0), executor="rqalpha")
+    assert r["status"] == "red" and "没有当天分钟线" in r["detail"]
+
+
+def test_minute_feed_skips_weekend(data_db_with_minutes):
+    """周六 10:00 手动跑 m3：没有当天分钟线是正常的，不该红。"""
     r = mv.check_minute_feed(data_db_with_minutes, ["002192"], "2026-10-31",
                              now=datetime(2026, 10, 31, 10, 0), executor="rqalpha")
-    assert r["status"] == "red" and "没有当天分钟线" in r["detail"]
+    assert r["status"] == "skip" and "非交易日" in r["detail"]
 
 
 def test_minute_feed_red_when_intraday_stale(data_db_with_minutes):
@@ -314,8 +322,8 @@ def test_minute_feed_green_and_not_applicable(data_db_with_minutes):
 
 def test_minute_feed_after_close_is_warn_not_red(data_db_with_minutes):
     """收盘后没有当天线只是"该查采集"，不是盘中停摆——不许钱类级别地响。"""
-    r = mv.check_minute_feed(data_db_with_minutes, ["002192"], "2026-10-31",
-                             now=datetime(2026, 10, 31, 17, 0), executor="rqalpha")
+    r = mv.check_minute_feed(data_db_with_minutes, ["002192"], "2026-11-02",
+                             now=datetime(2026, 11, 2, 17, 0), executor="rqalpha")
     assert r["status"] == "warn"
 
 

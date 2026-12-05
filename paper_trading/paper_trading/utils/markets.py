@@ -18,6 +18,8 @@
 """
 from __future__ import annotations
 
+import re
+
 SH = "sh"
 SZ = "sz"
 BJ = "bj"
@@ -33,6 +35,20 @@ _SEGMENT_BY_EXCHANGE = {SH: "XSHG", SZ: "XSHE", BJ: "BJ"}
 def normalize(symbol) -> str:
     """6 位数字代码（`002192.SZ`/`2192` 之类都归一到 6 位）。"""
     return str(symbol or "").strip().split(".")[0].zfill(6)
+
+
+def ai_symbol(symbol) -> str:
+    """从 AI 输出里提取 6 位代码：`002192` / `融捷股份(002192)` / `002192.SZ`。
+
+    模型经常把“名称(代码)”一起写进 `symbol`；直接拿去做持仓匹配/行情闸会
+    找不到标的（12-07 计划 #37 的实测原因）。优先抓任意位置的 6 位数字，
+    抓不到再退回 `normalize`（保持旧行为）。
+    """
+    s = str(symbol or "").strip()
+    m = re.search(r"(?<!\d)(\d{6})(?!\d)", s)
+    if m:
+        return m.group(1)
+    return normalize(s)
 
 
 def exchange_of(symbol) -> str:

@@ -44,3 +44,17 @@
   或本地 CLI 配置。
 - `:8081` 是母项目 vendor 的副本，需要 vendor **v0.12.16** 才能用同样修复。
 - 本次只改面板配置写入流程，不改交易/回测/LLM 决策口径。
+
+## 12-05 上下文预算扩大 + 两边同步 v0.12.16
+
+- `context_budget` **8000 → 32000**（:8080 / :8081 都改）：
+  - 原 8000 时实际快照 ~10.5k tokens 会 `within_budget=False`；
+  - 现在 :8080 ~19.6k、:8081 ~14.0k tokens，均 `within_budget=True`。
+- `:8080` 对齐 `:8081` 的模型预算：`llm_timeout 240s`、
+  `llm_max_tokens 16000`、`ask_max_tokens 8192`。
+- 子项目 **v0.12.16 vendor 到 :8081**（含换厂商保存修复）；
+  `paper-trading-parent` 已重启，:8081 版本 0.12.16。
+- :8081 当前模型已是 `nvidia/nemotron-3.5-super-vl-120b-a12b`；
+  只改模型名 + 末尾斜杠保存实测 200，Key 不被洗掉。
+- `:8080` 仍是 GLM `glm-4.5-flash`；两边统一换 NVIDIA 需复制 key
+  并关闭 picks（未自动做）。

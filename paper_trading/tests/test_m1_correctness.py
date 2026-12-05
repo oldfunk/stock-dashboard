@@ -229,7 +229,11 @@ def test_backtest_vs_simulated_live_tick_parity(tmp_path, monkeypatch):
         live_buys.extend((day, f["price"]) for f in (out.get("fired") or [])
                          if f.get("side") == "buy")
 
-    assert bt_buys == live_buys == [(days[6], 20.01), (days[7], 20.01)]
+    assert [d for d, _ in bt_buys] == [d for d, _ in live_buys] == [days[6], days[7]]
+    # 回测是“T+1 开盘市价 ± 0.01 滑点”，实盘是“限价 20 不越过限价” ⇒ 成交价
+    # 允许 0.01 的口径差，但日期/方向/股数必须一致。
+    assert all(abs(a[1] - b[1]) <= 0.0101
+               for a, b in zip(bt_buys, live_buys))
 
 
 def test_backtest_suspension_no_fill_and_resumes():

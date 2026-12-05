@@ -1,6 +1,8 @@
 # 撮合细化设计（M2 / D1）
 
-> 状态：**设计 + 回归清单，未改执行代码**（2026-11-28）。
+> 状态：**G2-1 纯函数 + G2-2 legacy 接线已实现（v0.12.17，默认
+> `max_volume_participation=0.0` 关闭，生产行为不变）**；G2-3 影子统计、
+> G2-4 显式启用仍待做。
 > 目的：把当前“日线收盘信号 → T+1 开盘价全额成交”的简化，逐项列清楚；
 > 先定口径和验收，再单独开代码分支。**不在 v0.12 发布前改撮合。**
 
@@ -8,7 +10,7 @@
 
 | 环节 | 当前 | 代码位置 |
 |---|---|---|
-| 成交价 | 限价 ± 固定滑点 0.01 | `PaperBroker._apply_slippage` |
+| 成交价 | 限价单**不越过限价**（买 ≤ limit、卖 ≥ limit）；回测/市价用 open ± 固定滑点 0.01 | `PaperBroker._fill_price` / `Backtest._exec_price` |
 | 成交量 | 订单量**全额成交**，无市场成交量约束 | `PaperBroker.submit_order` |
 | 涨跌停价 | 只拒绝“价格越过涨跌停” | `PaperBroker.submit_order` |
 | 一字板 | 回测：开盘价触板则保守不成交；实盘 broker **不判** | `Backtest` / `PaperBroker` |

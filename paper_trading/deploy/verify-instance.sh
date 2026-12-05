@@ -68,6 +68,16 @@ for f in "$DATA_DB" "$ACCOUNT_DB" "$ROOT/config.yaml"; do
     if [ -e "$f" ]; then ok "存在 $f"; else bad "缺少 $f"; fi
 done
 
+# 非交易日：分钟线/今日盈亏不要求（周末/节假日验收不应假红）
+TRADING_DAY=1
+if [ -n "${PY:-}" ]; then
+    TRADING_DAY=$(cd "$ROOT" && "$PY" -c '
+from datetime import date
+from paper_trading.utils.trading_calendar import is_trading_day
+print("1" if is_trading_day(date.today()) else "0")
+' 2>/dev/null || echo 1)
+fi
+
 # 3) cron（只匹配任务特征，不绑定具体路径）
 if command -v crontab >/dev/null 2>&1; then
     CRON=$(crontab -l 2>/dev/null || true)
@@ -110,7 +120,11 @@ PY
     MX=${MIN#*|}
     case "$N" in
         ''|ERR|*[!0-9]*) bad "查询 minute_bars 失败：$MIN" ;;
-        0) bad "今日 minute_bars=0（非交易日可忽略；交易日说明采集未到）" ;;
+        0) if [ "$TRADING_DAY" = "0" ]; then
+               warn "今日 minute_bars=0（非交易日，跳过）"
+           else
+               bad "今日 minute_bars=0（交易日说明采集未到）"
+           fi ;;
         *) ok "今日 minute_bars=$N，最新 $MX" ;;
     esac
 fi
@@ -167,6 +181,8 @@ if [ -n "$PORT" ]; then
         TP=$(jget "$OV" today_pnl)
         if [ "$PR" = "True" ] || [ "$PR" = "true" ]; then
             ok "/api/overview prices_ready=$PR today_pnl=$TP"
+        elif [ "$TRADING_DAY" = "0" ]; then
+            warn "/api/overview prices_ready=$PR today_pnl=$TP（非交易日，跳过）"
         else
             bad "/api/overview prices_ready=$PR today_pnl=$TP"
         fi

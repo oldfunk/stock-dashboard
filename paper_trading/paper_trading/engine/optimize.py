@@ -116,7 +116,10 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
                 bars_by_sym, days, initial_cash=initial_cash)
     else:
         res = Backtester(trial, fee=fee, slippage_pct=slippage_pct,
-                         slippage_fixed=slippage_fixed, risk=risk).run(
+                         slippage_fixed=slippage_fixed, risk=risk,
+                         max_volume_participation=float(
+                             getattr(fee_cfg, "max_volume_participation", 0.0)
+                             or 0.0)).run(
             bars_by_sym, days, initial_cash=initial_cash,
             minutes_by_day=minutes_by_day if intraday else None)
     m = metrics(res, len(days))

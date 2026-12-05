@@ -368,6 +368,17 @@ def check_minute_feed(data_db, symbols, today: str, now: Optional[datetime] = No
     finally:
         conn.close()
     detail = f"今天 {n_today} 行 / {syms_today} 只；最新 {latest}"
+    # 非交易日（周末/节假日）不要求当天分钟线：周六 10:00 手动跑 m3 时，
+    # 旧逻辑把"没有当天 bar"报红——和 12-04 的心跳假红同类。
+    try:
+        from paper_trading.utils.trading_calendar import is_trading_day
+
+        if not is_trading_day(date.fromisoformat(today)):
+            return item("minute_feed", "分钟线供给（新线命脉）", "skip",
+                        f"{detail}——非交易日，不要求分钟线",
+                        on_red="归因/采集")
+    except Exception:                       # noqa: BLE001 - 日历不可用按旧逻辑
+        pass
     mins = tn.hour * 60 + tn.minute
     in_session = 9 * 60 + 5 <= mins <= 15 * 60 + 5
     if n_today == 0:

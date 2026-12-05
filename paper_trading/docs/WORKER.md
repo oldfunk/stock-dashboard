@@ -2218,3 +2218,77 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     tokenless 预设免口令清 Key；沿用旧 Key 改地址仍必须口令/旧 Key 接管；
   - 前端文案改成“换厂商请填新厂商的 Key”；
   - 新增 4 个面板测试；全量 **1154 passed / 13 skipped**；发布 v0.12.16。
+
+- [x] **T153 扩大 AI 上下文 + 两边同步 v0.12.16**（2026-12-05）：
+  - 现状：`context_budget` 只有 8000，实际快照 ~10.5k tokens 时
+    `within_budget=False`（压缩器不裁只报超），AI 拿到的上下文被预算卡住；
+  - 调整：
+    - `:8080`：`context_budget 32000`、`llm_timeout 240s`、
+      `llm_max_tokens 16000`、`ask_max_tokens 8192`；
+    - `:8081`：`context_budget 32000`（其余 240s/16k/8k 已由母侧调好）；
+  - 验证：:8080 快照 ~19.6k tokens、:8081 ~14.0k tokens，均
+    `within_budget=True`；两边 `ops/m3` 0 红；:8081 面板 26 个测试全绿；
+  - 同时把子项目 **v0.12.16** vendor 到母项目 `paper_trading`（含换厂商
+    保存修复），`paper-trading-parent` 已重启；:8081 现为 0.12.16、
+    模型已是 `nvidia/nemotron-3.5-super-vl-120b-a12b`，模型名保存实测 200；
+  - 备注：`:8080` 仍是 GLM `glm-4.5-flash`；如果要两边统一换 NVIDIA，
+    需要把 :8081 的 provider key 复制到 :8080 并关闭 picks（Nemotron
+    picks 2048 预算不够），这一步未自动做。
+
+- [x] **T154 G2 撮合细化 v1（默认关闭）**（2026-12-05）：
+  - 新增 `engine/matching.py`：`validate_rate` / `check_buy_volume` /
+    `locked_limit_reason` / `limit_pct_for`；10/20/30 档统一；
+  - `PaperBroker.submit_order`：买入成交量参与率 + 一字板/涨跌停排队；
+    卖出永不因成交量比例被拦；缺当日量 fail-closed；`Order.reason` 留拒因；
+  - `Backtester._buy`：日线路径用执行日 `bar.volume`；日内路径 v1 不覆盖；
+  - `Order.ref_volume/ref_close/reason`、`TradingConfig.max_volume_participation`
+    （默认 0，生产行为不变）；引擎规则/条件单下单带实时量价；
+  - 面板/CLI/优化/研究 legacy 路径传入 rate；回测指纹纳入该参数；
+  - 新增 `tests/test_matching_refinement.py` 12 项；全量
+    **1166 passed / 13 skipped**；发布 v0.12.17。
+  - 未做：G2-3 影子统计（rate=0.05 只记录不拒）、G2-4 显式启用；
+    部分成交/竞价/排队队列不在 v1。
+
+- [x] **T150 补记 12-07 计划恢复（周六 10:00）**（2026-12-05）：
+  - 周六检查：:8080 / :8081 均无 `plan_date=2026-12-07`；
+  - :8080 用原 GLM 跑 `agent run --plan-only`：两次 240s 超时
+    （8m41s），退避 10:30，未生成；
+  - :8081 用 NVIDIA Nemotron 跑一次：**1m6s 成功，plan #29**
+    （`2026-12-07`，摘要“母策略 AVOID 强制卖出：000848”）；
+  - :8080 随后切到同一 NVIDIA provider（同 key，备份
+    `secrets.local.json.bak-20261205-1015`）+ 关闭 picks；再跑一次
+    **1m21s 成功，plan #37**（卖 002192/300390/002709，其余 hold，
+    现金 12,216 不新买）；
+  - 两边计划均 `pending`；:8081 母库 12-04 `ai_trade_strategy`
+    已补齐（0 空/0 失败），issue #15 可关；
+  - 周一风险：:8080 三笔卖出依赖 T+1 解冻后的可用量（12-07 应已可用）；
+    规则引擎/条件单仍独立运行；无 AI 新买入（现金不足）。
+
+- [x] **T155 AI 计划 symbol 归一 + 周末 m3 假红**（2026-12-05）：
+  - 12-07 plan #37 的 `symbol` 是 `融捷股份(002192)` 这类“名称(代码)”；
+    旧代码按原名匹配持仓/行情闸 → `ops quote` 红、执行层找不到标的；
+  - `utils/markets.ai_symbol` 抽取 6 位代码；接入 `_plan` 保存、
+    `_execute_plan` 读取、`ops_status._plan_action_symbols`、
+    `mother_strategy.clean_mother_actions`；
+  - 已归一现有 plan #37（备份 `/tmp/plan37.before.json`），`ops` 转绿；
+  - `check_minute_feed` 非交易日返回 skip，周末不再因 0 行判红；
+  - 新增 3 项测试；全量 **1169 passed / 13 skipped**；发布 v0.12.18。
+
+- [x] **T156 限价单不得越过限价（:8081 下单修复）**（2026-12-05）：
+  - 母侧发现 :8081 的 `PaperBroker` 所有订单成交价越界：买 `limit+0.01`、
+    卖 `limit-0.01`（6.68→6.69、22.90→22.89、49.30→49.29 等 11 笔）；
+  - 根因：`_apply_slippage` 无条件加/减固定滑点，限价单被当成市价；
+  - 修：`PaperBroker._fill_price` 买 `min(limit+slippage, limit)`、
+    卖 `max(limit-slippage, limit)`；买入资金检查与成交同价；历史不回写；
+  - :8080 rqalpha 订单 45–54 全部等于限价，无此问题；legacy/回测共用模块
+    一并修复；回测仍是 T+1 开盘市价 ±0.01，测试保留 0.01 口径差；
+  - 新增 `tests/test_limit_fill_price.py`；更新 parity 断言；发布 v0.12.19；
+    vendor 到 :8081 并重启。
+
+- [x] **T157 verify-instance 非交易日假 FAIL**（2026-12-05）：
+  - 周末/节假日跑 `deploy/verify-instance.sh`：`minute_bars=0`、
+    `/api/overview prices_ready=False` 被判 FAIL，母项目 vendor 验收假红；
+  - 脚本用实例日历 `is_trading_day` 判 `TRADING_DAY`；非交易日两项降为
+    `[WARN] 非交易日，跳过`；交易日语义不变；
+  - :8080/:8081 周末实测均 **PASS**（2 WARN）；发布 v0.12.20，作为
+    母项目合并/验收目标。

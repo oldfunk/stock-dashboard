@@ -1843,8 +1843,13 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
             data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
             bundle=str(Path.home() / ".rqalpha" / "bundle"))
     else:
+        from paper_trading.utils.config import load_config
+        tcfg = load_config(cfg_path)["trading_config"]
         res = Backtester(cfg, fee=fee,
-                         slippage_pct=float(slippage or 0.0)).run(
+                         slippage_pct=float(slippage or 0.0),
+                         max_volume_participation=float(
+                             getattr(tcfg, "max_volume_participation", 0.0)
+                             or 0.0)).run(
             bars_by_sym, day_list, initial_cash=float(cash or 100000.0),
             minutes_by_day=minutes_by_day)
     m = metrics(res, len(day_list))
@@ -1942,7 +1947,7 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
         out = grid_search(cfg, bars_by_sym, day_list, grid, syms,
                           value=float(value), fee=_fee_of(cfg_path),
                           initial_cash=float(cash), top=int(top or 10),
-                          minutes_by_day=minutes)
+                          minutes_by_day=minutes, fee_cfg=tcfg)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 
@@ -1991,7 +1996,7 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
                            value=float(value), fee=_fee_of(cfg_path),
                            initial_cash=float(cash), top=int(top or 5),
                            split=float(split or 0.6),
-                           minutes_by_day=minutes)
+                           minutes_by_day=minutes, fee_cfg=tcfg)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 
