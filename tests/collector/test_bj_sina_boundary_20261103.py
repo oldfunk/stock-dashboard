@@ -1,11 +1,12 @@
-"""批13-d：Sina 日线对北交所是**能力边界**，不是"没数据"（2026-11-03，不打网络）。
+"""Sina 日线的北交所行为：**按单只代码**判空壳，不按整个市场一刀切。
 
-产线取证（2026-10-31，nec，交付本体）：`fetch_kline_sina_adjusted("920305", …)`
-三次退避后 `RuntimeError: Sina 价格抓取失败: No value to decode`，底层
-`_sina_daily` 是 `JSONDecodeError`——akshare 的 `stock_zh_a_daily` 对 bj 前缀给空壳。
-旧行为把它记成 partial（每轮白等 5/10/20s），BJ 一旦进目标集就是永久重试噪声。
-本文件钉三件事：抛在打网络**之前**、调用方按 skip 记账、**不写进度表**
-（记 no_data 会被断点续传永久排除，等于自己堵死"换源重跑"这条路）。
+2026-10-31 的旧取证只测了 920305（停牌），于是 2026-11-03 把整个北交所判成
+“Sina 不支持”。2026-12-05 实测 920156/920000 等 920 号段有完整日线，只有
+920305 这类停牌票抛 `JSONDecodeError`。本文件钉住：
+- 单只 `JSONDecodeError` -> `SourceUnsupportedError`（调用方 skip，不记
+  no_data、不白等 5/10/20s 退避）；
+- 有数据的 BJ 代码正常双拉；
+- 主循环对单只跳过仍不写进度表（换源重跑不被堵死）。
 """
 
 import json
@@ -30,28 +31,50 @@ def _annual(code):
 
 
 def _no_network(monkeypatch):
-    """底层取数一旦被调用就红：证明守卫在 akshare/sleep 之前就抛出。
-
-    批20-a：Sina 双拉已下沉 `src/collector/sina_price.py`，patch 点跟着走——
-    脚本侧只是 re-export，patch 脚本模块的属性打不到真身（会假绿）。
-    """
+    """Sina 返回空壳（JSONDecodeError），不是“整个北交所都失败”。"""
     from scripts import backfill_price_history as s
     from src.collector import sina_price as sp
     calls = []
-    monkeypatch.setattr(sp, "_sina_daily",
-                        lambda *a, **k: calls.append(a) or [])
+
+    def _raise_json(*a, **k):
+        calls.append(a)
+        raise json.JSONDecodeError("No value to decode", "", 0)
+
+    monkeypatch.setattr(sp, "_sina_daily", _raise_json)
     sleeps = []
     monkeypatch.setattr(sp.time, "sleep", lambda x: sleeps.append(x))
     return s, calls, sleeps
 
 
-def test_bj_raises_capability_boundary_before_any_network(monkeypatch):
+def test_bj_empty_shell_skips_per_code_without_backoff(monkeypatch):
     s, calls, sleeps = _no_network(monkeypatch)
     with pytest.raises(SourceUnsupportedError) as ei:
         s.fetch_kline_sina_adjusted("920305", "2016-01-01")
-    assert "北交所" in str(ei.value)
-    assert calls == [], "能力边界必须抛在取数之前，不能白打一次 akshare"
-    assert sleeps == [], "不许消耗 5/10/20s 退避（321 只 BJ ≈ 每轮 3 小时空等）"
+    assert "920305" in str(ei.value)
+    assert len(calls) == 1, "单只空壳只试一次；不能白等 5/10/20s"
+    assert sleeps == [], "单只结构性跳过不消耗退避"
+
+
+def test_bj_supported_code_pulls_rows(monkeypatch):
+    """920156 这类有数据的 BJ 必须正常双拉，不能再被整体守卫挡住。"""
+    from scripts import backfill_price_history as s
+    from src.collector import sina_price as sp
+    calls = []
+
+    def fake(code, adjust, start_date, end_date=None):
+        calls.append((code, adjust))
+        if adjust == "":
+            return [{"trade_date": "2026-12-03", "close": 30.0},
+                    {"trade_date": "2026-12-04", "close": 30.57}]
+        return [{"trade_date": "2026-12-03", "open": 300.0, "close": 300.0,
+                 "high": 310.0, "low": 290.0},
+                {"trade_date": "2026-12-04", "open": 305.0, "close": 305.7,
+                 "high": 315.0, "low": 295.0}]
+
+    monkeypatch.setattr(sp, "_sina_daily", fake)
+    rows = s.fetch_kline_sina_adjusted("920156", "2026-12-01")
+    assert [r["close"] for r in rows] == [30.0, 30.57]
+    assert [c[1] for c in calls] == ["", "hfq"]
 
 
 def test_sh_and_sz_still_pull_usually(monkeypatch):
@@ -76,12 +99,12 @@ def test_sh_and_sz_still_pull_usually(monkeypatch):
 
 
 @pytest.mark.parametrize("code", ["920305", "830799", "871981", "430139"])
-def test_all_four_bj_number_ranges_are_caught(monkeypatch, code):
-    """BJ 号段是四个前缀（920/83/87/43），漏一个就还是每轮白跑。"""
+def test_all_four_bj_number_ranges_attempt_then_skip(monkeypatch, code):
+    """四个 BJ 号段都走同一套单只逻辑：试一次，空壳才 skip。"""
     s, calls, sleeps = _no_network(monkeypatch)
     with pytest.raises(SourceUnsupportedError):
         s.fetch_kline_sina_adjusted(code, "2016-01-01")
-    assert calls == [] and sleeps == []
+    assert len(calls) == 1 and sleeps == []
 
 
 def test_price_history_loop_skips_bj_without_touching_progress(db, monkeypatch,

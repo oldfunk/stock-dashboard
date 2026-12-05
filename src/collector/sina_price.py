@@ -12,12 +12,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 
 from src.collector.akshare_fetcher import SourceUnsupportedError
 from src.collector.price_model import merge_price_model
-from src.utils import market_of, sina_symbol
+from src.utils import sina_symbol
 
 logger = logging.getLogger(__name__)
 
@@ -78,18 +79,13 @@ def fetch_kline_sina_adjusted(code: str, start_date: str,
     单只约 3–5s×2；无东财式限流。失败退避 5/10/20s 重试。
     `end_date` 给定时只取到那一天（批13-a 深度回填取早段窗口用）。
 
-    **批13-d：北交所是能力边界，不是"没数据"**。产线实测（2026-10-31，920305）：
-    akshare 的 `stock_zh_a_daily` 对 bj 前缀给空壳，底层 `_sina_daily` 抛
-    `JSONDecodeError: No value to decode`，本函数三次退避后包装成 RuntimeError——
-    在 `price_history` 主循环里就成了 partial，每轮重跑一次"注定失败的 35s 退避"。
-    这里在**打网络之前**抛 `SourceUnsupportedError`（镜像腾讯 fqkline 的 12-a 处理）：
-    调用方按能力边界跳过，既不记 no_data（那会被进度表永久排除），也不再白等退避。
-    守卫必须在重试循环**之外**：循环内是 `except Exception`，会把它吞掉。
+    **北交所不是整体能力边界（2026-12-05 更正）**：旧实现用 920305 一个停牌
+    样本，把整个北交所判为“Sina 不支持”并在打网络前抛错。实测 920156/920000
+    等 920 号段有完整日线，只有 920305 这类停牌票返回 `JSONDecodeError`。
+    现在改成**单只代码**处理：遇到 `JSONDecodeError` 立即抛
+    `SourceUnsupportedError`（调用方 skip，不记 no_data、不白等退避）；其他
+    代码正常拉取。网络类异常仍按 5/10/20s 重试。
     """
-    if market_of(code) == "BJ":
-        raise SourceUnsupportedError(
-            f"Sina 日线（akshare stock_zh_a_daily）不支持北交所代码 {code}"
-            "（实测 bj 前缀 No value to decode；BJ 日线走 --source akshare 的东财路径）")
     last_err = None
     for attempt in range(retries + 1):
         try:
@@ -100,6 +96,11 @@ def fetch_kline_sina_adjusted(code: str, start_date: str,
             if rows:
                 return rows
             last_err = RuntimeError("Sina 返回空数据")
+        except json.JSONDecodeError as e:
+            # 上游空壳 = 这只票（多半停牌）没有可用日线，不是整个市场不支持。
+            raise SourceUnsupportedError(
+                f"Sina 日线对代码 {code} 返回空壳（{e}）；按单只跳过，"
+                "不判整个北交所") from e
         except Exception as e:  # noqa: BLE001
             last_err = e
         if attempt < retries:

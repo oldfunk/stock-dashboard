@@ -14,6 +14,7 @@
 批6-b 的 10 条行为回归仍在 `test_refresh_qfq_anchor_20261029.py`，走脚本路径不变。
 """
 
+import json
 import sqlite3
 
 import pytest
@@ -167,11 +168,16 @@ def test_src_path_fail_closed_on_fetch_error(db):
     assert p["status"] == "partial" and p["covered_report_date"] is None
 
 
-def test_sina_bj_guard_survives_the_move(db, monkeypatch):
-    """能力边界守卫必须跟着搬过来（批13-d）：BJ 在打网络之前就抛。"""
+def test_sina_bj_guard_is_per_code_after_move(db, monkeypatch):
+    """BJ 不再整体跳过：单只空壳才抛，且只试一次（2026-12-05 更正）。"""
     from src.collector.akshare_fetcher import SourceUnsupportedError
     calls = []
-    monkeypatch.setattr(sp, "_sina_daily", lambda *a, **k: calls.append(a) or [])
+
+    def _raise_json(*a, **k):
+        calls.append(a)
+        raise json.JSONDecodeError("No value to decode", "", 0)
+
+    monkeypatch.setattr(sp, "_sina_daily", _raise_json)
     with pytest.raises(SourceUnsupportedError):
         sp.fetch_kline_sina_adjusted("920305", "2016-01-01")
-    assert calls == []
+    assert len(calls) == 1

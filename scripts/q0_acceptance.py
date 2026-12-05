@@ -266,12 +266,17 @@ def main(argv=None) -> int:
         db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
             "where s.market='A' and not exists(select 1 from financial_summary f "
             "where f.stock_code=s.code) group by p")}
+    sector_null_by_prefix = {r["p"]: int(r["n"]) for r in rows(
+        db, "select substr(code,1,3) p,count(*) n from stock_snapshot "
+            "where market='A' and (sector is null or trim(sector)='') "
+            "group by p")}
     report["data"].update({
         "snapshot_total": snap_total, "sector_null": sector_null,
         "financial_missing": fin_missing, "kline_missing": kline_missing,
         "sh000922_latest": sh922, "kline_latest": latest_k,
         "stale_by_prefix": stale_by_prefix,
         "financial_missing_by_prefix": fin_missing_by_prefix,
+        "sector_null_by_prefix": sector_null_by_prefix,
     })
     if sh922 and days and sh922 < days[0]:
         warnings.append(f"sh000922 最新 {sh922} < {days[0]}（中证红利 stale）")
@@ -283,6 +288,11 @@ def main(argv=None) -> int:
     for p, n in sorted(fin_missing_by_prefix.items()):
         if n >= 10:
             failures.append(f"financial_summary 缺失 {p}xxx: {n} 只")
+    # 行业字段当前是源覆盖缺口（新浪 S8 只覆盖部分 BJ，申万无 BJ，东财断连），
+    # 不阻塞 Q0，但必须显式暴露，不能静默当成普通空值。
+    for p, n in sorted(sector_null_by_prefix.items()):
+        if n >= 10:
+            warnings.append(f"sector NULL {p}xxx: {n} 只（源覆盖缺口，未插值）")
 
     # ── 纸盘 ────────────────────────────────────────────────────
     pos = rows(paper, "select symbol,total_volume,avg_cost from positions "
@@ -330,7 +340,8 @@ def main(argv=None) -> int:
               f"kline_missing={dd.get('kline_missing')} "
               f"sh000922={dd.get('sh000922_latest')} "
               f"stale_by_prefix={dd.get('stale_by_prefix')} "
-              f"fin_missing_by_prefix={dd.get('financial_missing_by_prefix')}")
+              f"fin_missing_by_prefix={dd.get('financial_missing_by_prefix')} "
+              f"sector_null_by_prefix={dd.get('sector_null_by_prefix')}")
         pp = report["paper"]
         print(f"- 纸盘: positions={len(pp['positions'])} "
               f"nav={pp['nav']['total_value'] if pp['nav'] else '-'} "
