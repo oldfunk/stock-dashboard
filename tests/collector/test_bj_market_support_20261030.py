@@ -123,14 +123,19 @@ def test_fetch_kline_tx_still_works_for_sz(monkeypatch):
     assert seen["symbol"] == "sz000792"
 
 
-def test_fetch_kline_data_propagates_capability_boundary(monkeypatch):
-    """EM 空 + 腾讯供不了 BJ -> 抛出能力边界，而不是返回 []（=[] 会被记 no_data）。"""
-    from src.collector import akshare_fetcher as ak_f
-    from src.collector.akshare_fetcher import SourceUnsupportedError
+def test_fetch_kline_data_bj_sina_empty_returns_empty(monkeypatch):
+    """EM 空 + 新浪也空（停牌/无数据）-> []；不再把整个北交所判为源不支持。
 
-    monkeypatch.setattr(ak_f, "_fetch_kline_em", lambda *a, **k: [])
-    with pytest.raises(SourceUnsupportedError):
-        ak_f.fetch_kline_data("920000", start_date="2024-01-01", adjust="qfq")
+    2026-12-05 生产实测新浪 920 号段可用（920156 等）；只有 920305 这类
+    停牌票返回空。腾讯仍不支持 BJ，`_fetch_kline_tx` 的能力边界测试保留。
+    """
+    from src.collector import akshare_fetcher as ak_f
+
+    monkeypatch.setattr(ak_f, "_fetch_kline_full_model_em", lambda *a, **k: [])
+    monkeypatch.setattr(ak_f, "_fetch_kline_full_model_sina_bj",
+                        lambda *a, **k: [])
+    assert ak_f.fetch_kline_data("920000", start_date="2024-01-01",
+                                 adjust="qfq") == []
 
 
 def _run_main(monkeypatch, argv):

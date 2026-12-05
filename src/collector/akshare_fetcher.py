@@ -1540,6 +1540,10 @@ def fetch_kline_data(code: str, start_date: str | None = None,
         records = _fetch_kline_full_model_em(code, start_str, end_str)
         if records:
             return records
+        if market_of(code) == "BJ":
+            # 腾讯不支持北交所；新浪 920 号段实测可用（停牌票返回空）。
+            logger.info(f"[K线] 东财三列双拉失败，回退新浪北交所 {code}")
+            return _fetch_kline_full_model_sina_bj(code, start_str, end_str)
         logger.info(f"[K线] 东财三列双拉失败，回退腾讯双拉 {code}")
         return _fetch_kline_full_model_tx(code, start_str, end_str)
 
@@ -1547,6 +1551,9 @@ def fetch_kline_data(code: str, start_date: str | None = None,
     records = _fetch_kline_em(code, start_str, end_str, adjust)
     if records:
         return records
+    if market_of(code) == "BJ":
+        logger.info(f"[K线] 东方财富失败，回退新浪北交所 {code}")
+        return _fetch_kline_sina(code, start_str, end_str, adjust)
 
     # 备用：腾讯数据源（透传 adjust，避免回退时丢复权口径；Issue #9 T1/N6-②）
     logger.info(f"[K线] 东方财富失败，回退腾讯 {code}")
@@ -1636,6 +1643,59 @@ def _fetch_kline_tx(code: str, start_str: str, end_str: str,
             "turnover": None,  # 腾讯数据源无换手率
         })
     return records
+
+
+def _fetch_kline_sina(code: str, start_str: str, end_str: str,
+                      adjust: str) -> list[dict]:
+    """新浪日线（北交所兜底，2026-12-05）。
+
+    历史审计（批13-d）曾把“Sina 不支持北交所”当成能力边界，依据是 920305
+    的 `JSONDecodeError`。2026-12-05 生产实测：`stock_zh_a_daily(symbol="bj920156")`
+    正常返回 25 根到 12-04，920000/920001/920002/920003/920005/920008 同样有数；
+    只有停牌/无数据的 920305 报错。因此这里按**单只代码**尝试，失败返回 []，
+    不再把整个北交所判死。`--source sina` 的旧回填守卫仍保留，另行收敛。
+    """
+    try:
+        df = ak.stock_zh_a_daily(
+            symbol=sina_symbol(code), start_date=start_str,
+            end_date=end_str, adjust=adjust)
+    except Exception as e:
+        logger.warning(f"[K线] 新浪拉取失败 {code} adjust={adjust or 'raw'}: {e}")
+        return []
+    if df is None or df.empty:
+        return []
+    records = []
+    for _, row in df.iterrows():
+        trade_date = str(row.get("date", row.name))[:10]
+        close = safe_float(row.get("close"))
+        if not trade_date or close is None or close <= 0:
+            continue
+        records.append({
+            "trade_date": trade_date,
+            "open": safe_float(row.get("open")),
+            "close": close,
+            "high": safe_float(row.get("high")),
+            "low": safe_float(row.get("low")),
+            # 新浪 volume 是股、东财是手；不混单位，成交量留空，金额保留。
+            "volume": None,
+            "amount": safe_float(row.get("amount")),
+            "turnover": None,
+            "shares": safe_float(row.get("outstanding_share")),
+        })
+    records.sort(key=lambda x: x["trade_date"])
+    return records
+
+
+def _fetch_kline_full_model_sina_bj(code: str, start_str: str,
+                                    end_str: str) -> list[dict]:
+    """北交所：新浪不复权 + 后复权双拉 → 三列价格模型。"""
+    raw = _fetch_kline_sina(code, start_str, end_str, "")
+    if not raw:
+        return []
+    adj = _fetch_kline_sina(code, start_str, end_str, "hfq")
+    if not adj:
+        return []
+    return merge_price_model(raw, adj)
 
 
 def _fetch_kline_full_model_em(code: str, start_str: str, end_str: str) -> list[dict]:

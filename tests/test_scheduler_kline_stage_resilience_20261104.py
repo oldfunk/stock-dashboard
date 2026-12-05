@@ -128,16 +128,23 @@ def test_snapshot_still_runs_when_the_kline_stage_explodes(tmp_path, monkeypatch
     assert m._last_daily_date == dt.date(2026, 11, 4), "主阶段成功就该置完成"
 
 
-def test_bj_still_escapes_as_capability_boundary_not_empty(monkeypatch):
-    """源头契约不许退化：BJ 在腾讯路径必须**抛**，不能返回 []。
+def test_bj_uses_sina_before_tx(monkeypatch):
+    """BJ 腾讯路径仍抛能力边界；但 fetch_kline_data 现在先走新浪（2026-12-05）。
 
-    返回 [] 会被上层当成"这只票没数据" → 记 no_data → 被进度表永久排除
-    （批10-c 缺陷 B 就是这一个形状）。
+    腾讯 `_fetch_kline_tx` 的 SourceUnsupportedError 由
+    tests/collector/test_bj_market_support_20261030.py 锁定；这里锁上层：
+    东财限流时 BJ 不再直接判死，而是新浪双拉（停牌票才返回 []）。
     """
     import src.collector.akshare_fetcher as f
     monkeypatch.setattr(f, "_fetch_kline_em", lambda *a, **k: [])   # 东财限流
-    with pytest.raises(SourceUnsupportedError):
-        f.fetch_kline_data("920156", start_date="2026-01-01")
+    called = []
+    monkeypatch.setattr(
+        f, "_fetch_kline_full_model_sina_bj",
+        lambda *a, **k: called.append("sina") or [
+            {"trade_date": "2026-01-05", "close": 10.0}])
+    rows = f.fetch_kline_data("920156", start_date="2026-01-01")
+    assert called == ["sina"]
+    assert rows and rows[0]["close"] == 10.0
 
 
 def test_sh_code_falls_back_to_tx_without_raising(monkeypatch):
