@@ -101,9 +101,12 @@ def check_pipeline(conn, latest_trade: str) -> dict:
     close_n = conn.execute(
         "select count(distinct code) n from daily_close where trade_date=?",
         (latest_trade,)).fetchone()["n"]
+    # 12-05 00:00 的 `*_review` 批次也会 completed 但 total_stocks=0、
+    # screened_count=5；金丝雀必须取最近一轮**全市场流水线**。
     run = conn.execute(
-        "select run_id,status,screened_count from run_log "
-        "where status='completed' order by id desc limit 1").fetchone()
+        "select run_id,status,screened_count,total_stocks from run_log "
+        "where status='completed' and total_stocks>0 "
+        "order by id desc limit 1").fetchone()
     screening = 0
     if run:
         screening = conn.execute(

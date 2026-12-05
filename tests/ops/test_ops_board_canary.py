@@ -13,7 +13,7 @@ def _db(tmp_path):
     CREATE TABLE kline_daily (code TEXT, trade_date TEXT, close REAL);
     CREATE TABLE financial_summary (stock_code TEXT);
     CREATE TABLE run_log (id INTEGER PRIMARY KEY, run_id TEXT, status TEXT,
-                          screened_count INTEGER);
+                          screened_count INTEGER, total_stocks INTEGER);
     CREATE TABLE screening_result (run_id TEXT, code TEXT);
     """)
     codes = list(c.SAMPLES.values())
@@ -25,7 +25,9 @@ def _db(tmp_path):
         conn.execute("INSERT INTO kline_daily VALUES (?,?,?)",
                      (code, "2026-12-04", 10.0 + i))
         conn.execute("INSERT INTO financial_summary VALUES (?)", (code,))
-    conn.execute("INSERT INTO run_log VALUES (1,'r1','completed',20)")
+    conn.execute("INSERT INTO run_log VALUES (1,'r1','completed',20,5)")
+    # 12-05 00:00 的 review 批次 completed 但 total_stocks=0，不能被金丝雀选中
+    conn.execute("INSERT INTO run_log VALUES (2,'r2_review','completed',5,0)")
     for i in range(20):
         conn.execute("INSERT INTO screening_result VALUES ('r1',?)",
                      (f"{i:06d}",))
