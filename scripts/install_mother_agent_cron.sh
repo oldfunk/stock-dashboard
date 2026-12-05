@@ -44,6 +44,8 @@ NAV_CMD="cd $ROOT && $PY scripts/nav_close_mother.py >> logs/nav_close.log 2>&1"
 BENCH_CMD="cd $ROOT && $PY scripts/refresh_benchmarks.py >> logs/benchmarks.log 2>&1"
 KLINE_CMD="cd $ROOT && $PY scripts/refresh_kline_pool.py >> logs/kline_pool.log 2>&1"
 MINUTE_CMD="bash $ROOT/scripts/minute_sync_mother.sh"
+OPS_CANARY_CMD="cd $ROOT && $PY scripts/ops_board_canary.py --json >> logs/ops_canary.log 2>&1"
+OPS_PROBE_CMD="cd $ROOT && $PY scripts/ops_source_probe.py --json >> logs/ops_probe.log 2>&1"
 LINES=(
     "30,35,40,45,50,55 9 * * 1-5 $TICK_CMD"
     "45,50,55 17 * * 1-5 $TICK_CMD"
@@ -56,6 +58,8 @@ LINES=(
     "5 17 * * 1-5 $KLINE_CMD"
     "35 17 * * 1-5 $KLINE_CMD"
     "*/5 9-11,13-15 * * 1-5 $MINUTE_CMD"
+    "10 8 * * 1-5 $OPS_CANARY_CMD"
+    "30 8 * * 6 $OPS_PROBE_CMD"
 )
 # 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装
 KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "45,50,55 17 * * 1-5 cd $PT" "*/5 18-20 * * 1-5 cd $PT"
@@ -63,7 +67,8 @@ KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "45,50,55 17 * * 1-5 cd $PT" "*/5 18-
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
       "5 17 * * 1-5 cd" "35 17 * * 1-5 cd"
-      "minute_sync_mother.sh")
+      "minute_sync_mother.sh"
+      "ops_board_canary.py" "ops_source_probe.py")
 
 cur="$(crontab -l 2>/dev/null || true)"
 missing=()
@@ -74,11 +79,11 @@ for i in "${!LINES[@]}"; do
 done
 
 if [ "${#missing[@]}" -eq 0 ]; then
-    echo "✓ 母侧 AI 交易员 cron 11 条齐全"
+    echo "✓ 母侧 AI 交易员 cron 13 条齐全"
     exit 0
 fi
 if [ "$CHECK" = "1" ]; then
-    echo "!! 缺少 ${#missing[@]} 条（共 11 条）"
+    echo "!! 缺少 ${#missing[@]} 条（共 13 条）"
     printf '   %s\n' ${missing[@]+"${missing[@]}"}
     exit 1
 fi

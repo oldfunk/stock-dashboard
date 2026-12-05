@@ -7,7 +7,7 @@ Q0（11/29-12/05）的完成定义是“流水线、AI、F1、A2、B1 都能在�
 - 近 5 个交易日：run_log completed、screening 20、AI 策略、daily_close 5527、
   F1 笔记/运行状态、sh000300 基准、market_state_daily；
 - A2：最近 3 个 plan 的 freshness coverage >= 0.8 且持仓不 stale；
-- B1：母站/纸盘服务、三端口、母侧 11 条 cron、F1 事实指数别名；
+- B1：母站/纸盘服务、三端口、母侧 13 条 cron、F1 事实指数别名；
 - 数据：sector NULL、financial_summary 缺口、kline_daily 缺口、sh000922 stale；
 - 纸盘：持仓/NAV、最新 plan、下一交易日 plan 是否已生成、:8081 health。
 
@@ -227,7 +227,7 @@ def main(argv=None) -> int:
             ["bash", str(ROOT / "scripts" / "install_mother_agent_cron.sh"),
              "--check"], capture_output=True, text=True, timeout=20)
         if cron.returncode != 0:
-            failures.append("母侧 cron 不是 11 条齐全")
+            failures.append("母侧 cron 不是 13 条齐全")
     except Exception as e:
         warnings.append(f"cron 检查失败: {e}")
 
@@ -270,6 +270,11 @@ def main(argv=None) -> int:
         db, "select substr(code,1,3) p,count(*) n from stock_snapshot "
             "where market='A' and (sector is null or trim(sector)='') "
             "group by p")}
+    dc_missing_by_prefix = {r["p"]: int(r["n"]) for r in rows(
+        db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
+            "where s.market='A' and not exists(select 1 from daily_close d "
+            "where d.code=s.code and d.trade_date=?) group by p",
+        (days[0] if days else date.today().isoformat(),))}
     report["data"].update({
         "snapshot_total": snap_total, "sector_null": sector_null,
         "financial_missing": fin_missing, "kline_missing": kline_missing,
@@ -277,6 +282,7 @@ def main(argv=None) -> int:
         "stale_by_prefix": stale_by_prefix,
         "financial_missing_by_prefix": fin_missing_by_prefix,
         "sector_null_by_prefix": sector_null_by_prefix,
+        "daily_close_missing_by_prefix": dc_missing_by_prefix,
     })
     if sh922 and days and sh922 < days[0]:
         warnings.append(f"sh000922 最新 {sh922} < {days[0]}（中证红利 stale）")
@@ -290,6 +296,9 @@ def main(argv=None) -> int:
             failures.append(f"financial_summary 缺失 {p}xxx: {n} 只")
     # 行业字段当前是源覆盖缺口（新浪 S8 只覆盖部分 BJ，申万无 BJ，东财断连），
     # 不阻塞 Q0，但必须显式暴露，不能静默当成普通空值。
+    for p, n in sorted(dc_missing_by_prefix.items()):
+        if n >= 10:
+            failures.append(f"daily_close 缺失 {p}xxx: {n} 只")
     for p, n in sorted(sector_null_by_prefix.items()):
         if n >= 10:
             warnings.append(f"sector NULL {p}xxx: {n} 只（源覆盖缺口，未插值）")
@@ -341,7 +350,8 @@ def main(argv=None) -> int:
               f"sh000922={dd.get('sh000922_latest')} "
               f"stale_by_prefix={dd.get('stale_by_prefix')} "
               f"fin_missing_by_prefix={dd.get('financial_missing_by_prefix')} "
-              f"sector_null_by_prefix={dd.get('sector_null_by_prefix')}")
+              f"sector_null_by_prefix={dd.get('sector_null_by_prefix')} "
+              f"dc_missing_by_prefix={dd.get('daily_close_missing_by_prefix')}")
         pp = report["paper"]
         print(f"- 纸盘: positions={len(pp['positions'])} "
               f"nav={pp['nav']['total_value'] if pp['nav'] else '-'} "
