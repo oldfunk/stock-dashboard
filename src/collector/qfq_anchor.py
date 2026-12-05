@@ -178,7 +178,7 @@ def refresh_code(code: str, days: int, fetch, dry_run: bool = False,
     """重锚一只票的窗口。返回 {code, status, rows, window, error}。
 
     status：done（已重写）/ partial（抓取失败或返回空，**未写库**）/
-    skipped（源能力边界，如北交所；**不写进度表**）/
+    skipped（单只源能力边界，如停牌空壳；**不写进度表**）/
     no_data（库里取不到锚点日）/ dry_run（只统计不写）。
     """
     with db_conn() as conn:
@@ -198,7 +198,7 @@ def refresh_code(code: str, days: int, fetch, dry_run: bool = False,
     try:
         fetched = fetch(code, start)
     except SourceUnsupportedError as e:
-        # 批13-d 同一口径：结构性跳过既不是 partial（每轮白等 5/10/20s 退避），
+        # 单只结构性跳过既不是 partial（每轮白等 5/10/20s 退避），
         # 也不是 no_data（会被进度表永久排除，堵死"换源重跑"）。产线窗口内有
         # 320 只北交所，Sina 供不了——不这样记账，周六维护每周白烧 3.1 小时。
         logger.info("[qfq锚点] %s 跳过（源能力边界）：%s", code, e)
@@ -232,7 +232,7 @@ def run(days: int = DEFAULT_DAYS, codes: list[str] | None = None,
     节奏（批20-b，与批19-b 的 `em_batch`/`em_max_seconds` 同一套语义）：
     - `limit`：本次最多几只；`max_seconds`：本次时间预算，到点即停；
     - `max_consecutive_failures`：连续失败几只即中止（N10：上游抽风时不能把
-      全市场标成 partial）；**结构性跳过不计入熔断**（批13-d）；
+      全市场标成 partial）；**单只结构性跳过不计入熔断**（不是整个北交所）；
     - 停在哪都行：done 写 covered=锚点日 → 同锚点下次跳过；partial 不写 covered
       → 下次自动重试。所以"限量/限时"不会丢目标，只是把活摊到下一班车。
     """
