@@ -9,18 +9,18 @@
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
 - **纸盘 v0.12.16 已 vendored/部署（2026-12-05）**：子项目 v0.12.16（模型设置换厂修复）+ picks 预算代码（`picks_max_tokens=8192`，`5aa425f`/`18a2992`）已合入生产树，`AgentConfig`/`load_config` 实测均 8192；:8081 版本 **0.12.16**、health healthy、三端口 200；`picks_enabled=false` 未重开（重开归用户/子项目）。`verify-instance` 周末仅 `minute_bars=0`、`prices_ready=False/today_pnl=None` 两项 FAIL，属休市/源缺。
-- **Q0 验收脚本（2026-12-05）**：新增 `scripts/q0_acceptance.py`（只读）：近 5 日 run_log/screening/AI/daily_close/F1/market_state、A2 三个 plan freshness、B1 服务/端口/cron、F1 事实指数、数据缺口、纸盘持仓/NAV/下一交易日预检。首次运行 FAIL 仅因 cron 漂移（09:30 错 2 分、17:45 窗口被旧 `7-59/15 17-20` 覆盖）；已按仓内脚本重装，`--check` **11 条通过**（备份 `~/crontab-backup-20261205-034145.txt`）；复跑 **PASS**，warning：12-02 AI 19/20、11-30 F1 degraded、12-07 无 plan（sh000922 收尾已补到 12-04）。
+- **Q0 验收脚本（2026-12-05）**：新增 `scripts/q0_acceptance.py`（只读）：近 5 日 run_log/screening/AI/daily_close/F1/market_state、A2 三个 plan freshness、B1 服务/端口/cron、F1 事实指数、数据缺口、纸盘持仓/NAV/下一交易日预检。首次运行 FAIL 仅因 cron 漂移（09:30 错 2 分、17:45 窗口被旧 `7-59/15 17-20` 覆盖）；已按仓内脚本重装，`--check` **11 条通过**（备份 `~/crontab-backup-20261205-034145.txt`）；复跑 **PASS**，warning：12-02 AI 19/20、11-30 F1 degraded、plan #29 周末 required 元数据（Q0 已按前一交易日重算；sh000922 收尾已补到 12-04）。
 - **F1 指数事实别名（2026-12-05）**：`facts.py` 对 `benchmark_daily` 做前缀/裸码双查（`sh000001`↔`000001` 等），并输出 `asof/stale`；12-04 实测沪深300/上证/深证/创业板均到 12-04；刷新前 `sh000922` 显示 `close=None/asof=11-30/stale=true`，腾讯兜底后已补到 12-04（close 5432.61、stale=false）。回退稿会显式写 stale 日期，不再误报三个指数缺失。
 - **基准腾讯兜底（2026-12-05）**：`refresh_benchmarks` 以 `daily_close` 最近交易日为参照，东财/新浪不够新时用腾讯 `stock_zh_index_daily_tx`；只选最新一条源，不合并/不插值，三源都缺则保留旧行并告警。新增 5 条测试；收尾已刷新 `sh000922` 到 12-04（5432.61）。
 - **12-05 母项目 NIM 修复 + 12-04 补跑（已完成）**：模型 `nvidia/nemotron-3.5-super-vl-120b-a12b`；`max_tokens` 6000→16000→**98304**（6000 时 reasoning 吃满预算、content=0；先 16000 验证，后拉满到 API 上限），`max_retries=5`，`analyze_batch_parallel` 连续 3 只失败熔断，`run_ai_analysis --retry-failed` 支持换模型后补跑。`screening_result` 12-04 **20/20 策略、ai_failed=0**；`pipeline_progress` **20/0**；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20。单只 000848 实测 4254 字 AVOID，002192 补跑成功。注意：`ai_analysis_log` 12-04 只有 9 条（慢喂补跑脚本未写全 token 日志），token 统计少 11 条。
 - **12-05 调度错峰**：母 AI 分析正常 16:00–17:30；纸盘 :8081 计划窗口 16:30–20:30 → **17:45–20:30**（cron `45,50,55 17` + `*/5 18-20`），退避 **30 分钟**；F1 20:55 在纸盘后；母侧 cron `--check` 11 条通过。模型分工：价值=母项目 NIM Nemotron；量化=纸盘 :8081 也同步母项目 NIM Nemotron（用户决定），`llm ask` 真实 12k prompt 已通过；纸盘配置 `llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`（picks 代码已支持 8192，暂未重开）。
 - **12-04 F1 12-05 重新生成**：用 Nemotron 生成 12-04 笔记：run=ok，1593 字、7/7、30 来源、3 引用、0 建议、asof 12-04、`paper:bridge`；`check_news_review`/eval 硬检查通过；20:55 的 fallback 已被 AI 正文替换。
 - **纸盘 12-04 收盘**：plan #28 09:31 done，买 **002215 100@6.69**；持仓 002215 100（可用 0）/ 000848 200；20:50 NAV **97,193.12（-2.81%）**，今日 **-34.01**，现金 95,045.12；`prices_ready=True`、`estimated=False`。
-- **12-07 计划仍缺**：12-04 分析已 20/20，但 plan #29 当时窗口已过；12-07 09:30 无计划，17:45 窗口生成的是 12-08 计划；12-07 若要有计划，周一 08:30 人工 `--force`（用 12-04 数据，需确认）。
+- **12-07 计划已补（#29）**：12-05 10:10 用 `agent run --plan-only --force` 生成，`plan_date=2026-12-07`、pending、asof 12-04；唯一动作是母策略 AVOID 强制卖出 000848 200。周一 09:30 自动执行，无需人工。注意：周一 08:30 `agent tick --force` 会指向 12-08 并写 NAV，不能用来补当天计划。
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL 280/5527；`financial_summary` 全市场仍 308 只缺；`kline_daily` 13 只无记录（10 退市 + 3 活跃）。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1628** / vendor **1154**（最终 gate）；生产 main `9772a5f`；Q0 PASS；三端口 200。
+- **门禁**：母 **1628** / vendor **1154**（`b4aebc6`，含 c140880 NIM 配置合并）；生产 main `b4aebc6`；Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -142,8 +142,8 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **12-07 开市**：plan #29 未生成，09:30 无计划；12-04 分析已 20/20。若 12-07 要交易，周一 08:30 人工 `--force` 生成 12-07 计划（用 12-04 数据，需确认）；否则当天空仓/不交易。17:45 窗口生成的是 12-08 计划。
-2. **12-07 17:45 计划窗口**：看 12-08 计划是否生成；纸盘已同步 NIM Nemotron，`picks` 暂关（代码已支持 8192，未重开），30 分钟退避；12-07 09:30 无计划，12-07 要交易需周一 08:30 人工 force。
+1. **12-07 开市**：plan #29 已生成（pending，asof 12-04），09:30 自动执行；唯一动作是卖 000848 200（母策略 AVOID）。17:45 窗口生成 12-08 计划。
+2. **12-07 17:45 计划窗口**：看 12-08 计划是否生成；纸盘已同步 NIM Nemotron，`picks` 暂关（代码已支持 8192，未重开），30 分钟退避。
 3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
@@ -161,7 +161,7 @@
 - **12-04 AI 补跑完成（mother #15 已关闭）**：`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20；模型 NIM Nemotron。根因 `max_tokens=6000`（reasoning 吃满、content=0）→ 16000→**98304**；4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条。
 - **纸盘 LLM 退避 30 分钟 + 错峰（2026-12-04/05，hotfix + paper-trading#13）**：v0.12.15 `AI_BACKOFF_MINUTES=30`；母侧 hotfix `int(os.getenv("PAPER_AI_BACKOFF_MINUTES","30"))`，三条 tick cron（09:30 / 17:45 / 18-20）设 30 分钟；纸盘计划窗口改为 17:45–20:30。21:17 force 仍 1302；plan #29 未生成。下次 vendor tag 会覆盖 hotfix，issue #13 跟踪可配置退避。
 - **模型调用频率分析（2026-12-04 实测）**：母 12-03 42 POST / 13 429，12-04 102 POST / 98 429（96%）；纸盘 12-04 28 次 plan（25 失败）vs 12-03 6 次。`rpm_limit=40` 没打满；问题是 20 次/只重试 + 原 5 分钟 cron + 同 key 跨进程并发。已改纸盘 17:45–20:30 + 30 分钟退避；母侧 **max_retries=5 + 连续 3 只熔断已做**（12-04 20/20）。
-- **12-07 交易日无计划**：plan #29 未生成；12-04 分析已 20/20；17:45 窗口生成 12-08；12-07 09:30 无计划，若要交易需人工 force（不伪造数据）。
+- **12-07 计划缺口已补（#29，2026-12-05）**：12-04 晚计划生成被 NIM 429/1302 打断，12-05 10:10 用 `agent run --plan-only --force` 补生成 12-07 计划（pending，asof 12-04，卖 000848 200）。周末补计划时子项目把 `freshness.required` 记成生成日 12-05，导致 coverage=0.0；Q0 已按 plan_date 前一交易日重算（PASS），子项目应修 `_plan` 的 required 日期与开盘前计划缺口自愈（用户已转交子项目）。
 - **:8080 独立实例仍 16-20**：子项目自己的 cron/同一 GLM key；母侧不代管，issue #16 已请子项目同步 17:45–20:30 或换 key。
 - **模型分工已落地**：母 NIM Nemotron，`max_tokens=98304`；纸盘 :8081 也已同步 NIM Nemotron（同一 key）；`llm ask` 真实 12k prompt 通过；纸盘 `llm_max_tokens=16000`/timeout 240/ask 8192/picks false（picks 8192 的代码 hotfix 在 paper-trading#14，子项目负责纸盘上下文）；config/secrets 为本地运行时，vendor tag 可能覆盖；`:8080` 仍 GLM。NIM trial-only/40 RPM/提示词记录。
 - **:8081 verify 周末两项 FAIL（2026-12-05）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；health/version 均 OK。12-07 再看。
