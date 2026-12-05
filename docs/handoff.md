@@ -9,6 +9,7 @@
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
 - **纸盘 v0.12.20 已 vendored/部署（2026-12-05）**：v0.12.16→v0.12.20（限价单不越过限价、AI 计划 symbol 归一、verify 非交易日不假 FAIL；撮合 v1 默认关闭）；picks 8192 hotfix 保留，`AgentConfig`/`load_config` 实测均 8192；生产 main `9af6950`，仅重启 :8081（母站未重启），版本 **0.12.20**、health healthy、三端口 200；`picks_enabled=false` 未重开（重开归用户/子项目）。`verify-instance --expect 0.12.20` 周末 **PASS**（minute/prices 两条 WARN）；plan #29 仍 pending。
+- **Q1 北交所 K 线兜底（2026-12-05）**：实测新浪 `stock_zh_a_daily(bj920156)` 等 920 号段有数（25 根到 12-04），只有停牌 920305 报错；`fetch_kline_data` 在东财失败后对 BJ 走新浪双拉，停牌票返回空。gate 母 **1631**（+3）/ vendor **1171**。下一步小批量回填 316 只 stale 920xxx，确认成交量/复权口径后再全量。
 - **Q0 验收脚本（2026-12-05）**：新增 `scripts/q0_acceptance.py`（只读）：近 5 日 run_log/screening/AI/daily_close/F1/market_state、A2 三个 plan freshness、B1 服务/端口/cron、F1 事实指数、数据缺口、纸盘持仓/NAV/下一交易日预检。首次运行 FAIL 仅因 cron 漂移（09:30 错 2 分、17:45 窗口被旧 `7-59/15 17-20` 覆盖）；已按仓内脚本重装，`--check` **11 条通过**（备份 `~/crontab-backup-20261205-034145.txt`）；复跑 **PASS**，warning：12-02 AI 19/20、11-30 F1 degraded、plan #29 周末 required 元数据（Q0 已按前一交易日重算；sh000922 收尾已补到 12-04）。
 - **F1 指数事实别名（2026-12-05）**：`facts.py` 对 `benchmark_daily` 做前缀/裸码双查（`sh000001`↔`000001` 等），并输出 `asof/stale`；12-04 实测沪深300/上证/深证/创业板均到 12-04；刷新前 `sh000922` 显示 `close=None/asof=11-30/stale=true`，腾讯兜底后已补到 12-04（close 5432.61、stale=false）。回退稿会显式写 stale 日期，不再误报三个指数缺失。
 - **基准腾讯兜底（2026-12-05）**：`refresh_benchmarks` 以 `daily_close` 最近交易日为参照，东财/新浪不够新时用腾讯 `stock_zh_index_daily_tx`；只选最新一条源，不合并/不插值，三源都缺则保留旧行并告警。新增 5 条测试；收尾已刷新 `sh000922` 到 12-04（5432.61）。
@@ -20,7 +21,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL 280/5527；`financial_summary` 全市场仍 308 只缺；`kline_daily` 13 只无记录（10 退市 + 3 活跃）。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1628** / vendor **1171**（代码 `4e50705`，paper-trading v0.12.20）；生产 main `9af6950`；Q0 PASS；三端口 200。
+- **门禁**：母 **1631** / vendor **1171**（代码 `9ccf01a`，含 Q1 BJ 新浪兜底 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -147,7 +148,7 @@
 3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
-6. **Q1 数据可信（12/01–12/19）**：先按 `docs/q1-data-baseline-20261205.md` 处理 920xxx（316 只无 30 日内 K 线 + 308 只无 `financial_summary`，全部北交所）；13 只无 K 线是退市/停牌，不补假数据；2026-10 不重建；之后做 B3 全市场复核。
+6. **Q1 数据可信（12/01–12/19）**：按 `docs/q1-data-baseline-20261205.md` 处理 920xxx；新浪 BJ K 线兜底已上线，下一步小批量回填 316 只 stale 并确认复权/成交量口径，再决定全量；308 只财务仍缺（源未确认）；13 只无 K 线是退市/停牌，不补假数据；2026-10 不重建；之后做 B3 全市场复核。
 7. **Q2 分析与研究（12/08–12/26）**：F5 标注集、R4/R5、H-001/H-002、R6 一条完整链。
 8. **Q3 纸盘纪律（12/15–01/09）**：C0 dry-run、执行质量、风险预算、B1 收官；仍不接真实账户。
 9. **Q4 产品收尾（12/22–01/23）**：日报/周报/巡检/备份、v2.3/v2.4。
@@ -167,7 +168,7 @@
 - **:8081 verify 周末两项 FAIL（2026-12-05）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；health/version 均 OK。12-07 再看。
 - **`sh000922` 基准已加腾讯兜底（2026-12-05）**：东财断连、新浪停在 11-30 时按 `daily_close` 最近交易日判断 stale，再取腾讯 `stock_zh_index_daily_tx`；收尾已刷新到 12-04（5432.61）。若三源都缺则保留旧行并告警，不插值；主策略/纸盘绩效仍用 `sh000300`。
 - **13 只无 `kline_daily` = 9 只退市 + 4 只停牌/无新 bar（000016 *ST康佳A / 601059 信达证券 / 601198 东兴证券 / 920305 *ST云创）**：`daily_close` 已覆盖 5527/5527；这 4 只价格为横盘/停牌，K 线缺失是源侧无新 bar，不用错源硬凑。
-- **北交所 920xxx 数据盲区（2026-12-05 基线）**：316 只无 30 日内 K 线、308 只无 `financial_summary`，全部 920xxx；腾讯 K 线明确不支持北交所，东财 `push2his` 近期持续断连。先确认东财可达时补数；不可达时筛选/面板显式标注“不支持”，不能静默当普通票。
+- **北交所 920xxx 数据盲区（2026-12-05 基线）**：316 只无 30 日内 K 线、308 只无 `financial_summary`，全部 920xxx；腾讯 K 线明确不支持北交所，东财 `push2his` 近期持续断连。**K 线新浪兜底已上线**（920156/920000 等实测有数，停牌 920305 返回空），待小批量回填验证；财务源仍未确认，筛选/面板需显式标注缺失，不能静默当普通票。
 - **F1 指数事实键不匹配（2026-12-03 实录，2026-12-05 已修）**：`facts.INDICES` 用 `sh000001/sz399001/sz399006` 查 `benchmark_daily`，该表这三行是裸码 `000001/399001/399006`；旧逻辑因此把三个指数写成“数据缺失”。现已加前缀/裸码别名双查（6 位码按 399/159/16 归深、其余归沪），并输出 `asof/stale`；单测覆盖契约三码 + `sh000922` stale。`sh000300` 键匹配一直正常。
 - ~~生产树 11-05 的旧应用残留~~：**2026-11-19 已清出**——`main.py`/`src/app.py`/`src/database.py`/`templates/`/`.venvdeb/`/`nightly-report.md`/`paper_trading/data.db.pre-t35.bak` 全部 `mv` 到 `/home/nec/attic/20261119-old-hermes/`，附 `MANIFEST.txt`（sha256 + 原路径，可逆）。移动前确认：无进程占用、全仓零引用、根 `templates/` 不是 `src/web/templates`。生产树现在 `git status` 干净。
 - ~~`sse-starlette` 约束与 venv 漂移~~：**2026-11-19 已解决**——全仓（src/tests/scripts/vendor）零引用，已从 `pyproject.toml` 删除；生产 venv 里已装的 3.6.0 不动（没有代码引用）。`pip install -e .` 不会再因 `<3` 约束降级它。
