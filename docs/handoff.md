@@ -8,7 +8,7 @@
 
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
-- **纸盘 v0.12.20 已 vendored/部署（2026-12-05）**：v0.12.16→v0.12.20（限价单不越过限价、AI 计划 symbol 归一、verify 非交易日不假 FAIL；撮合 v1 默认关闭）；picks 8192 hotfix 保留，`AgentConfig`/`load_config` 实测均 8192；:8081 版本 **0.12.20**、health healthy、三端口 200；`picks_enabled=false` 未重开（重开归用户/子项目）。`verify-instance --expect 0.12.20` 周末 PASS（minute/prices 两条 WARN）。
+- **纸盘 v0.12.20 已 vendored/部署（2026-12-05）**：v0.12.16→v0.12.20（限价单不越过限价、AI 计划 symbol 归一、verify 非交易日不假 FAIL；撮合 v1 默认关闭）；picks 8192 hotfix 保留，`AgentConfig`/`load_config` 实测均 8192；生产 main `9af6950`，仅重启 :8081（母站未重启），版本 **0.12.20**、health healthy、三端口 200；`picks_enabled=false` 未重开（重开归用户/子项目）。`verify-instance --expect 0.12.20` 周末 **PASS**（minute/prices 两条 WARN）；plan #29 仍 pending。
 - **Q0 验收脚本（2026-12-05）**：新增 `scripts/q0_acceptance.py`（只读）：近 5 日 run_log/screening/AI/daily_close/F1/market_state、A2 三个 plan freshness、B1 服务/端口/cron、F1 事实指数、数据缺口、纸盘持仓/NAV/下一交易日预检。首次运行 FAIL 仅因 cron 漂移（09:30 错 2 分、17:45 窗口被旧 `7-59/15 17-20` 覆盖）；已按仓内脚本重装，`--check` **11 条通过**（备份 `~/crontab-backup-20261205-034145.txt`）；复跑 **PASS**，warning：12-02 AI 19/20、11-30 F1 degraded、plan #29 周末 required 元数据（Q0 已按前一交易日重算；sh000922 收尾已补到 12-04）。
 - **F1 指数事实别名（2026-12-05）**：`facts.py` 对 `benchmark_daily` 做前缀/裸码双查（`sh000001`↔`000001` 等），并输出 `asof/stale`；12-04 实测沪深300/上证/深证/创业板均到 12-04；刷新前 `sh000922` 显示 `close=None/asof=11-30/stale=true`，腾讯兜底后已补到 12-04（close 5432.61、stale=false）。回退稿会显式写 stale 日期，不再误报三个指数缺失。
 - **基准腾讯兜底（2026-12-05）**：`refresh_benchmarks` 以 `daily_close` 最近交易日为参照，东财/新浪不够新时用腾讯 `stock_zh_index_daily_tx`；只选最新一条源，不合并/不插值，三源都缺则保留旧行并告警。新增 5 条测试；收尾已刷新 `sh000922` 到 12-04（5432.61）。
@@ -20,7 +20,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL 280/5527；`financial_summary` 全市场仍 308 只缺；`kline_daily` 13 只无记录（10 退市 + 3 活跃）。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1628** / vendor **1171**（代码 `4e50705`，paper-trading v0.12.20）；生产 main 同步后重启 :8081；Q0 PASS；三端口 200。
+- **门禁**：母 **1628** / vendor **1171**（代码 `4e50705`，paper-trading v0.12.20）；生产 main `9af6950`；Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
