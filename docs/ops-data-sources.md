@@ -36,6 +36,9 @@ python scripts/ops_source_probe.py --strict   # 预期 ok 失败则 exit 1
   - `empty`/`error`：上游空/失败；
   - `variable`：本机网络不稳定（东财 push2his）不据此判全市场。
 - `EXPECTED` 明确 920156 新浪必须 ok、920305 新浪必须 unsupported；如果 920305 变成 ok，会 WARN“能力改善，需复评”，不会继续套旧结论。
+- **只看行数不够**：探针同时比较末根日期与最近交易日；`index_sina/sh000922` 实测只到 2019-01-30，必须标 `stale`，不能因为“有 5 行”判 ok。
+- **akshare 空壳**：`akshare.utils.demjson.JSONDecodeError` 不是标准 `json.JSONDecodeError`，也要按单只空壳处理；探针首次跑就抓到了这个漏判（920305 显示 error 而非 unsupported），已修。
+- 2026-12-05 实测矩阵：东财全部断连（variable）；腾讯 600519/000001/300750/688981 ok、BJ unsupported；新浪 4 只沪深 ok、920156 ok、920305 unsupported；THS 财务 6/6 ok；指数腾讯 12-04 ok，新浪 sh000300 ok、sh000922 stale(2019)。
 
 ## 4. 板块金丝雀
 
