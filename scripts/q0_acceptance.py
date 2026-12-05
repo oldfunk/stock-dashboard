@@ -52,6 +52,23 @@ def one(conn, sql, args=()):
     return r[0] if r else None
 
 
+def is_trading_day(conn, d) -> bool:
+    if not d:
+        return True
+    row = conn.execute(
+        "select is_open from trading_calendar "
+        "where market_id='CN' and trade_date=?", (d,)).fetchone()
+    return bool(row and row["is_open"])
+
+
+def prev_trading_day(conn, d):
+    row = conn.execute(
+        "select max(trade_date) d from trading_calendar "
+        "where market_id='CN' and is_open=1 and trade_date < ?",
+        (d,)).fetchone()
+    return row["d"] if row else None
+
+
 def http_status(url: str) -> int | None:
     try:
         with urllib.request.urlopen(url, timeout=3) as r:
@@ -165,14 +182,34 @@ def main(argv=None) -> int:
         except Exception:
             d = {}
         f = d.get("freshness") or {}
+        cov = f.get("coverage")
+        hs = f.get("holdings_stale") or {}
+        stored_required = f.get("required")
+        expected = prev_trading_day(db, p["plan_date"])
+        per = f.get("per_symbol") or {}
+        # 周末/节假日用 `--force --plan-only` 补下一交易日计划时，子项目把
+        # required 记成“生成日”（如周六 12-05），于是所有 12-04 的 bar 都被
+        # 标 stale、coverage=0。按 plan_date 的前一交易日重算，避免把一份
+        # 数据其实最新的计划误判为不可执行；同时把子项目元数据问题记 warning。
+        if expected and per and stored_required and not is_trading_day(
+                db, stored_required):
+            fresh_dates = [v for v in per.values() if v and v >= expected]
+            cov_eval = len(fresh_dates) / len(per)
+            hs_eval = {k: v for k, v in hs.items() if v and v < expected}
+            if float(cov or 0) < 0.8 or hs:
+                warnings.append(
+                    f"A2 plan #{p['id']} required {stored_required} 非交易日，"
+                    f"按 {expected} 重算 coverage={cov_eval:.4f} "
+                    f"holdings_stale={hs_eval}")
+            cov, hs = cov_eval, hs_eval
         item = {"id": p["id"], "plan_date": p["plan_date"],
-                "status": p["status"], "coverage": f.get("coverage"),
-                "holdings_stale": f.get("holdings_stale") or {}}
+                "status": p["status"], "coverage": cov,
+                "holdings_stale": hs, "required": stored_required,
+                "expected": expected}
         report["a2"].append(item)
-        cov = item["coverage"]
         if cov is None or float(cov) < 0.8:
             failures.append(f"A2 plan #{p['id']} coverage {cov} < 0.8")
-        if item["holdings_stale"]:
+        if hs:
             failures.append(f"A2 plan #{p['id']} 持仓 stale")
     if len(plans) < 3:
         warnings.append(f"A2 只有 {len(plans)} 个 plan，无法覆盖 3 日")
