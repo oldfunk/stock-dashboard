@@ -26,22 +26,21 @@ from src.ai_rate import get_limiter
 
 logger = logging.getLogger(__name__)
 
-# 上游 GLM 账号并发上限=1（2026-11-30 实测：收盘检阅与 AI 分析共用 Key 时
-# 互相 429）。所有 LLM HTTP 请求共用这把进程级信号量，避免多入口并发。
+# 上游账号并发（GLM 实测=1；NVIDIA NIM 更宽，但仍共用这把进程级信号量，
+# 避免收盘检阅与 AI 分析同进程并发打满）。所有 LLM HTTP 请求共用这把锁。
 _LLM_HTTP_LOCK = threading.BoundedSemaphore(1)
 
 
-# 重试策略：deepseek-v4-flash-free 是推理模型，响应约 30-60s
+# 重试策略：Nemotron/推理模型响应约 30-60s
 # 前 5 次快速探测（5→10→15→20→30s），之后固定 60s 间隔
 # 共 20 次 ≈ 18 分钟最大等待
 BACKOFF_SCHEDULE: list[int] = [
     5, 10, 15, 20, 30,       # 前 5 次：快速探测恢复
 ] + [60] * 15                # 之后：每 60s 重试一次
 
-# 默认配置：OpenCode Zen → deepseek-v4-flash-free（免费，无需 API Key）
-# 备选免费模型：nemotron-3-ultra-free（效果更好但偶有服务故障）
-DEFAULT_API_BASE = "https://opencode.ai/zen/v1"
-DEFAULT_MODEL = "deepseek-v4-flash-free"
+# 默认配置：NVIDIA NIM（Nemotron，OpenAI 兼容；需要 STOCK_AI_API_KEY）
+DEFAULT_API_BASE = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 # AI 分析 Prompt 模板 — 投资人笔记风格
 # 不套框架、不写"视角一/二/三"、不用段永平/巴菲特/芒格名字
@@ -213,7 +212,7 @@ ANALYSIS_PROMPT = """你是一位有十年A股经验的价值投资人，正在�
 def _escape_newlines_in_strings(text: str) -> str:
     """将 JSON 字符串值中的实际换行符替换为 \\n。
 
-    推理模型（如 deepseek-v4-flash-free）经常在 JSON 字符串值内输出
+    推理模型（如 Nemotron）经常在 JSON 字符串值内输出
     未经转义的换行符，导致 json.loads() 失败。此函数逐字符扫描，
     仅在双引号内部替换换行符。
     """
@@ -884,8 +883,8 @@ class AiAnalyzer:
             config: config.yaml 中 ai 段，形如::
 
                 {
-                    'api_base': 'https://opencode.ai/zen/v1',
-                    'model': 'deepseek-v4-flash-free',
+                    'api_base': 'https://integrate.api.nvidia.com/v1',
+                    'model': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
                     'temperature': 0.3,
                     'max_tokens': 6000,
                 }
@@ -903,16 +902,14 @@ class AiAnalyzer:
             self.api_base = self.api_base[:-len('/chat/completions')]
         self.model = os.getenv('STOCK_AI_MODEL') or cfg.get('model') or DEFAULT_MODEL
         self.temperature = cfg.get('temperature', 0.3)
-        # 上限取 API 允许的最大值：GLM-4.7-Flash 模型标称 128K，但 API 限制
-        # max_tokens ∈ [1, 98304]（实测 131072 → 400 code=1210）。它只是
-        # "允许上限"不是目标长度；免费模型没理由卡小，卡小只会截断
-        # （实测 6000 会截断；推理模型更吃预算）。
+        # 上限取 98304（NVIDIA NIM 允许的大输出；实际分析约 4k completion）。
+        # 它只是"允许上限"不是目标长度；推理模型更吃预算，卡小会截断。
         try:
             self.max_tokens = int(cfg.get('max_tokens', 98304) or 98304)
         except (TypeError, ValueError):
             self.max_tokens = 98304
-        # 思考模式：投资分析必须开。GLM-4.7 系列默认开启，但显式声明
-        # （防上游默认变化）；关闭只会更快、更浅。
+        # 思考模式：投资分析必须开。NVIDIA Nemotron 支持 thinking 透传，
+        # 显式声明防上游默认变化；关闭只会更快、更浅。
         self._thinking = bool(cfg.get('thinking', True))
         # JSON 模式：官方 response_format=json_object 保证合法 JSON（实测
         # 不开启时约半数输出带 markdown/前言，靠兜底提取）。

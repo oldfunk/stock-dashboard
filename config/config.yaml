@@ -51,27 +51,27 @@ ai:
   # 每日流水线后自动触发 AI 分析（2026-11-16 恢复；false = 只保留面板手动队列）
   enabled: true
   # 每日自动分析的并发与下发间隔（面板手动队列不受影响）。
-  # ⚠️ 上游账号并发上限：glm（智谱）= **1**，所以这里是 1——别改大，否则 429。
+  # NVIDIA NIM（Nemotron）的并发限制比 GLM 宽松；先用 1 并发 / 5 秒间隔保守跑，
+  # 观察 1–2 个交易日再决定是否提速。
   # 面板手动队列的并发是另一个键 ai.concurrency（/api/llm/concurrency 设置），
   # 别混淆：那个不影响每日批次，这个不影响面板。
   # 上游 RPM 上限由 ai.rpm_limit 兜（进程级限速器，批次+面板合计不超）。
   daily_concurrency: 1
   daily_interval_seconds: 5
   # 上游 RPM 上限（0=不限）。进程级限速器装在 analyze_stock 入口：自动批次
-  # + 面板手动队列合计也不超。当前 glm 无明显 RPM 限制，留 40 作兜底；
-  # 换到有限额的上游时按实际填。
+  # + 面板手动队列合计也不超。NVIDIA NIM 比 GLM 宽松，仍留 40 作进程级兜底；
+  # daily_concurrency=1 时实际约 12 次/分钟。
   rpm_limit: 40
-  # LLM API 配置 (OpenAI 兼容)。本地 Zen 免费通道 2026-09-07 起服务端不可用（403），
-  # 备用 Pollinations 通道 2026-09-18 起同样失败；本段仅供手动脚本（retry_ai.py 等）使用。
-  provider: "opencode-zen"           # OpenCode Zen（已不可用，保留作记录）
-  api_base: "https://opencode.ai/zen/v1"
-  model: "deepseek-v4-flash-free"   # 默认模型（该模型已下线；本地分析停用，此值暂不生效）
+  # LLM API 配置 (OpenAI 兼容)。当前使用 NVIDIA NIM（Nemotron）；
+  # 实际生效值由 .env 的 STOCK_AI_* 覆盖，这里保持同一口径，避免排查时看错。
+  provider: "nvidia"                 # NVIDIA NIM（OpenAI 兼容预设）
+  api_base: "https://integrate.api.nvidia.com/v1"
+  model: "nvidia/nemotron-3.5-super-vl-120b-a12b"
   temperature: 0.3
-  # GLM-4.7-Flash：上下文 200K、模型标称最大输出 128K，但**API 实际限制
-  # max_tokens ∈ [1, 98304]**（实测 131072 报 400 code=1210）。取 98304。
-  # 它只是"允许上限"不是目标长度，免费模型没理由卡小。
+  # NVIDIA Nemotron：沿用 98304 作为输出上限（实际分析约 4k completion；
+  # 上限只是允许值，不是目标长度）。
   max_tokens: 98304
-  # 思考模式：投资分析必须开（GLM-4.7 系列默认开启，这里显式声明）。
+  # 思考模式：NVIDIA Nemotron 支持 thinking 透传；分析需要推理过程。
   thinking: true
   # 官方 JSON 模式（response_format=json_object）：实测不开启时约半数输出
   # 带 markdown/前言导致 json.loads 失败（靠兜底提取），开启后稳定合法。

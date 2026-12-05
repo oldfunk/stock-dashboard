@@ -547,7 +547,7 @@ journal.content_md 用 Markdown，按周报深度版结构写（小白可读：�
         可被测试 monkeypatch 覆盖以跳过池调用。
         """
         ai_cfg = self.cfg.get('ai', {})
-        model = ai_cfg.get('model', 'deepseek-v4-flash-free')
+        model = ai_cfg.get('model', 'nvidia/nemotron-3.5-super-vl-120b-a12b')
         pool = getattr(self, '_pool', None)
         if pool:
             acquired = pool.acquire()
@@ -567,9 +567,9 @@ journal.content_md 用 Markdown，按周报深度版结构写（小白可读：�
         )
 
         ai_cfg = self.cfg.get('ai', {})
-        api_base = ai_cfg.get('api_base', 'https://opencode.ai/zen/v1').rstrip('/')
+        api_base = ai_cfg.get('api_base', 'https://integrate.api.nvidia.com/v1').rstrip('/')
         api_key = ai_cfg.get('api_key') or os.getenv('STOCK_AI_API_KEY')
-        model = ai_cfg.get('model', 'deepseek-v4-flash-free')
+        model = ai_cfg.get('model', 'nvidia/nemotron-3.5-super-vl-120b-a12b')
 
         # 免费模型用池
         is_free = model.endswith('-free')

@@ -24,6 +24,7 @@ PROVIDERS = [
     {"id": "doubao", "name": "火山引擎（豆包）", "api_base": "https://ark.cn-beijing.volces.com/api/v3"},
     {"id": "openrouter", "name": "OpenRouter", "api_base": "https://openrouter.ai/api/v1"},
     {"id": "siliconflow", "name": "硅基流动", "api_base": "https://api.siliconflow.cn/v1"},
+    {"id": "nvidia", "name": "NVIDIA NIM", "api_base": "https://integrate.api.nvidia.com/v1"},
     {"id": "ollama", "name": "Ollama（本地）", "api_base": "http://localhost:11434/v1"},
     {"id": "custom", "name": "自定义", "api_base": ""},
 ]
