@@ -50,6 +50,9 @@ class PaperBroker:
     ) -> None:
         self.db_path = Path(db_path)
         self.config = config or TradingConfig()
+        from paper_trading.engine import matching
+        self.max_volume_participation = matching.validate_rate(
+            getattr(self.config, "max_volume_participation", 0.0))
         self._init_schema()
         self._ensure_account()
 
@@ -282,6 +285,20 @@ class PaperBroker:
             slippage = self.config.slippage_fixed
         return round(price + direction * slippage + 1e-9, 2)
 
+    def _fill_price(self, order: Order) -> float:
+        """限价单成交价**不得越过限价**。
+
+        旧实现直接 `limit ± slippage`，导致买单成交高于限价、卖单低于限价
+        （:8081 实测 6.68→6.69、22.90→22.89、49.30→49.29）。限价单的语义是
+        “不差于限价”，滑点只能落在限价内：买 `min(..., limit)`、
+        卖 `max(..., limit)`。市价/无 limit 的路径保持原样。
+        """
+        px = self._apply_slippage(order.limit_price or 0.0, order.direction)
+        if order.limit_price:
+            px = (min(px, order.limit_price) if order.direction == 1
+                  else max(px, order.limit_price))
+        return round(px, 2)
+
     def _holidays(self) -> set[str]:
         try:
             return load_holidays(getattr(self.config, "holidays", ()))
@@ -291,14 +308,12 @@ class PaperBroker:
     @staticmethod
     def limit_pct_for(symbol: str) -> float:
         """涨跌停幅度：科创688/创业300为20%，北交所8/4开头为30%，其余10%（含ST简化为10%）。"""
-        if symbol.startswith("688") or symbol.startswith("300"):
-            return 0.20
-        if symbol.startswith("8") or symbol.startswith("4"):
-            return 0.30
-        return 0.10
+        from paper_trading.engine.matching import limit_pct_for as _lp
+        return _lp(symbol)
 
     def _reject(self, order: Order, reason: str) -> Order:
         order.status = OrderStatus.REJECTED
+        order.reason = reason
         logger.warning(f"Order rejected: {reason}")
         self._persist_order(order)
         return order
@@ -331,6 +346,19 @@ class PaperBroker:
                 return self._reject(order, f"buy limit {order.limit_price:.2f} below bar low {order.ref_low:.2f}")
             if order.direction == -1 and order.limit_price > order.ref_high + 1e-9:
                 return self._reject(order, f"sell limit {order.limit_price:.2f} above bar high {order.ref_high:.2f}")
+        # 撮合细化 v1：一字板/涨跌停排队近似（默认 rate=0 不影响旧行为）
+        from paper_trading.engine import matching
+        lock = matching.locked_limit_reason(
+            order.direction, order.limit_price, order.ref_close,
+            order.prev_close, order.symbol)
+        if lock:
+            return self._reject(order, lock)
+        # 撮合细化 v1：买入成交量参与率；卖出豁免
+        if order.direction == 1:
+            vol_why = matching.check_buy_volume(
+                order.volume, order.ref_volume, self.max_volume_participation)
+            if vol_why:
+                return self._reject(order, vol_why)
         # 买入: 检查资金
         if order.direction == 1:
             est_price = order.limit_price or 0.0
@@ -339,7 +367,7 @@ class PaperBroker:
                 logger.warning(f"Order rejected: no limit price for market buy {order.symbol}")
                 self._persist_order(order)
                 return order
-            exec_price = self._apply_slippage(est_price, 1)
+            exec_price = self._fill_price(order)
             amount = exec_price * order.volume
             commission, transfer_fee = self._calc_buy_cost(amount)
             total_cost = amount + commission + transfer_fee
@@ -364,9 +392,7 @@ class PaperBroker:
                 return order
 
         # 撮合
-        exec_price = self._apply_slippage(
-            order.limit_price or 0.0, order.direction
-        )
+        exec_price = self._fill_price(order)
         amount = exec_price * order.volume
 
         if order.direction == 1:

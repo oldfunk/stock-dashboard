@@ -3395,13 +3395,15 @@ def main() -> None:
                                        initial_cash=args.cash, top=args.top,
                                        split=args.split,
                                        slippage_fixed=slip_fixed, risk=risk_cfg,
-                                       minutes_by_day=grid_minutes)
+                                       minutes_by_day=grid_minutes,
+                                       fee_cfg=tcfg)
                 else:
                     out = grid_search(cfg, bars_by_sym, grid_days,
                                       args.grid, syms, value=args.value, fee=fee,
                                       initial_cash=args.cash, top=args.top,
                                       slippage_fixed=slip_fixed, risk=risk_cfg,
-                                      minutes_by_day=grid_minutes)
+                                      minutes_by_day=grid_minutes,
+                                      fee_cfg=tcfg)
                 # M2 可复现：网格/前向的全部变体共用同一数据快照，绑一次哈希
                 from paper_trading.engine.provenance import bars_fingerprint
 
@@ -3467,7 +3469,10 @@ def main() -> None:
                 res = Backtester(cfg, fee=fee,
                                  slippage_pct=args.slippage_pct,
                                  slippage_fixed=float(tcfg.slippage_fixed),
-                                 risk=risk_cfg).run(
+                                 risk=risk_cfg,
+                                 max_volume_participation=float(
+                                     getattr(tcfg, "max_volume_participation", 0.0)
+                                     or 0.0)).run(
                                      bars_by_sym, days, initial_cash=args.cash,
                                      minutes_by_day=minutes_by_day)
             m = metrics(res, len(days))

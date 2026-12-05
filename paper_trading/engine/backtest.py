@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 from paper_trading.broker.paper_broker import PaperBroker
+from paper_trading.engine.matching import check_buy_volume, validate_rate
 from paper_trading.engine.rules import (INTRADAY_TYPES, Intent, PositionView,
                                          RuleContext, evaluate, size_for_value)
 from paper_trading.models import Position, Signal, SignalType, TradingConfig
@@ -89,11 +90,13 @@ class Backtester:
 
     def __init__(self, cfg: dict, fee: Optional[FeeModel] = None,
                  slippage_pct: float = 0.0, slippage_fixed: float = 0.01,
-                 risk: Optional[dict] = None):
+                 risk: Optional[dict] = None,
+                 max_volume_participation: float = 0.0):
         self.cfg = cfg
         self.fee = fee or FeeModel()
         self.slippage = float(slippage_pct or 0.0)
         self.slippage_fixed = float(slippage_fixed or 0.0)
+        self.max_volume_participation = validate_rate(max_volume_participation)
         self.min_ticket = float(cfg.get("min_ticket_cny") or 0.0)
         self.max_orders = int(cfg.get("max_orders_per_day") or 0) or 10 ** 9
         self.max_turnover = float(cfg.get("max_turnover_per_day") or 0.0) or float("inf")
@@ -137,7 +140,8 @@ class Backtester:
         return "" if ok else why
 
     def _buy(self, cash: float, sym: str, value: float, price: float,
-             day: str) -> tuple[float, Optional[dict], Optional[dict]]:
+             day: str, ref_volume: Optional[int] = None
+             ) -> tuple[float, Optional[dict], Optional[dict]]:
         """返回 (新现金, 成交记录, 跳过原因)。"""
         if value < self.min_ticket:
             return cash, None, {"day": day, "symbol": sym, "why": "低于最小下单金额",
@@ -145,6 +149,14 @@ class Backtester:
         vol = size_for_value(price, value)
         if vol <= 0:
             return cash, None, {"day": day, "symbol": sym, "why": "金额不足一手"}
+        # 撮合细化 v1：日线路径传 ref_volume（0/缺失 ⇒ fail-closed）；
+        # 日内路径传 None（v1 不覆盖分钟撮合，保持旧行为）。
+        if ref_volume is not None:
+            why = check_buy_volume(vol, ref_volume,
+                                   self.max_volume_participation)
+            if why:
+                return cash, None, {"day": day, "symbol": sym,
+                                    "why": why, "ref_volume": ref_volume}
         amount = price * vol
         commission, transfer = self.fee.buy_cost(amount)
         if amount + commission + transfer > cash:
@@ -280,7 +292,8 @@ class Backtester:
                         res.skipped.append({"day": day, "symbol": it.symbol,
                                             "why": f"风控拒绝：{why}"})
                         continue
-                    cash, tr, skip = self._buy(cash, it.symbol, value, price, day)
+                    cash, tr, skip = self._buy(cash, it.symbol, value, price, day,
+                                               ref_volume=int(bar.volume or 0))
                     if skip or not tr:
                         res.skipped.append({"day": day, "symbol": it.symbol, **(skip or {})})
                         continue
@@ -414,7 +427,8 @@ class Backtester:
                 fee=self.fee, slippage_pct=self.slippage,
                 slippage_fixed=self.slippage_fixed,
                 risk_cfg=self._risk_cfg, initial_cash=initial_cash,
-                minutes_by_day=minutes_by_day)
+                minutes_by_day=minutes_by_day,
+                max_volume_participation=self.max_volume_participation)
         except Exception:                   # noqa: BLE001 - 指纹故障不阻断回测
             res.fingerprint = {}
         return res

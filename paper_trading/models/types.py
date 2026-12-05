@@ -62,6 +62,11 @@ class Order:
     prev_close: Optional[float] = None
     ref_high: Optional[float] = None
     ref_low: Optional[float] = None
+    # 撮合细化 v1（可选）：当日成交量 / 参考收盘，用于成交量参与率与一字板判定
+    ref_volume: Optional[int] = None
+    ref_close: Optional[float] = None
+    # 最近一次拒因（审计/测试；落库仍以 op_log/orders 既有字段为准）
+    reason: Optional[str] = None
 
 
 @dataclass
@@ -125,3 +130,5 @@ class TradingConfig:
     use_slippage_pct: bool = False    # 是否使用百分比滑点
     initial_cash: float = 1_000_000.0  # 初始资金 100万
     holidays: tuple = ()              # 额外节假日 YYYY-MM-DD 列表（交易日历用）
+    # 撮合细化 v1：单笔买入最多占当日成交量的比例；0=关闭（默认，行为不变）
+    max_volume_participation: float = 0.0

@@ -19,6 +19,8 @@ import re
 from datetime import date
 from typing import Any, Optional
 
+from paper_trading.utils.markets import ai_symbol
+
 _BUY_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~—－至]\s*(\d+(?:\.\d+)?)")
 _BELOW = re.compile(r"(?:低于|小于|不超过|≤|<)\s*(\d+(?:\.\d+)?)")
 _ABOVE = re.compile(r"(?:高于|大于|不低于|≥|>)\s*(\d+(?:\.\d+)?)")
@@ -130,7 +132,7 @@ def clean_mother_actions(actions: list, refs: dict[str, dict], *,
         if not isinstance(a, dict):
             continue
         act = str(a.get("action", "")).lower()
-        sym = str(a.get("symbol") or "").zfill(6)
+        sym = ai_symbol(a.get("symbol"))
         if act == "buy" and sym:
             try:
                 price = float(a.get("price") or 0)
@@ -154,7 +156,7 @@ def clean_mother_actions(actions: list, refs: dict[str, dict], *,
             seen.add(sym)
         clean.append(a)
     for sym, vol in available.items():
-        sym = str(sym).zfill(6)
+        sym = ai_symbol(sym)
         if sym in seen or int(vol or 0) <= 0:
             continue
         if str((refs.get(sym) or {}).get("signal") or "").upper() != "AVOID":

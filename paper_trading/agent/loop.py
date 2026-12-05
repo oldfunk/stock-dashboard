@@ -1116,6 +1116,12 @@ class AgentTrader:
         if not isinstance(actions, list):
             return {"ok": False, "error": "LLM 输出非 JSON 计划，已作废",
                     "timestamp": now, "symbols": symbols}
+        # AI 常把 symbol 写成“融捷股份(002192)”；统一抽成 6 位代码，否则
+        # 持仓匹配/行情闸/执行都会把它当未知标的（12-07 计划 #37 实测）。
+        from paper_trading.utils.markets import ai_symbol
+        for a in actions:
+            if isinstance(a, dict):
+                a["symbol"] = ai_symbol(a.get("symbol"))
         summary = str((plan or {}).get("summary", ""))[:200]
         held_syms = [p.symbol for p in b.broker.get_all_positions()]
         # 条件尺度闸用定稿收盘价（与 AI 看到的 recent_closes 同源同口径）
@@ -1123,6 +1129,9 @@ class AgentTrader:
                        for s, v in all_bars.items() if v}
         conditions, conditions_rejected = self._conditions_from_raw(
             raw, symbols, holdings=held_syms, prices=plan_prices)
+        for c in conditions:
+            if isinstance(c, dict):
+                c["symbol"] = ai_symbol(c.get("symbol"))
         # 计划基准价：买/卖动作一律回填定稿收盘价（prompt 约定 null=最新收盘）。
         # 不采信 LLM 自报价格；带 price_source 的基准价才允许在执行缺价时兜底。
         for a in actions:
@@ -1492,6 +1501,14 @@ class AgentTrader:
         conditions_rejected = plan.get("conditions_rejected", [])
         if not isinstance(conditions_rejected, list):
             conditions_rejected = []
+        # 兼容历史/AI 输出里的“名称(代码)”symbol；执行前统一成 6 位代码。
+        from paper_trading.utils.markets import ai_symbol
+        for a in actions:
+            if isinstance(a, dict):
+                a["symbol"] = ai_symbol(a.get("symbol"))
+        for c in conditions:
+            if isinstance(c, dict):
+                c["symbol"] = ai_symbol(c.get("symbol"))
         # 计划条件的有效期必须覆盖执行日：跨周末计划里 expiry 可能落在
         # 周六/周日（执行日前就过期，等于条件白挂）。以执行日为基准复核，
         # 不足则顺延到执行日当天 23:59——意图明确，顺延比作废更合理，

@@ -94,7 +94,8 @@ def bars_fingerprint(bars_by_sym: dict[str, list],
 def backtest_fingerprint(*, bars_by_sym: dict, days: list, cfg: Any,
                          fee: Any, slippage_pct: float, slippage_fixed: float,
                          risk_cfg: Optional[dict], initial_cash: float,
-                         minutes_by_day: Optional[dict] = None) -> dict:
+                         minutes_by_day: Optional[dict] = None,
+                         max_volume_participation: float = 0.0) -> dict:
     """数据 + 参数合成指纹（Backtester.run 与 CLI 共用同一口径）。"""
     fp = bars_fingerprint(bars_by_sym, days, minutes_by_day)
     fp["params_hash"] = params_fingerprint({
@@ -107,5 +108,6 @@ def backtest_fingerprint(*, bars_by_sym: dict, days: list, cfg: Any,
         "slippage_fixed": float(slippage_fixed or 0.0),
         "risk": dict(risk_cfg or {}) or None,
         "initial_cash": float(initial_cash),
+        "max_volume_participation": float(max_volume_participation or 0.0),
     })
     return fp
