@@ -115,6 +115,7 @@ def test_price_history_loop_skips_bj_without_touching_progress(db, monkeypatch,
     "这个源供不了"的记账，所以断言的是**进度表为空**，不是某个状态。
     """
     from scripts import backfill_price_history as s
+    _no_network(monkeypatch)
     _annual("920305")
     _annual("830799")
     monkeypatch.setattr("sys.argv", ["backfill", "--all", "--sleep", "0",
@@ -133,6 +134,10 @@ def test_price_history_loop_skips_bj_without_touching_progress(db, monkeypatch,
             "SELECT COUNT(*) FROM kline_daily").fetchone()[0] == 0
 
     # 不写进度的后果：下一轮仍然会再试（换 --source akshare 就能真补）
+    from src.collector.akshare_fetcher import SourceUnsupportedError
+    monkeypatch.setattr(
+        s, "fetch_kline_data",
+        lambda *a, **k: (_ for _ in ()).throw(SourceUnsupportedError("test")))
     monkeypatch.setattr("sys.argv", ["backfill", "--all", "--sleep", "0"])
     assert s.main() == 0
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])[
@@ -142,6 +147,7 @@ def test_price_history_loop_skips_bj_without_touching_progress(db, monkeypatch,
 def test_bj_skip_does_not_feed_the_circuit_breaker(db, monkeypatch, capsys):
     """连续失败熔断数的是"上游抽风"，结构性跳过不是失败：5 只 BJ + 阈值 2 也不该中止。"""
     from scripts import backfill_price_history as s
+    _no_network(monkeypatch)
     for code in ("920000", "920001", "920002", "920003", "920004"):
         _annual(code)
     monkeypatch.setattr("sys.argv", ["backfill", "--all", "--sleep", "0",
