@@ -73,3 +73,4 @@ python scripts/ops_board_canary.py --strict
 - 财务：`financial_summary` 5527/5527；688520 `roe_5y_avg` 空值保留（负 ROE）。
 - 行业：`sector` NULL 280，其中 275 BJ；新浪 S8 覆盖 74 BJ、申万 0 BJ、东财/雪球不可用；WARN 不插值。
 - 4 只非 BJ stale：002717/301139/688121/688496，均停牌/退市整理。
+- 2026-12-05 生产实测：源探针 `--strict` **PASS**（920305 unsupported、`index_sina/sh000922` stale 到 2019、`index_tx/sh000922` 12-04）；板块金丝雀 `--strict` **PASS**（5 板块/pipeline 12-04/screening 20/5527）；cron 13 条（备份 `~/crontab-backup-20261205-212901.txt`）；Q0 `dc_missing_by_prefix={}`。
