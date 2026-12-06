@@ -15,6 +15,8 @@ def client(tmp_path, monkeypatch):
                            "created_at": "2026-11-01T00:00:00"})
     dao.insert_experiment({"id": "E-T1", "hypothesis_id": "H-T1",
                            "status": "done", "verdict": "inconclusive",
+                           "data_snapshot_id": "DS-T1", "code_commit": "abc",
+                           "config_hash": "h", "plan": {},
                            "created_at": "2026-11-01T00:00:00"})
     monkeypatch.setattr("src.scheduler.MarketScheduler.start", lambda self: None)
     monkeypatch.setattr("src.scheduler.MarketScheduler.stop", lambda self: None)
