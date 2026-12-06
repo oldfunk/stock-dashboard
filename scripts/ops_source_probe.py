@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from src.collector import akshare_fetcher as af  # noqa: E402
 from src.collector import sina_price as sp  # noqa: E402
 from src.collector.akshare_fetcher import SourceUnsupportedError  # noqa: E402
+from src.collector.cninfo_sector import fetch_cninfo_sector  # noqa: E402
 from src.utils import now_cn  # noqa: E402
 
 #: 每个板块取一只活跃样本；北交所额外放一只停牌样本验证“单只空壳”语义。
@@ -59,6 +60,9 @@ EXPECTED = {
     ("index_sina", "sh000300"): "ok",
     # 新浪指数 sh000922 实测只到 2019-01-30；不能只看“有行”就判 ok。
     ("index_sina", "sh000922"): "stale",
+    ("sector_cninfo", "920156"): "ok",
+    ("sector_cninfo", "600519"): "ok",
+    ("sector_cninfo", "920305"): "empty",
 }
 
 
@@ -130,6 +134,14 @@ def probe_financial(code: str) -> dict:
     return {"status": "ok" if n else "empty", "rows": n, "last": last}
 
 
+def probe_sector(code: str) -> dict:
+    row = fetch_cninfo_sector(code)
+    if row and row.get("sector_csrc"):
+        return {"status": "ok", "rows": 1, "last": None,
+                "value": row["sector_csrc"]}
+    return {"status": "empty", "rows": 0, "last": None}
+
+
 def probe_index(source: str, code: str, cutoff: str | None = None) -> dict:
     try:
         if source == "em":
@@ -173,11 +185,12 @@ def main(argv=None) -> int:
     cutoff = (now_cn().date() - timedelta(days=7)).isoformat()
     probes: dict = {"kline_em": {}, "kline_tx": {}, "kline_sina": {},
                     "financial": {}, "index_em": {}, "index_tx": {},
-                    "index_sina": {}}
+                    "index_sina": {}, "sector_cninfo": {}}
     for code in dict.fromkeys(SAMPLES.values()):
         for src in ("em", "tx", "sina"):
             probes[f"kline_{src}"][code] = probe_kline(src, code, cutoff)
         probes["financial"][code] = probe_financial(code)
+        probes["sector_cninfo"][code] = probe_sector(code)
     for code in INDEXES:
         for src in ("em", "tx", "sina"):
             probes[f"index_{src}"][code] = probe_index(src, code, cutoff)
@@ -191,7 +204,7 @@ def main(argv=None) -> int:
     else:
         print(f"# 数据源探针 {report['generated_at']}")
         for kind in ("kline_em", "kline_tx", "kline_sina", "financial",
-                     "index_em", "index_tx", "index_sina"):
+                     "sector_cninfo", "index_em", "index_tx", "index_sina"):
             print(f"- {kind}:")
             for code, r in probes[kind].items():
                 extra = f" last={r.get('last')}" if r.get("last") else ""

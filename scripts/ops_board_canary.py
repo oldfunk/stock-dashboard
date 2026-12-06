@@ -54,7 +54,9 @@ def ro(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def check_code(conn, code: str, latest_trade: str) -> dict:
+def check_code(conn, code: str, latest_trade: str,
+               expected: dict | None = None) -> dict:
+    expected = expected or {}
     row = conn.execute(
         "select code,name,sector from stock_snapshot "
         "where code=? and market='A'", (code,)).fetchone()
@@ -77,12 +79,19 @@ def check_code(conn, code: str, latest_trade: str) -> dict:
         "select max(trade_date) d from kline_daily where code=?",
         (code,)).fetchone()
     item["kline_last"] = k["d"] if k else None
+    exp = expected.get(code)
     if item["kline_last"]:
         cutoff = (date.fromisoformat(latest_trade)
                   - timedelta(days=30)).isoformat()
         item["kline_stale"] = item["kline_last"] < cutoff
         if item["kline_stale"]:
-            item["warnings"].append(f"kline 末根 {item['kline_last']} >30 日")
+            if exp:
+                item["warnings"].append(
+                    f"expected_no_kline（{exp.get('reason')}）")
+            else:
+                item["warnings"].append(f"kline 末根 {item['kline_last']} >30 日")
+    elif exp:
+        item["warnings"].append(f"expected_no_kline（{exp.get('reason')}）")
     else:
         item["warnings"].append("无 kline_daily")
     fin = conn.execute(
@@ -124,8 +133,10 @@ def check_pipeline(conn, latest_trade: str) -> dict:
             "screening": screening, "failures": failures}
 
 
-def run(db_path: Path = DB, samples: dict | None = None) -> dict:
+def run(db_path: Path = DB, samples: dict | None = None,
+        expected: dict | None = None) -> dict:
     samples = samples or SAMPLES
+    expected = expected or {}
     conn = ro(db_path)
     try:
         latest = conn.execute(
@@ -135,7 +146,7 @@ def run(db_path: Path = DB, samples: dict | None = None) -> dict:
                     "latest_trade": None, "boards": [],
                     "pipeline": {"failures": ["daily_close 为空"]},
                     "failures": ["daily_close 为空"], "warnings": []}
-        boards = [check_code(conn, code, latest)
+        boards = [check_code(conn, code, latest, expected)
                   for code in samples.values()]
         pipeline = check_pipeline(conn, latest)
     finally:
@@ -154,7 +165,13 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args(argv)
-    report = run()
+    expected = {}
+    try:
+        from src.data_gaps import load_expected_no_kline
+        expected = load_expected_no_kline()
+    except Exception:
+        pass
+    report = run(expected=expected)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

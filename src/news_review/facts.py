@@ -220,15 +220,17 @@ def target_facts(conn, date: str) -> list[dict]:
     out = []
     for code, item in universe.items():
         snap = conn.execute(
-            "SELECT name, sector, pe, pb, roe FROM stock_snapshot WHERE code = ?",
-            (code,)).fetchone()
+            "SELECT name, sector, sector_csrc, pe, pb, roe "
+            "FROM stock_snapshot WHERE code = ?", (code,)).fetchone()
         last_date, cur, prev = _price_pair(conn, code, date)
         th = thesis.get(code) or {}
         out.append({
             "code": code,
             "name": (snap["name"] if snap and snap["name"] else item["name"]),
             "roles": item["roles"],
-            "sector": snap["sector"] if snap else None,
+            "sector": (snap["sector"] or (
+                f"CSRC:{snap['sector_csrc']}" if snap["sector_csrc"] else None)
+                if snap else None),
             "pe": snap["pe"] if snap else None,
             "pb": snap["pb"] if snap else None,
             "roe": snap["roe"] if snap else None,

@@ -1660,7 +1660,11 @@ def _attach_batch_context(stocks: list[dict], run_id: str) -> None:
                     s.setdefault("list_date", snap.get("list_date"))
                     s.setdefault("snapshot_date", snap.get("snapshot_date"))
                     if s.get("sector") in (None, "", "未知"):
-                        s["sector"] = snap.get("sector") or s.get("sector", "未知")
+                        s["sector"] = (
+                            snap.get("sector")
+                            or (f"CSRC:{snap.get('sector_csrc')}"
+                                if snap.get("sector_csrc") else None)
+                            or s.get("sector", "未知"))
                     # 双源误差标记（复用 B1 验算逻辑，1%/5% 容差；永不抛异常）
                     try:
                         from scripts.verify_valuation import (

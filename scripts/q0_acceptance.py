@@ -27,7 +27,7 @@ import sqlite3
 import subprocess
 import sys
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -247,7 +247,8 @@ def main(argv=None) -> int:
     # ── 数据缺口（Q1 输入，不阻塞 Q0）───────────────────────────
     snap_total = one(db, "select count(*) from stock_snapshot") or 0
     sector_null = one(db, "select count(*) from stock_snapshot "
-                          "where sector is null or trim(sector)=''") or 0
+                          "where (sector is null or trim(sector)='') "
+                          "and (sector_csrc is null or trim(sector_csrc)='')") or 0
     fin_missing = one(db, "select count(*) from stock_snapshot s where not exists "
                           "(select 1 from financial_summary f where f.stock_code=s.code)") or 0
     kline_missing = one(db, "select count(*) from stock_snapshot s where not exists "
@@ -269,12 +270,30 @@ def main(argv=None) -> int:
     sector_null_by_prefix = {r["p"]: int(r["n"]) for r in rows(
         db, "select substr(code,1,3) p,count(*) n from stock_snapshot "
             "where market='A' and (sector is null or trim(sector)='') "
+            "and (sector_csrc is null or trim(sector_csrc)='') "
             "group by p")}
     dc_missing_by_prefix = {r["p"]: int(r["n"]) for r in rows(
         db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
             "where s.market='A' and not exists(select 1 from daily_close d "
             "where d.code=s.code and d.trade_date=?) group by p",
         (days[0] if days else date.today().isoformat(),))}
+    try:
+        from src.data_gaps import load_expected_no_kline, load_known_data_gaps
+        expected_no_kline = load_expected_no_kline()
+        known_gaps = load_known_data_gaps()
+    except Exception as e:
+        expected_no_kline, known_gaps = {}, {}
+        warnings.append(f"已知缺口台账读取失败: {e}")
+    if expected_no_kline:
+        # allowlist 里的停牌/退市票不计入前缀 stale 阈值；它们单独列出。
+        expected_codes = sorted(expected_no_kline)
+        q = ",".join("?" * len(expected_codes))
+        stale_by_prefix = {r["p"]: int(r["n"]) for r in rows(
+            db, "select substr(s.code,1,3) p,count(*) n from stock_snapshot s "
+                "where s.market='A' and exists(select 1 from kline_daily k "
+                "where k.code=s.code) and (select max(k.trade_date) from kline_daily k "
+                f"where k.code=s.code) < date(?, '-30 days') and s.code not in ({q}) "
+                "group by p", (latest_k, *expected_codes))}
     report["data"].update({
         "snapshot_total": snap_total, "sector_null": sector_null,
         "financial_missing": fin_missing, "kline_missing": kline_missing,
@@ -283,7 +302,22 @@ def main(argv=None) -> int:
         "financial_missing_by_prefix": fin_missing_by_prefix,
         "sector_null_by_prefix": sector_null_by_prefix,
         "daily_close_missing_by_prefix": dc_missing_by_prefix,
+        "expected_no_kline": [
+            {"code": c, "reason": r.get("reason"),
+             "until": r.get("until"), "expired": bool(r.get("expired"))}
+            for c, r in sorted(expected_no_kline.items())],
+        "known_data_gaps": list(known_gaps.values()),
     })
+    cutoff = (date.fromisoformat(latest_k) - timedelta(days=30)).isoformat()
+    for code, row in sorted(expected_no_kline.items()):
+        if row.get("expired"):
+            warnings.append(f"expected_no_kline {code} 已过期（until "
+                            f"{row.get('until')}），需复检")
+        last = one(db, "select max(trade_date) from kline_daily where code=?",
+                   (code,))
+        if last and last >= cutoff:
+            warnings.append(f"expected_no_kline {code} 已有新 K 线（{last}），"
+                            "allowlist 可移除")
     if sh922 and days and sh922 < days[0]:
         warnings.append(f"sh000922 最新 {sh922} < {days[0]}（中证红利 stale）")
     # 系统性缺口（2026-12-05 加）：单只停牌/退市允许，整段前缀缺失必须报错。

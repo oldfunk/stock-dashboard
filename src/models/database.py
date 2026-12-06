@@ -105,7 +105,10 @@ CREATE TABLE IF NOT EXISTS stock_snapshot (
     code TEXT PRIMARY KEY,            -- 股票代码 600519
     name TEXT NOT NULL,               -- 股票名称
     market TEXT NOT NULL DEFAULT 'A', -- 市场 A/HK/US
-    sector TEXT,                      -- 行业板块
+    sector TEXT,                      -- 行业板块（S8/SW 原口径）
+    sector_csrc TEXT,                 -- CNInfo/CSRC 大类（仅作缺失兜底，不覆盖 sector）
+    sector_source TEXT,               -- sina / sw / cninfo_csrc
+    sector_level TEXT,                -- sina板块 / sw一级 / csrc大类
     pe REAL,                          -- 市盈率 TTM
     pb REAL,                          -- 市净率
     ps REAL,                          -- 市销率
@@ -126,6 +129,28 @@ CREATE TABLE IF NOT EXISTS stock_snapshot (
     is_st INTEGER DEFAULT 0,          -- 是否ST
     list_date TEXT,                   -- 上市日期
     snapshot_date TEXT NOT NULL        -- 快照日期
+);
+
+-- 预期无 K 线（停牌/退市整理）：allowlist 是数据，不是 if；有来源、有到期日。
+CREATE TABLE IF NOT EXISTS expected_no_kline (
+    code TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    source TEXT,
+    checked_at TEXT NOT NULL,
+    until TEXT,
+    created_at TEXT NOT NULL
+);
+
+-- 已知数据缺口（不可重建/源能力缺口）：报告与 UI 用同一份，不靠口头说明。
+CREATE TABLE IF NOT EXISTS known_data_gaps (
+    gap_key TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    source TEXT,
+    start_date TEXT,
+    end_date TEXT,
+    status TEXT NOT NULL DEFAULT 'known',
+    created_at TEXT NOT NULL
 );
 
 -- 筛选结果（每次运行保存）
@@ -544,6 +569,12 @@ def init_database():
         _add_column_if_not_exists(conn, 'stock_snapshot', 'dividend_year', 'TEXT')
         _add_column_if_not_exists(conn, 'stock_snapshot', 'dividend_years', 'INTEGER')  # 2026-10-23 连续分红年数
         _add_column_if_not_exists(conn, 'stock_snapshot', 'pe_ttm', 'REAL')  # 2026-10-29 N8① 腾讯 parts[52]
+        # 2026-12-06 S3：行业缺失兜底（CNInfo/CSRC），不覆盖原 sector
+        _add_column_if_not_exists(conn, 'stock_snapshot', 'sector_csrc', 'TEXT')
+        _add_column_if_not_exists(conn, 'stock_snapshot', 'sector_source', 'TEXT')
+        _add_column_if_not_exists(conn, 'stock_snapshot', 'sector_level', 'TEXT')
+        # 2026-12-06 S4：负 ROE/近 5 年缺失的可解释原因
+        _add_column_if_not_exists(conn, 'financial_summary', 'roe_unavailable_reason', 'TEXT')
         _add_column_if_not_exists(conn, 'analysis_outcome', 'mos_at_entry', 'REAL')  # 2026-10-23 P0-9 买入安全边际
         _add_column_if_not_exists(conn, 'stock_analysis_history', 'model', 'TEXT')
         _add_column_if_not_exists(conn, 'ai_watchlist', 'status', 'TEXT')
@@ -784,20 +815,30 @@ class StockSnapshotDAO:
                 # sector 保值：上游 dict 无板块时不清已有值
                 # （INSERT OR REPLACE 整行覆盖，否则每日快照都会把回填的板块擦成 NULL）
                 sector = r.get('sector')
+                prev = conn.execute(
+                    "SELECT sector, sector_csrc, sector_source, sector_level "
+                    "FROM stock_snapshot WHERE code = ?",
+                    (r['code'],)).fetchone()
                 if not sector:
-                    prev = conn.execute(
-                        "SELECT sector FROM stock_snapshot WHERE code = ?",
-                        (r['code'],)).fetchone()
                     sector = prev["sector"] if prev else None
+                # 兜底行业字段同样保值：每日快照不应擦掉回填的 CNInfo/CSRC。
+                sector_csrc = r.get('sector_csrc') or (
+                    prev["sector_csrc"] if prev else None)
+                sector_source = r.get('sector_source') or (
+                    prev["sector_source"] if prev else None)
+                sector_level = r.get('sector_level') or (
+                    prev["sector_level"] if prev else None)
                 conn.execute("""
                     INSERT OR REPLACE INTO stock_snapshot
-                    (code, name, market, sector, pe, pe_ttm, pb, ps, market_cap, circulating_cap,
+                    (code, name, market, sector, sector_csrc, sector_source,
+                     sector_level, pe, pe_ttm, pb, ps, market_cap, circulating_cap,
                      roe, revenue, revenue_growth, profit, profit_growth, debt_ratio,
                      dividend_yield, payout_ratio, dividend_year, dividend_years,
                      current_price, high_52w, low_52w, is_st, list_date, snapshot_date)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (r['code'], r['name'], r.get('market', 'A'),
-                      sector, r.get('pe'), r.get('pe_ttm'), r.get('pb'), r.get('ps'),
+                      sector, sector_csrc, sector_source, sector_level,
+                      r.get('pe'), r.get('pe_ttm'), r.get('pb'), r.get('ps'),
                       r.get('market_cap'), r.get('circulating_cap'),
                       r.get('roe'), r.get('revenue'), r.get('revenue_growth'),
                       r.get('profit'), r.get('profit_growth'), r.get('debt_ratio'),
@@ -822,6 +863,22 @@ class StockSnapshotDAO:
         with db_conn() as conn:
             conn.executemany(
                 "UPDATE stock_snapshot SET sector = ? WHERE code = ?", items)
+            return conn.total_changes
+
+    def backfill_sector_csrc(self, items: list[dict]) -> int:
+        """只回填兜底行业字段，不覆盖 S8/SW `sector`。
+
+        items: [{"code","sector_csrc","source","level"}]
+        """
+        rows = [(i["sector_csrc"], i.get("source") or "cninfo_csrc",
+                 i.get("level") or "csrc大类", i["code"])
+                for i in items if i.get("code") and i.get("sector_csrc")]
+        if not rows:
+            return 0
+        with db_conn() as conn:
+            conn.executemany(
+                "UPDATE stock_snapshot SET sector_csrc=?, sector_source=?, "
+                "sector_level=? WHERE code=?", rows)
             return conn.total_changes
 
     def get_latest_snapshot_date(self) -> Optional[str]:
@@ -909,10 +966,14 @@ class StockSnapshotDAO:
         """{code: sector}（A 股且板块非空），供列表页给卡片挂板块归属。"""
         with db_conn() as conn:
             rows = conn.execute(
-                "SELECT code, sector FROM stock_snapshot "
-                "WHERE market = 'A' AND sector IS NOT NULL AND TRIM(sector) <> ''"
+                "SELECT code, sector, sector_csrc FROM stock_snapshot "
+                "WHERE market = 'A' AND ("
+                "(sector IS NOT NULL AND TRIM(sector) <> '') OR "
+                "(sector_csrc IS NOT NULL AND TRIM(sector_csrc) <> ''))"
             ).fetchall()
-        return {r["code"]: r["sector"] for r in rows}
+        # 显示层兜底：原 sector 优先；缺失时显示 CSRC 大类并加前缀，避免误认成同一口径。
+        return {r["code"]: (r["sector"] if r["sector"] and r["sector"].strip()
+                            else f"CSRC:{r['sector_csrc']}") for r in rows}
 
 
 class ScreeningResultDAO:
@@ -1755,9 +1816,9 @@ class FinancialSummaryDAO:
                  roe_10y_avg, net_margin_10y_avg, intcov_10y_avg,
                  fcf_10y_sum, share_dilution_10y, fcf_positive_years_10,
                  roe_volatility, roe_improvement, roic_10y_avg,
-                 data_years, updated_at)
+                 roe_unavailable_reason, data_years, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 code,
                 summary.get('roe_5y_avg'),
@@ -1786,6 +1847,7 @@ class FinancialSummaryDAO:
                 summary.get('roe_volatility'),
                 summary.get('roe_improvement'),
                 summary.get('roic_10y_avg'),
+                summary.get('roe_unavailable_reason'),
                 summary.get('data_years'),
                 now
             ))

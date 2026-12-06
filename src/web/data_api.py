@@ -110,13 +110,16 @@ def universe_size() -> dict:
 def stock_card(code: str) -> dict:
     """个股卡：基本面 + 最新 AI 分析 + 笔记 + 论点。"""
     code = str(code or "").strip().zfill(6)
-    snap = _one("SELECT name, sector, pe, pb, market_cap, roe, dividend_yield, "
-                "current_price, high_52w, low_52w, is_st FROM stock_snapshot "
-                "WHERE code = ?", (code,))
+    snap = _one("SELECT name, sector, sector_csrc, pe, pb, market_cap, roe, "
+                "dividend_yield, current_price, high_52w, low_52w, is_st "
+                "FROM stock_snapshot WHERE code = ?", (code,))
     card: dict[str, Any] = {"symbol": code}
     if snap:
         card["fundamentals"] = {
-            "name": snap["name"], "sector": snap["sector"], "pe": snap["pe"],
+            "name": snap["name"],
+            "sector": (snap["sector"] or (
+                f"CSRC:{snap['sector_csrc']}" if snap["sector_csrc"] else None)),
+            "pe": snap["pe"],
             "pb": snap["pb"], "market_cap_yi": snap["market_cap"],
             "roe": snap["roe"], "dividend_yield": snap["dividend_yield"],
             "price_52w": [snap["low_52w"], snap["high_52w"]],

@@ -1248,6 +1248,10 @@ def rebuild_financial_summaries(stocks: list[dict] | None):
         roe_improvement = (round(roe_5y_avg - roe_10y_avg, 2)
                            if roe_5y_avg is not None and roe_10y_avg is not None
                            else None)
+        # S4：ROE 5 年为空时写可解释原因，不把空值转 0。
+        from src.data_gaps import roe_unavailable_reason
+        roe_reason = roe_unavailable_reason(
+            roe_5y_avg, roe_10y_avg, len(roe_vals_5))
 
         # FCF 一致性：10年中多少年年报FCF为正
         fcf_vals_10_annual = [r['fcf'] for r in reports if r.get('fcf') is not None and r['report_type'] == 'A']
@@ -1316,6 +1320,7 @@ def rebuild_financial_summaries(stocks: list[dict] | None):
             'roe_volatility': round(roe_volatility, 2) if roe_volatility is not None else None,
             'roe_improvement': roe_improvement,
             'roic_10y_avg': round(roic_10, 2) if roic_10 is not None else None,
+            'roe_unavailable_reason': roe_reason,
 
             'data_years': f"{reports[0]['report_date'][:4]}-{reports[-1]['report_date'][:4]}" if reports else None,
         })

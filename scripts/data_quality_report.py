@@ -84,11 +84,17 @@ def collect(days: int = 10) -> dict:
             "SUM(roe_10y_avg IS NOT NULL) roe10 FROM financial_summary"
         ).fetchone()
 
+    try:
+        from src.data_gaps import load_known_data_gaps
+        known_gaps = load_known_data_gaps()
+    except Exception:
+        known_gaps = {}
     return {
         "monthly": {
             "history": hist,
             "outcome": outc,
             "missing_both": missing,
+            "known_gaps": known_gaps,
             "months": month_range(start, end) if start else [],
         },
         "daily_close": {"expect": active, "gaps": gaps,
@@ -125,6 +131,9 @@ def render(rep: dict) -> str:
                      f"{m['outcome'].get(mon, 0)} |")
     lines += ["", "两边都缺的月份：" +
               ("、".join(m["missing_both"]) if m["missing_both"] else "无")]
+    for key, gap in (m.get("known_gaps") or {}).items():
+        if gap.get("start_date", "")[:7] in (m["missing_both"] or []):
+            lines.append(f"- 已知缺口 {key}：{gap.get('reason')}（不重建）")
     lines += ["", "## 2. daily_close 覆盖"]
     if rep["daily_close"]["gaps"]:
         for g in rep["daily_close"]["gaps"]:
