@@ -32,7 +32,15 @@
 
 这是**本地 config 池**的历史 K 线陈旧，不是当前 `--pool-from screening` 的母库候选池；不影响 12-07 plan #29。若以后切回 config 池，先跑 `data fetch-raw`/`data quality` 复核。
 
-## 5. 结论
+## 5. 周度审计（11-28–12-04）
+
+`paper_weekly_audit.py --start 2026-11-28 --end 2026-12-04 --json`：
+- plans 5、matched 2、unmatched 2（#26/#27 的 002215 买入，basis 白名单历史问题，v0.12.10 已修）；
+- rejected 1（#25 买 000426，母策略 HOLD，仅 BUY 允许买入）；
+- fills 4（买 2 / 卖 2），fees 27.20，turnover 15,497（15.94%）；
+- NAV 97,205.31 → 97,193.12。
+
+## 6. 结论
 
 - Q3 纪律基线：账本、备份、ops、m3 均无红；无重复成交/未终态订单。
 - 12-07 plan #29 pending（卖 000848 200，可用 200），预检 PASS。
