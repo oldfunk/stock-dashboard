@@ -192,7 +192,7 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **结构性修复 S1（2026-12-05）**：新增 `src/data_source_policy.py`，市场/源回退链集中为单一事实源；`fetch_kline_data` 删除 BJ 分支 if，代码/测试/探针共用；新增 5 条策略/对齐测试；gate 母 **1648** / vendor **1171**。后续按 `docs/data-gap-remediation-20261205.md` §6 的类级根因 + 契约测试 + 可观测原则执行。
 - **数据缺口修复方案（2026-12-05）**：新增 `docs/data-gap-remediation-20261205.md`；P0 停牌/退市 allowlist；P1 BJ 行业用 CNInfo `stock_profile_cninfo`（实测 12/12 样本有 CSRC 行业）补 `sector_csrc`，不覆盖 S8/SW `sector`；P2 688520 负 ROE 说明、2026-10 缺口标注、成交量口径；P3 B3 复核。不做插值/不重建 2026-10。
 - **Q2 R5 研究页（2026-12-07）**：新增 `src/web/templates/research.html` + `/research` 路由，五块只读：市场状态/假设/实验/策略与部署/决策；空值“暂无记录”，不补 0；首页导航加入口；2 条 Web 测试覆盖有数据/空库；gate 母 **1663** / vendor **1171**。
-- **Q4 母库备份（2026-12-07）**：新增 `scripts/backup_mother_db.py`（sqlite backup + `PRAGMA integrity_check` + 保留 14 份），cron `15 21 * * *`；cron 15 条。2 条测试覆盖复制/完整性/轮转。
+- **Q4 母库备份（2026-12-07）**：新增 `scripts/backup_mother_db.py`（sqlite backup + `PRAGMA integrity_check` + 保留 14 份），cron `15 21 * * *`；cron 15 条；gate 母 **1665** / vendor **1171**。2 条测试覆盖复制/完整性/轮转。
 - **Q1 验收（2026-12-07）**：`docs/q1-acceptance-20261207.md`；A2 1.0/1.0/0.8667、F1 4 ok + 11-30 历史 degraded、B1 服务/端口/cron 15 条、financial 5527/5527、BJ 行业 320/321、B3 PASS。`daily_close` 表 2026-10-30 建立，26 日 **99.66%**；修正 `data_quality_report` 不再把建表前日期算 0% 假红。G1 PASS，Q2 12/08 起。
 - **Q3 纸盘只读审计（2026-12-07）**：`docs/paper-discipline-audit-20261207.md`；12-04 audit/ops/m3 无红，备份 latest 12-06 21:10 integrity ok；config 池 601318/601398/601888 本地 K 线 stale，属历史深度，不影响 screening 池/12-07 plan。
 - **Q5 接管设计（2026-12-07）**：`docs/takeover-gate-design-20261207.md`；8 周正超额、MDD<10%、数据/执行/运维/10 日无人工等门槛；当前明确未达标，不接真实账户。
