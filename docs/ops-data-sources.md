@@ -58,19 +58,29 @@ python scripts/ops_board_canary.py --strict
 - `sector` 非空（否则 WARN）；
 - 最近一轮 `run_log` completed、screening=20、`daily_close` 覆盖 ≥98%。
 
-## 5. 调度
+## 5. 开盘前预检
 
-`scripts/install_mother_agent_cron.sh` 由 11 条增为 **13 条**：
+```bash
+python scripts/preflight_trading_day.py --date 2026-12-07
+python scripts/preflight_trading_day.py --strict
+```
+
+检查：目标日是否交易日、纸盘日历是否覆盖、pending plan 是否存在、plan `asof` 是否等于最近 `daily_close`、卖出量 ≤ 可用持仓、买入 100 股整数倍、现金/未终态订单、纸盘 health、三端口、两项服务、cron 14 条。只读，不下单。
+
+## 6. 调度
+
+`scripts/install_mother_agent_cron.sh` 由 11 条增为 **14 条**：
 
 - `10 8 * * 1-5`：板块金丝雀 → `logs/ops_canary.log`
+- `20 8 * * 1-5`：开盘前预检（计划/持仓/服务/cron）→ `logs/preflight.log`
 - `30 8 * * 6`：源能力探针 → `logs/ops_probe.log`
 
 改 crontab 后必须跑 `bash scripts/install_mother_agent_cron.sh --check`。
 
-## 6. 2026-12-05 基线
+## 7. 2026-12-05 基线
 
 - 北交所 K 线：920xxx 320/321 到 12-04；`920305` 停牌无 K 线。
 - 财务：`financial_summary` 5527/5527；688520 `roe_5y_avg` 空值保留（负 ROE）。
 - 行业：`sector` NULL 280，其中 275 BJ；新浪 S8 覆盖 74 BJ、申万 0 BJ、东财/雪球不可用；WARN 不插值。
 - 4 只非 BJ stale：002717/301139/688121/688496，均停牌/退市整理。
-- 2026-12-05 生产实测：源探针 `--strict` **PASS**（920305 unsupported、`index_sina/sh000922` stale 到 2019、`index_tx/sh000922` 12-04）；板块金丝雀 `--strict` **PASS**（5 板块/pipeline 12-04/screening 20/5527）；cron 13 条（备份 `~/crontab-backup-20261205-212901.txt`）；Q0 `dc_missing_by_prefix={}`。
+- 2026-12-05 生产实测：源探针 `--strict` **PASS**（920305 unsupported、`index_sina/sh000922` stale 到 2019、`index_tx/sh000922` 12-04）；板块金丝雀 `--strict` **PASS**（5 板块/pipeline 12-04/screening 20/5527）；cron 14 条（备份 `~/crontab-backup-20261205-212901.txt`）；Q0 `dc_missing_by_prefix={}`。
