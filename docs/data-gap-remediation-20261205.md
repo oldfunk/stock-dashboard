@@ -36,7 +36,7 @@
 - 用 `stock_info_sh_delist` / `stock_info_sz_delist` + 名称 + `daily_close` 长期横盘确认 002717/301139/688121/688496/920305 的状态与原因。
 - 新增 `expected_no_kline`（表或配置）：`code, reason, source, checked_at, until`；Q0/金丝雀把它从“stale/无 K 线”硬失败中排除，但仍在报告中列出。
 - **不补假数据**；若未来恢复交易，allowlist 到期自动重新检查。
-- 验收：5 只全部有原因和证据；Q0 无假红；新增/恢复交易的票不会被永久排除。
+- 验收：13 只无 K 线 + 4 只 stale（共 17 只）全部有原因和证据；Q0 无假红；新增/恢复交易的票不会被永久排除。
 
 ### C. 688520 负 ROE（P2）
 - 保留 `roe_5y_avg=NULL`，不插值；在 `financial_summary` 增加可解释字段或派生说明：`roe_5y_status='negative_equity_or_missing'`、`roe_10y_avg=-207.26`。
@@ -61,7 +61,7 @@
 
 | 阶段 | 内容 | 产出 | 验收 |
 |---|---|---|---|
-| P0 | 确认 5 只停牌/退市；建 allowlist；Q0/金丝雀接入 | 分类报告 + allowlist | Q0 无假红；5/5 有原因 |
+| P0 | 确认 13 只无 K 线 + 4 只 stale 停牌/退市；建 allowlist；Q0/金丝雀接入 | 分类报告 + allowlist | Q0 无假红；17/17 有原因 |
 | P1 | CNInfo 行业适配器 + `sector_csrc/source/level` + 回填 275 只 + UI/提示词 | 行业覆盖 ≥95% | 抽检 10/10；Q0 920 NULL <5% |
 | P2 | 688520 说明 + 2026-10 标注 + 成交量口径 | 语义修复/文档 | 单测 + UI/报告 |
 | P3 | B3 全市场复核、历史深度分类 | 复核报告 | 不误判源缺失为策略问题 |

@@ -13,7 +13,8 @@ def db(tmp_path, monkeypatch):
 
 def test_expected_no_kline_seed_and_expiry(db, monkeypatch):
     from src import data_gaps
-    assert data_gaps.seed_expected_no_kline() == 5
+    assert data_gaps.seed_expected_no_kline() == len(
+        data_gaps.EXPECTED_NO_KLINE_SEED)
     rows = data_gaps.load_expected_no_kline(today="2026-12-06")
     assert "920305" in rows and not rows["920305"]["expired"]
     rows = data_gaps.load_expected_no_kline(today="2028-01-01")

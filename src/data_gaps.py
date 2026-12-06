@@ -23,6 +23,32 @@ EXPECTED_NO_KLINE_SEED = [
      "source": "name+daily_close", "until": "2027-06-30"},
     {"code": "920305", "reason": "*ST云创：停牌，无 K 线",
      "source": "daily_close", "until": "2027-06-30"},
+    # 13 只“完全无 K 线”中的退市/停牌票：allowlist 必须覆盖全部预期项，
+    # 否则 B3 会把它们当未知缺口、报告长期噪声。
+    {"code": "000004", "reason": "国华退：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "000016", "reason": "*ST康佳A：停牌/长期横盘 2.46，无 K 线",
+     "source": "name+daily_close", "until": "2027-06-30"},
+    {"code": "002808", "reason": "恒久退：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "002898", "reason": "赛隆退：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "300029", "reason": "天龙退：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "600193", "reason": "退市创兴：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "600608", "reason": "退市沪科：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "600636", "reason": "退市国化：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "600696", "reason": "退市岩石：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
+    {"code": "601059", "reason": "信达证券：停牌/长期横盘 15.56，无 K 线",
+     "source": "daily_close", "until": "2027-06-30"},
+    {"code": "601198", "reason": "东兴证券：停牌/长期横盘 13.06，无 K 线",
+     "source": "daily_close", "until": "2027-06-30"},
+    {"code": "605081", "reason": "退市太和：退市，无 K 线",
+     "source": "name", "until": "2027-06-30"},
 ]
 
 KNOWN_DATA_GAPS_SEED = [
