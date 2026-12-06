@@ -26,6 +26,7 @@ from src.utils import (
     em_secid, em_secucode, em_f10_symbol, market_of, sina_symbol,
 )
 from src.collector.price_model import merge_price_model
+from src.data_source_policy import kline_chain
 
 logger = logging.getLogger(__name__)
 
@@ -1533,35 +1534,53 @@ def fetch_kline_data(code: str, start_date: str | None = None,
     start_str = start.strftime("%Y%m%d")
     end_str = now.strftime("%Y%m%d")
 
-    # 优先：东方财富
+    # 回退链集中在 src.data_source_policy；这里不再按市场写 if。
+    sources = kline_chain(code, adjust)
     if adjust == "qfq":
         # U9 方案 A（Issue #9，2026-10-29 用户拍板）：qfq 是写库默认口径，
         # 增量行必须带三列——双拉 不复权+后复权 走 merge_price_model（与 Sina
         # 全量回填同一合流模型），close 由 hfq×scale 推导 = 锚点日正数前复权，
         # 天然满足 §9.1 契约（B3 实证增量行缺 raw/adj 会把当日 coverage 压到
-        # 质量门阈值边缘）。两源任一全链失败返回 []——宁可不增量，不写单列残行。
-        records = _fetch_kline_full_model_em(code, start_str, end_str)
-        if records:
-            return records
-        if market_of(code) == "BJ":
-            # 腾讯不支持北交所；新浪 920 号段实测可用（停牌票返回空）。
-            logger.info(f"[K线] 东财三列双拉失败，回退新浪北交所 {code}")
-            return _fetch_kline_full_model_sina_bj(code, start_str, end_str)
-        logger.info(f"[K线] 东财三列双拉失败，回退腾讯双拉 {code}")
-        return _fetch_kline_full_model_tx(code, start_str, end_str)
+        # 质量门阈值边缘）。任一源全链失败返回 []——宁可不增量，不写单列残行。
+        for source in sources:
+            try:
+                if source == "em":
+                    records = _fetch_kline_full_model_em(code, start_str, end_str)
+                elif source == "tx":
+                    records = _fetch_kline_full_model_tx(code, start_str, end_str)
+                elif source == "sina":
+                    records = _fetch_kline_full_model_sina_bj(
+                        code, start_str, end_str)
+                else:
+                    continue
+            except SourceUnsupportedError as e:
+                logger.info("[K线] %s 结构不支持 %s，跳过：%s", source, code, e)
+                continue
+            if records:
+                return records
+            logger.info("[K线] %s 三列双拉失败 %s，回退下一源", source, code)
+        return []
 
     # 非 qfq 的明确口径调用（研究/工具侧，不写库）：保持单拉，不擅自改口径
-    records = _fetch_kline_em(code, start_str, end_str, adjust)
-    if records:
-        return records
-    if market_of(code) == "BJ":
-        logger.info(f"[K线] 东方财富失败，回退新浪北交所 {code}")
-        return _fetch_kline_sina(code, start_str, end_str, adjust)
-
-    # 备用：腾讯数据源（透传 adjust，避免回退时丢复权口径；Issue #9 T1/N6-②）
-    logger.info(f"[K线] 东方财富失败，回退腾讯 {code}")
-    records = _fetch_kline_tx(code, start_str, end_str, adjust=adjust)
-    return records
+    for source in sources:
+        try:
+            if source == "em":
+                records = _fetch_kline_em(code, start_str, end_str, adjust)
+            elif source == "tx":
+                records = _fetch_kline_tx(
+                    code, start_str, end_str, adjust=adjust)
+            elif source == "sina":
+                records = _fetch_kline_sina(
+                    code, start_str, end_str, adjust)
+            else:
+                continue
+        except SourceUnsupportedError as e:
+            logger.info("[K线] %s 结构不支持 %s，跳过：%s", source, code, e)
+            continue
+        if records:
+            return records
+        logger.info("[K线] %s 无数据 %s，回退下一源", source, code)
+    return []
 
 
 def _fetch_kline_em(code: str, start_str: str, end_str: str,
