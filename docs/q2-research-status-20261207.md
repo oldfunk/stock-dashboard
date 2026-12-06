@@ -27,7 +27,7 @@
 
 1. **H-001 verdict**：按预注册 kill/CI 判据补结论，不因 E-H001b 与 E-H001 结果相同就重复计数。
 2. **两条 open drift_alert**：`DL-20261128-001/002` 需复核是阈值触发还是数据口径；复核前不关闭。
-3. **R6 最小闭环（当前 blocked）**：现有链条齐全，但“从 ID 可重跑、指标一致”未通过。2026-12-07 在 `/tmp` 副本上执行 `experiment sensitivity E-H002` 失败：`SnapshotError: 快照不存在 DS-20261105-160344`。历史实验没有可复现快照，不能声称 R6 完成；后续实验必须先落快照，R6 验收再补。
+3. **R6 最小闭环（当前 blocked）**：现有链条齐全，但“从 ID 可重跑、指标一致”未通过。2026-12-07 在 `/tmp` 副本上执行 `experiment sensitivity E-H002` 失败：`SnapshotError: 快照不存在 DS-20261105-160344`。`research_snapshot_audit.py --strict` 进一步确认 **4/4 实验 BLOCKED**：E-H001/E-H001b/E-H002/E-H002b 的 `analysis_outcome` 行数/日期/结构已变化，manifest 校验失败。当前 snapshot 只是 manifest，不是不可变数据副本；Q2 必须先落“实验时数据快照 + 可校验副本”，R6 才能验收。策略见 `docs/research-snapshot-policy.md`；历史 4 个实验保持 blocked，不补假数据。
 4. **F5 标注集**：需要 20–30 条真实新闻人工标注；不能用模型自动标注冒充 precision。
 5. **R5**：`/research` 五块只读页已上线，结果已展示；下一步补证据跳转（假设↔实验↔结果）。
 6. **R4-lite**：已有实验复核；等 Q2 样本稳定后再评估扩展，不扩写权限。
@@ -37,4 +37,4 @@
 - H-001 分档非单调，若强行写 supported 会违反“不后验挑样本”。
 - E-H001 与 E-H001b 结果完全相同，可能是同一数据快照/重复运行；R6 重跑时要核对 `data_snapshot_id/code_commit/config_hash`。
 - 两条 drift_alert 仍 open；不应在未复核前把它们当“已处理”。
-- **实验快照缺失**：E-H002 的 `data_snapshot_id=DS-20261105-160344` 已不可验证；R6 不能靠“结果表里有数”冒充可重跑。Q2 需要先补快照策略（落盘/校验/保留），再重跑。
+- **实验快照不是不可变副本**：4/4 实验的 manifest 校验均失败（`analysis_outcome` 已变化），不是单只 E-H002。R6 不能靠“结果表里有数”冒充可重跑；Q2 需要先补不可变数据快照（复制/只读校验/保留），再重跑。

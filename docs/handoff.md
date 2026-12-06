@@ -30,7 +30,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1665** / vendor **1171**（代码 `512019f`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1667** / vendor **1171**（代码 `83f38a3`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -158,7 +158,7 @@
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
 6. **Q1 数据可信（已完成 2026-12-07）**：见 `docs/q1-acceptance-20261207.md`。A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、财务 5527/5527、BJ 行业 320/321、B3 PASS；13 无 K 线 + 4 stale 全在 17 只 allowlist，2026-10 已登记不重建。G1 PASS，Q2（12/08 起）可进入。
-7. **Q2 分析与研究（12/08–12/26）**：基线见 `docs/q2-research-status-20261207.md`。R5 `/research` 五块页已上线；H-002 supported、E-H002b inconclusive、H-001 分档非单调未定论；两条 drift_alert 仍 open；F5 需人工标注。**R6 当前 blocked**：E-H002 快照 `DS-20261105-160344` 不存在，不能声称可重跑；Q2 先补快照策略。
+7. **Q2 分析与研究（12/08–12/26）**：基线见 `docs/q2-research-status-20261207.md`。R5 `/research` 五块页已上线；H-002 supported、E-H002b inconclusive、H-001 分档非单调未定论；两条 drift_alert 仍 open；F5 需人工标注。**R6 当前 blocked（4/4 实验快照校验失败）**：当前 snapshot 只是 manifest、非不可变副本；策略见 `docs/research-snapshot-policy.md`，历史实验不补假数据。
 8. **Q3 纸盘纪律（12/15–01/09）**：C0 dry-run、执行质量、风险预算、B1 收官；仍不接真实账户。
 9. **Q4 产品收尾（12/22–01/23）**：日报/周报/巡检/备份、v2.3/v2.4。
 10. **Q5 接管设计（2027-01 起）**：门槛与评估方法已写入 `docs/takeover-gate-design-20261207.md`；当前明确“未达到门槛”，不接真实账户、不实现真实下单。
