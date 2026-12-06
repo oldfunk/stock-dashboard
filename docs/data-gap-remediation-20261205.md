@@ -92,6 +92,14 @@
 - **临时补丁**：必须标记为债务、写到期/责任人；到期自动回到硬门禁，不能永久静默。
 - **数据模型优先**：能通过字段/表表达的状态（`sector_source/level`、`expected_no_kline`、`roe_unavailable_reason`）不要用散落的 if 表达。
 
-## 7. 与子项目协作
+## 7. 执行结果（2026-12-06）
+
+- **P0 完成**：`expected_no_kline` **17 只**（13 无 K 线 + 4 stale），有 reason/source/until；Q0/金丝雀接入，`stale_by_prefix={}`。
+- **P1 完成**：CNInfo 行业回填 **274/275**（920305 停牌为空），BJ 覆盖 **320/321**；全市场 `sector_null` 280→**6**；不覆盖 S8/SW `sector`。
+- **P2 完成**：688520 `roe_unavailable_reason` 已写“负权益/不可比”；2026-10 `known_data_gaps` 已登记；成交量实测为“股”，新浪 volume 直接写入并回填 305 只。
+- **P3 完成**：`b3_full_market_review.py --strict` **PASS**；`daily_close/financial` 各前缀 100%，K 线缺口全部在 allowlist 内。
+- 运维：源探针/板块金丝雀/cron 13 条持续跑；allowlist 到期自动复检。
+
+## 8. 与子项目协作
 
 子项目的 `release-gate` / `verify-instance` / `daily-check` / `ops check` 已经证明“明确预期状态 + 端到端验收 + allowlist”有效。母项目可直接复用这套模式，但数据源探针/行业适配器属于母项目侧，避免重复建设；如果子项目已有行业/数据覆盖适配器，按只读契约接入，不复制第二套口径。
