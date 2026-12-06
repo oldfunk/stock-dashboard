@@ -48,15 +48,24 @@ def collect(days: int = 10) -> dict:
             "AND (SELECT MAX(k.trade_date) FROM kline_daily k "
             "     WHERE k.code=s.code) < date(?, '-30 days') ORDER BY s.code",
             (latest_k,))] if latest_k else []
-        open_dates = [r["trade_date"] for r in conn.execute(
+        all_open_dates = [r["trade_date"] for r in conn.execute(
             "SELECT trade_date FROM trading_calendar WHERE market_id='CN' "
             "AND is_open=1 AND trade_date <= date('now') "
             "ORDER BY trade_date DESC LIMIT ?", (int(days),))]
+        # daily_close 是 2026-10-30 才建立的表；更早的交易日不是“覆盖缺口”，
+        # 不能拿 0/5527 去算 60 日覆盖率（会假红）。只统计表建立后的日期。
+        inception = conn.execute(
+            "SELECT MIN(trade_date) d FROM daily_close").fetchone()["d"]
+        pre_inception = [d for d in all_open_dates if inception and d < inception]
+        open_dates = [d for d in all_open_dates if not inception or d >= inception]
         counts = {r["trade_date"]: int(r["n"]) for r in conn.execute(
             "SELECT trade_date, COUNT(DISTINCT code) n FROM daily_close "
             "WHERE trade_date IN (%s) GROUP BY trade_date"
             % ",".join("?" * len(open_dates)), open_dates)} if open_dates else {}
         gaps = daily_gaps(open_dates, counts, active, 0.98)
+        covered = sum(counts.values())
+        possible = len(open_dates) * active
+        coverage = (covered / possible) if possible else None
 
         states = []
         for r in conn.execute(
@@ -98,7 +107,9 @@ def collect(days: int = 10) -> dict:
             "months": month_range(start, end) if start else [],
         },
         "daily_close": {"expect": active, "gaps": gaps,
-                        "checked": open_dates},
+                        "checked": open_dates, "inception": inception,
+                        "pre_inception": len(pre_inception),
+                        "coverage": coverage},
         "kline": {"active": active, "missing": kline_missing,
                   "latest": latest_k, "latest_count": latest_count,
                   "stale_30": stale_30},
@@ -135,6 +146,13 @@ def render(rep: dict) -> str:
         if gap.get("start_date", "")[:7] in (m["missing_both"] or []):
             lines.append(f"- 已知缺口 {key}：{gap.get('reason')}（不重建）")
     lines += ["", "## 2. daily_close 覆盖"]
+    dc = rep["daily_close"]
+    if dc.get("inception"):
+        lines.append(f"- 统计起点 {dc['inception']}；更早 "
+                     f"{dc.get('pre_inception', 0)} 个交易日表未建立，不计入。")
+        if dc.get("coverage") is not None:
+            lines.append(f"- 建表以来覆盖率 **{_pct(dc['coverage'])}**"
+                         f"（{len(dc['checked'])} 个交易日）。")
     if rep["daily_close"]["gaps"]:
         for g in rep["daily_close"]["gaps"]:
             lines.append(f"- {g['date']}：{g['rows']}/{g['expect']}"
