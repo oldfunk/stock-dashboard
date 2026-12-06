@@ -28,6 +28,7 @@
 - **4 只 stale**：002717/301139/688121/688496，同样在 allowlist。
 - **sector**：275 只 BJ 用 CNInfo `stock_profile_cninfo` 补 `sector_csrc`（274/275 成功，920305 停牌为空），不覆盖 S8/SW `sector`；全市场 sector 缺失降到 6。
 - **688520**：`roe_5y_avg=NULL`，`roe_unavailable_reason` 已写明“近5年无ROE；10年均值-207.26%（负权益/亏损，ROE 不可比）”，不插值。
+- **成交量**：库内为“股”（`amount/volume≈close`）；BJ 12-04 `volume` **320/320**，新浪直接写入，不做 /100。
 - **2026-10**：`known_data_gaps` 已登记，报告标注“不重建”。
 
 ## 3. 历史深度（不追全量）

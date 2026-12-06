@@ -96,7 +96,7 @@
 
 - **P0 完成**：`expected_no_kline` **17 只**（13 无 K 线 + 4 stale），有 reason/source/until；Q0/金丝雀接入，`stale_by_prefix={}`。
 - **P1 完成**：CNInfo 行业回填 **274/275**（920305 停牌为空），BJ 覆盖 **320/321**；全市场 `sector_null` 280→**6**；不覆盖 S8/SW `sector`。
-- **P2 完成**：688520 `roe_unavailable_reason` 已写“负权益/不可比”；2026-10 `known_data_gaps` 已登记；成交量实测为“股”，新浪 volume 直接写入并回填 305 只。
+- **P2 完成**：688520 `roe_unavailable_reason` 已写“负权益/不可比”；2026-10 `known_data_gaps` 已登记；成交量实测为“股”，新浪 volume 直接写入，BJ 12-04 `volume` **320/320**。
 - **P3 完成**：`b3_full_market_review.py --strict` **PASS**；`daily_close/financial` 各前缀 100%，K 线缺口全部在 allowlist 内。
 - 运维：源探针/板块金丝雀/cron 13 条持续跑；allowlist 到期自动复检。
 
