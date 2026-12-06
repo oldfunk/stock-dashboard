@@ -99,8 +99,11 @@ def check_plan(paper, d: str, latest: str) -> tuple[dict, list, list]:
         failures.append(f"plan 有 rejected actions: {plan['rejected']}")
     f = data.get("freshness") or {}
     if f.get("required") and f.get("required") != latest:
-        warnings.append(f"plan required {f['required']} != latest {latest}"
-                        "（周末补计划常见，执行器不依赖该字段）")
+        # 周末补计划时 required=周末、asof=周五，是预期；只记录，不按 WARN
+        # 处理，否则 --strict 每天 08:20 都会红。硬校验是 asof == latest。
+        plan.setdefault("notes", []).append(
+            f"required {f['required']} != latest {latest}"
+            "（周末补计划常见，执行器不依赖该字段）")
     af, aw = check_actions(paper, plan["actions"])
     failures += af
     warnings += aw
@@ -211,13 +214,16 @@ def main(argv=None) -> int:
             print(f"- plan #{report['plan'].get('id')} "
                   f"{report['plan'].get('status')} asof={report['plan'].get('asof')} "
                   f"actions={len(report['plan'].get('actions') or [])}")
+            for n in (report["plan"].get("notes") or []):
+                print(f"  note: {n}")
         print(f"- cash={cash:.2f} positions={len(pos)} "
               f"pending_orders={len(pending)} health={report.get('paper_health')}")
         for w in warnings:
             print(f"! {w}")
         for f in failures:
             print(f"x {f}")
-        print("结论:", "FAIL" if failures else "PASS")
+        print("结论:", "FAIL" if failures else (
+            "WARN" if (args.strict and warnings) else "PASS"))
     return 1 if (failures or (args.strict and warnings)) else 0
 
 

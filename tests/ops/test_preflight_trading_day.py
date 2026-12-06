@@ -38,7 +38,9 @@ def test_preflight_accepts_valid_sell(tmp_path):
     conn.close()
     assert failures == []
     assert plan["id"] == 29
-    assert warnings  # required 12-05 是周末，只告警
+    # required 12-05 是周末补计划，只记 note；--strict 不应因此失败
+    assert warnings == []
+    assert plan.get("notes")
 
 
 def test_preflight_rejects_sell_over_available(tmp_path):
