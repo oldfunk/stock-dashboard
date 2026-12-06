@@ -74,7 +74,7 @@ python scripts/preflight_trading_day.py --strict
 - `10 8 * * 1-5`：板块金丝雀 → `logs/ops_canary.log`
 - `20 8 * * 1-5`：开盘前预检（计划/持仓/服务/cron）→ `logs/preflight.log`
 - `30 8 * * 6`：源能力探针 → `logs/ops_probe.log`
-- `15 21 * * *`：母库 SQLite 备份 + integrity + 保留 14 份 → `logs/backup_mother.log`
+- `15 21 * * *`：母库 SQLite 备份 + integrity + 保留 14 份 → `logs/backup_mother.log`（实测 3.6G/份，磁盘 350G 可用）
 
 改 crontab 后必须跑 `bash scripts/install_mother_agent_cron.sh --check`。
 
