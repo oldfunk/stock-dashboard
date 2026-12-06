@@ -63,15 +63,20 @@ LINES=(
     "20 8 * * 1-5 $PREFLIGHT_CMD"
     "30 8 * * 6 $OPS_PROBE_CMD"
 )
-# 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装
+# 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装。
+# 顺序必须与 LINES 一一对应（2026-12-07 曾有 ops 三行错位，导致 probe 重复、
+# preflight 漏装；preflight 预检把它抓出来了）。
 KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "45,50,55 17 * * 1-5 cd $PT" "*/5 18-20 * * 1-5 cd $PT"
       "calendar sync --json >> logs/calendar.log"
       "50 15 * * 1-5 bash" "40 20 * * 1-5 bash"
       "nav_close_mother.py" "refresh_benchmarks.py"
       "5 17 * * 1-5 cd" "35 17 * * 1-5 cd"
       "minute_sync_mother.sh"
-      "ops_board_canary.py" "ops_source_probe.py"
-      "preflight_trading_day.py")
+      "ops_board_canary.py" "preflight_trading_day.py" "ops_source_probe.py")
+if [ "${#LINES[@]}" -ne "${#KEYS[@]}" ]; then
+    echo "!! LINES/KEYS 数量不一致：${#LINES[@]} vs ${#KEYS[@]}"
+    exit 2
+fi
 
 cur="$(crontab -l 2>/dev/null || true)"
 missing=()
