@@ -13,6 +13,7 @@
 - **Q1 单只边界修正（2026-12-05）**：`sina_price.fetch_kline_sina_adjusted` 删除“北交所整体不支持”守卫，改为单只 `JSONDecodeError` 才 `SourceUnsupportedError`（只试一次、不写进度）；920156 正常双拉，920305 单只跳过。行业源复核：新浪 S8 2993 只/74 只 BJ，申万 0 BJ，东财/雪球不可用；275 只 BJ `sector` NULL 是源覆盖缺口，Q0 以 warning 暴露，不插值。
 - **结构性修复 S1（2026-12-05）**：新增 `src/data_source_policy.py`，把“市场 -> 有序源链”集中为单一事实源；`fetch_kline_data` 不再按市场写 if，测试/运维探针共用同一链。后续每个缺口按 `docs/data-gap-remediation-20261205.md` §6 的类级/契约/可观测原则做，不再只补眼下实例。
 - **交易日前夜预检（2026-12-07）**：`scripts/preflight_trading_day.py` 已部署，08:20 cron 自动跑；自检发现并修复 cron LINES/KEYS 错位（probe 重复、preflight 漏装）和周末 required 的 strict 误红。2026-12-07 plan #29 pending（卖 000848 200，available 200），预检 **PASS**；cron 14 条。
+- **Q2 R5 研究页（2026-12-07）**：新增 `/research` 五块只读视图（市场状态/假设/实验/策略与部署/决策），空值统一“暂无记录”，证据链按 假设→实验→结果→策略→部署→归因→决策；新增 2 条 Web 测试。
 - **Q1 验收/Q3 审计/Q5 设计（2026-12-07）**：Q1 通过（`docs/q1-acceptance-20261207.md`）：A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、financial 5527/5527、BJ 行业 320/321、B3 PASS；G1 PASS。Q3 只读审计（`docs/paper-discipline-audit-20261207.md`）账本/备份/ops/m3 无红。Q5 接管门槛（`docs/takeover-gate-design-20261207.md`）当前未达标，不接真实账户。
 - **结构性修复 S2-S5（2026-12-06）**：`expected_no_kline` **17 只**（13 无 K 线 + 4 stale，有来源/到期日）/`known_data_gaps`；`sector_csrc/source/level` + CNInfo（274/275 回填，BJ 覆盖 **320/321**，不覆盖 S8/SW `sector`）；688520 `roe_unavailable_reason` 已写；BJ 成交量口径确认为“股”，`volume` **320/320**；B3 全市场复核 **PASS**；Q0 `sector_null` 280→**6**、`stale_by_prefix={}`、`dc_missing_by_prefix={}`；gate 母 **1658** / vendor **1171**。
 - **运维补强（2026-12-05/06）**：新增 `scripts/ops_source_probe.py`（每周多板块源能力矩阵）、`scripts/ops_board_canary.py`（每板块数据金丝雀）与 `scripts/preflight_trading_day.py`（开盘前计划/持仓/服务预检），cron 由 11 条增至 **14 条**（备份 `~/crontab-backup-20261205-212901.txt`）；Q0 增加 `daily_close`/`sector` 前缀缺口；文档 `docs/ops-data-sources.md`。实测：源探针 `--strict` **PASS**（920305 unsupported、`index_sina/sh000922` stale 到 2019、`index_tx/sh000922` 12-04）；板块金丝雀 `--strict` **PASS**（5 板块，pipeline 12-04/screening 20/daily_close 5527）；Q0 `dc_missing_by_prefix={}`。
@@ -28,7 +29,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1661** / vendor **1171**（代码 `83942d5`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1663** / vendor **1171**（代码 `14cd7e8`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检 + R5 研究页 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
