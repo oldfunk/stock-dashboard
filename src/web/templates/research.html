@@ -96,6 +96,16 @@
             <td>{{ e.get('verdict') or '-' }}</td></tr>
         {% endfor %}
         </tbody></table>
+        {% for e in experiments %}
+            {% set rs = (results or {}).get(e.get('id')) %}
+            {% if rs %}
+            <div class="note"><strong>{{ e.get('id') }}</strong> 结果：
+                {% for r in rs %}{{ r.get('metric') }}={{ r.get('value') }}
+                {% if r.get('sample_size') is not none %}(n={{ r.get('sample_size') }}){% endif %}
+                {% if not loop.last %} · {% endif %}{% endfor %}
+            </div>
+            {% endif %}
+        {% endfor %}
         {% else %}<div class="empty">暂无实验。</div>{% endif %}
     </section>
 

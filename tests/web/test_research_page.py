@@ -18,6 +18,9 @@ def client(tmp_path, monkeypatch):
                            "data_snapshot_id": "DS-T1", "code_commit": "abc",
                            "config_hash": "h", "plan": {},
                            "created_at": "2026-11-01T00:00:00"})
+    dao.insert_result({"id": "R-T1", "experiment_id": "E-T1",
+                       "metric": "excess", "value": 1.0, "sample_size": 30,
+                       "created_at": "2026-11-01T00:00:00"})
     monkeypatch.setattr("src.scheduler.MarketScheduler.start", lambda self: None)
     monkeypatch.setattr("src.scheduler.MarketScheduler.stop", lambda self: None)
     monkeypatch.setattr("src.config.start_config_watcher", lambda *a, **k: None)
@@ -33,6 +36,7 @@ def test_research_page_renders_five_blocks(client):
     for block in ("市场状态", "假设", "实验", "策略与部署", "决策"):
         assert block in text
     assert "H-T1" in text and "E-T1" in text
+    assert "excess=1.0" in text
     assert "暂无决策记录" in text
 
 

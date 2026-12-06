@@ -2186,6 +2186,8 @@ async def research_page(request: Request):
     states = dao.list_market_states(limit=10)
     hypotheses = dao.list_hypotheses(limit=20)
     experiments = dao.list_experiments(limit=20)
+    results = {e.get("id"): dao.list_results(e.get("id"))
+               for e in experiments if e.get("id")}
     strategies = dao.list_strategies(limit=20)
     deployments = dao.list_deployments(limit=20)
     decisions = dao.list_decisions(limit=20)
@@ -2195,6 +2197,7 @@ async def research_page(request: Request):
         "states": states,
         "hypotheses": hypotheses,
         "experiments": experiments,
+        "results": results,
         "strategies": strategies,
         "deployments": deployments,
         "decisions": decisions,
