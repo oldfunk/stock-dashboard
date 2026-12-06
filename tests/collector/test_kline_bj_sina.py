@@ -41,7 +41,8 @@ def test_bj_qfq_falls_back_to_sina_three_columns(monkeypatch):
     assert rows[-1]["close"] == 30.0
     assert rows[-1]["close_raw"] == 30.0
     assert rows[-1]["close_adj"] == 300.0
-    assert rows[-1]["volume"] is None
+    # 新浪 volume 与库内同为“股”，直接保留（2026-12-06 实测 amount/volume≈close）
+    assert rows[-1]["volume"] == 100
 
 
 def test_bj_non_qfq_uses_sina_single_pull(monkeypatch):

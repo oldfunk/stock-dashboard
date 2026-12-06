@@ -1703,8 +1703,9 @@ def _fetch_kline_sina(code: str, start_str: str, end_str: str,
             "close": close,
             "high": safe_float(row.get("high")),
             "low": safe_float(row.get("low")),
-            # 新浪 volume 是股、东财是手；不混单位，成交量留空，金额保留。
-            "volume": None,
+            # 2026-12-06 实测：库内 volume 是股（amount/volume≈close，
+            # 如 002843 15.76≈16.24）；新浪 volume 同为股，直接写入，不 /100。
+            "volume": safe_float(row.get("volume")),
             "amount": safe_float(row.get("amount")),
             "turnover": None,
             "shares": safe_float(row.get("outstanding_share")),
