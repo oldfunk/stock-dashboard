@@ -26,7 +26,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1658** / vendor **1171**（代码 `4ff08c1`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1661** / vendor **1171**（代码 `9bcf40d`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检 + v0.12.20）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
