@@ -13,6 +13,7 @@
 - **Q1 单只边界修正（2026-12-05）**：`sina_price.fetch_kline_sina_adjusted` 删除“北交所整体不支持”守卫，改为单只 `JSONDecodeError` 才 `SourceUnsupportedError`（只试一次、不写进度）；920156 正常双拉，920305 单只跳过。行业源复核：新浪 S8 2993 只/74 只 BJ，申万 0 BJ，东财/雪球不可用；275 只 BJ `sector` NULL 是源覆盖缺口，Q0 以 warning 暴露，不插值。
 - **结构性修复 S1（2026-12-05）**：新增 `src/data_source_policy.py`，把“市场 -> 有序源链”集中为单一事实源；`fetch_kline_data` 不再按市场写 if，测试/运维探针共用同一链。后续每个缺口按 `docs/data-gap-remediation-20261205.md` §6 的类级/契约/可观测原则做，不再只补眼下实例。
 - **交易日前夜预检（2026-12-07）**：`scripts/preflight_trading_day.py` 已部署，08:20 cron 自动跑；自检发现并修复 cron LINES/KEYS 错位（probe 重复、preflight 漏装）和周末 required 的 strict 误红。2026-12-07 plan #29 pending（卖 000848 200，available 200），预检 **PASS**；cron 14 条。
+- **Q1 验收/Q3 审计/Q5 设计（2026-12-07）**：Q1 通过（`docs/q1-acceptance-20261207.md`）：A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、financial 5527/5527、BJ 行业 320/321、B3 PASS；G1 PASS。Q3 只读审计（`docs/paper-discipline-audit-20261207.md`）账本/备份/ops/m3 无红。Q5 接管门槛（`docs/takeover-gate-design-20261207.md`）当前未达标，不接真实账户。
 - **结构性修复 S2-S5（2026-12-06）**：`expected_no_kline` **17 只**（13 无 K 线 + 4 stale，有来源/到期日）/`known_data_gaps`；`sector_csrc/source/level` + CNInfo（274/275 回填，BJ 覆盖 **320/321**，不覆盖 S8/SW `sector`）；688520 `roe_unavailable_reason` 已写；BJ 成交量口径确认为“股”，`volume` **320/320**；B3 全市场复核 **PASS**；Q0 `sector_null` 280→**6**、`stale_by_prefix={}`、`dc_missing_by_prefix={}`；gate 母 **1658** / vendor **1171**。
 - **运维补强（2026-12-05/06）**：新增 `scripts/ops_source_probe.py`（每周多板块源能力矩阵）、`scripts/ops_board_canary.py`（每板块数据金丝雀）与 `scripts/preflight_trading_day.py`（开盘前计划/持仓/服务预检），cron 由 11 条增至 **14 条**（备份 `~/crontab-backup-20261205-212901.txt`）；Q0 增加 `daily_close`/`sector` 前缀缺口；文档 `docs/ops-data-sources.md`。实测：源探针 `--strict` **PASS**（920305 unsupported、`index_sina/sh000922` stale 到 2019、`index_tx/sh000922` 12-04）；板块金丝雀 `--strict` **PASS**（5 板块，pipeline 12-04/screening 20/daily_close 5527）；Q0 `dc_missing_by_prefix={}`。
 - **Q1 防回归（2026-12-05）**：Q0 增加前缀级系统性缺口守卫（某前缀 K 线 stale>=10 或 `financial_summary` 缺失>=10 直接 FAIL）；周维护在 `refresh_outcomes` 后全量 `rebuild_financial_summaries(None)`，防止非候选/北交所 summary 长期缺失。
@@ -154,11 +155,11 @@
 3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
-6. **Q1 数据可信（12/01–12/19）**：按 `docs/q1-data-baseline-20261205.md` 和 `docs/data-gap-remediation-20261205.md` 执行：P0 先确认 5 只停牌/退市并建 `expected_no_kline` allowlist；P1 用 CNInfo `stock_profile_cninfo` 给 275 只 BJ 补 `sector_csrc`（实测 12/12 样本有行业），不覆盖现有 S8/SW `sector`；P2 处理 688520 负 ROE 说明、2026-10 缺口标注、BJ 成交量口径；P3 做 B3 全市场复核。K 线/财务已完成；13 只无 K 线是退市/停牌，不补假数据；2026-10 不重建。
+6. **Q1 数据可信（已完成 2026-12-07）**：见 `docs/q1-acceptance-20261207.md`。A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、财务 5527/5527、BJ 行业 320/321、B3 PASS；13 无 K 线 + 4 stale 全在 17 只 allowlist，2026-10 已登记不重建。G1 PASS，Q2（12/08 起）可进入。
 7. **Q2 分析与研究（12/08–12/26）**：F5 标注集、R4/R5、H-001/H-002、R6 一条完整链。
 8. **Q3 纸盘纪律（12/15–01/09）**：C0 dry-run、执行质量、风险预算、B1 收官；仍不接真实账户。
 9. **Q4 产品收尾（12/22–01/23）**：日报/周报/巡检/备份、v2.3/v2.4。
-10. **Q5 接管设计（2027-01 起）**：只写门槛与评估方法，不实现真实下单；第二个子项目/分支届时另立项。
+10. **Q5 接管设计（2027-01 起）**：门槛与评估方法已写入 `docs/takeover-gate-design-20261207.md`；当前明确“未达到门槛”，不接真实账户、不实现真实下单。
 11. **批21 验收 / 批18-a 派工 / Qoder 两个连带项**（与主线无冲突时做）。
 
 ## 已知隐患
