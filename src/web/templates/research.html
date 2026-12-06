@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-color-scheme="cn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ page_title }} - 研究</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg:#f8f9fa; --card:#fff; --line:#e0e3e7; --text:#1a1c1e;
+                --muted:#5f6368; --faint:#9aa0a6; --accent:#1a73e8; }
+        * { box-sizing:border-box; }
+        body { margin:0; background:var(--bg); color:var(--text);
+               font-family:'Inter','Noto Sans SC',sans-serif; font-size:14px; line-height:1.55; }
+        a { color:var(--accent); text-decoration:none; }
+        a:hover { text-decoration:underline; }
+        .wrap { max-width:1180px; margin:0 auto; padding:26px 22px 60px; }
+        .top { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
+               align-items:baseline; margin-bottom:6px; }
+        h1 { font-size:22px; margin:0; font-weight:600; }
+        .sub { color:var(--muted); font-size:13px; }
+        .nav { display:flex; gap:14px; font-size:13px; flex-wrap:wrap; }
+        .cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+                 gap:10px; margin:18px 0; }
+        .card { background:var(--card); border:1px solid var(--line);
+                border-radius:8px; padding:12px 14px; }
+        .card .k { color:var(--muted); font-size:12px; }
+        .card .v { font-size:22px; font-weight:600; margin-top:2px; }
+        section { background:var(--card); border:1px solid var(--line);
+                  border-radius:8px; padding:14px 16px; margin:14px 0; }
+        h2 { font-size:16px; margin:0 0 10px; font-weight:600; }
+        table { width:100%; border-collapse:collapse; font-size:13px; }
+        th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line);
+                vertical-align:top; }
+        th { color:var(--muted); font-weight:500; background:#fafbfc; }
+        .empty { color:var(--faint); font-size:13px; padding:6px 0; }
+        .tag { display:inline-block; padding:1px 8px; border-radius:999px;
+               border:1px solid var(--line); color:var(--muted); font-size:11px; }
+        .note { color:var(--faint); font-size:12px; margin-top:8px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="top">
+        <div>
+            <h1>研究</h1>
+            <div class="sub">只读 · 市场状态 / 假设 / 实验 / 策略 / 决策；空值表示“暂无记录”，不是 0 或正常。</div>
+        </div>
+        <div class="nav">
+            <a href="/">首页</a><a href="/outcomes">信号验证</a>
+            <a href="/performance">绩效</a><a href="/news">笔记</a>
+            <a href="/paper">纸盘</a>
+        </div>
+    </div>
+
+    <div class="cards">
+        <div class="card"><div class="k">市场状态</div><div class="v">{{ states|length }}</div></div>
+        <div class="card"><div class="k">假设</div><div class="v">{{ hypotheses|length }}</div></div>
+        <div class="card"><div class="k">实验</div><div class="v">{{ experiments|length }}</div></div>
+        <div class="card"><div class="k">策略/部署</div><div class="v">{{ strategies|length }}/{{ deployments|length }}</div></div>
+        <div class="card"><div class="k">决策</div><div class="v">{{ decisions|length }}</div></div>
+    </div>
+
+    <section>
+        <h2>1. 市场状态</h2>
+        {% if states %}
+        <table><thead><tr><th>日期</th><th>regime</th><th>status</th><th>coverage</th></tr></thead><tbody>
+        {% for s in states %}
+        <tr><td>{{ s.get('trade_date') }}</td><td>{{ s.get('regime') or '-' }}</td>
+            <td><span class="tag">{{ s.get('status') or '-' }}</span></td>
+            <td>{{ '%.3f'|format(s.get('coverage')) if s.get('coverage') is not none else '-' }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无市场状态记录。</div>{% endif %}
+    </section>
+
+    <section>
+        <h2>2. 假设</h2>
+        {% if hypotheses %}
+        <table><thead><tr><th>ID</th><th>陈述</th><th>状态</th><th>复核日</th></tr></thead><tbody>
+        {% for h in hypotheses %}
+        <tr><td>{{ h.get('id') }}</td><td>{{ (h.get('statement') or '')[:120] }}</td>
+            <td><span class="tag">{{ h.get('status') or '-' }}</span></td>
+            <td>{{ h.get('review_date') or '-' }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无假设。</div>{% endif %}
+    </section>
+
+    <section>
+        <h2>3. 实验</h2>
+        {% if experiments %}
+        <table><thead><tr><th>ID</th><th>假设</th><th>状态</th><th>verdict</th></tr></thead><tbody>
+        {% for e in experiments %}
+        <tr><td>{{ e.get('id') }}</td><td>{{ e.get('hypothesis_id') or '-' }}</td>
+            <td><span class="tag">{{ e.get('status') or '-' }}</span></td>
+            <td>{{ e.get('verdict') or '-' }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无实验。</div>{% endif %}
+    </section>
+
+    <section>
+        <h2>4. 策略与部署</h2>
+        {% if strategies %}
+        <table><thead><tr><th>策略</th><th>名称</th><th>状态</th></tr></thead><tbody>
+        {% for s in strategies %}
+        <tr><td>{{ s.get('id') }}</td><td>{{ s.get('name') or '-' }}</td>
+            <td><span class="tag">{{ s.get('status') or '-' }}</span></td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无策略版本。</div>{% endif %}
+        {% if deployments %}
+        <table style="margin-top:10px"><thead><tr><th>部署</th><th>策略</th><th>mode</th><th>状态</th></tr></thead><tbody>
+        {% for d in deployments %}
+        <tr><td>{{ d.get('id') }}</td><td>{{ d.get('strategy_id') or '-' }}</td>
+            <td>{{ d.get('mode') or '-' }}</td><td><span class="tag">{{ d.get('status') or '-' }}</span></td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% endif %}
+    </section>
+
+    <section>
+        <h2>5. 决策</h2>
+        {% if decisions %}
+        <table><thead><tr><th>ID</th><th>日期</th><th>类型</th><th>目标</th><th>状态</th></tr></thead><tbody>
+        {% for d in decisions %}
+        <tr><td>{{ d.get('id') }}</td><td>{{ d.get('decision_date') or '-' }}</td>
+            <td>{{ d.get('type') or '-' }}</td><td>{{ d.get('target') or '-' }}</td>
+            <td><span class="tag">{{ d.get('status') or '-' }}</span></td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无决策记录。</div>{% endif %}
+        <div class="note">证据链：假设 → 实验 → 结果 → 策略 → 部署 → 归因 → 决策；空值不补 0。</div>
+    </section>
+</div>
+</body>
+</html>

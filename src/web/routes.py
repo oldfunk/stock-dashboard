@@ -2177,6 +2177,30 @@ async def watchlist_detail(request: Request, code: str):
     })
 
 
+@app.get("/research", response_class=HTMLResponse)
+async def research_page(request: Request):
+    """R5 研究页：市场状态/假设/实验/策略/决策 五块只读视图。"""
+    from src.research.dao import ResearchDAO
+    dao = ResearchDAO()
+    config = load_config()
+    states = dao.list_market_states(limit=10)
+    hypotheses = dao.list_hypotheses(limit=20)
+    experiments = dao.list_experiments(limit=20)
+    strategies = dao.list_strategies(limit=20)
+    deployments = dao.list_deployments(limit=20)
+    decisions = dao.list_decisions(limit=20)
+    return templates.TemplateResponse(request, "research.html", {
+        "request": request,
+        "page_title": config.get('web', {}).get('page_title', '价值投资选股看板'),
+        "states": states,
+        "hypotheses": hypotheses,
+        "experiments": experiments,
+        "strategies": strategies,
+        "deployments": deployments,
+        "decisions": decisions,
+    })
+
+
 @app.get("/outcomes", response_class=HTMLResponse)
 async def outcomes_page(request: Request, benchmark: str = "sh000300",
                        horizon: int = 60):
