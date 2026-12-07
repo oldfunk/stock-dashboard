@@ -56,6 +56,7 @@
 | `no-data-inventory.md` | no_data 归因清单（10-30 快照 + 11-19 复核节） |
 | `field-coverage.md` | 字段覆盖率（10-30 快照） |
 | `automation-audit.md` | 自动化链路审计（10-26） |
+| `candidate-pool-design-review-20261207.md` | 候选池/分析池 20 上限、漏斗台账、首页 40+ 并集与 `analysis_date` 漂移的设计复核（2026-12-07 快照） |
 | `audit-20261026.md` / `audit-20261027-hermes.md` / `audit-20261103-hermes.md` / `audit-20261104-hermes.md` | 各轮代码/交付审计 |
 | `u-review-20261103.md` | U 系列验收复核 |
 | `em-deep-field-gap-20261112.md` | EM 深层字段缺口的取证 |
