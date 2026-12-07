@@ -36,3 +36,15 @@
 - 先做“新实验复制快照”，不改历史结果；
 - 等 R6 新链跑通，再把 Q2 的“可复现”门槛写进 roadmap；
 - 不在交易前夜改生产数据/实验状态。
+
+## 6. 实现清单（2026-12-07 设计，未落地）
+
+当前代码事实：`src/research/snapshot.py::create_snapshot` 只写 `manifest.json`（行数/日期/列哈希），`verify_snapshot` 拿生产库重算；`src/research/parquet.py` 已有 `export_snapshot` + `SnapshotReader`（Parquet + sha256），但实验 runner 没走它。下一步按顺序做，**不要半实现**：
+
+1. `create_snapshot` 增加不可变副本：优先复用 `parquet.export_snapshot`（DuckDB 已在生产），把实验用表导出到 `data/snapshots/<id>/parquet/`；manifest 增记 `data_copy`（类型、路径、每文件 sha256、总大小）。
+2. `verify_snapshot` 优先校验副本（sha256 + 行数），副本缺失才回退旧 manifest 统计；旧实验因此仍 blocked，不伪装 ok。
+3. `run_experiment` / `sensitivity` 用副本读数据：把 `_load_outcomes` / `_load_close_series` / `_load_features` 的 SQL 收到一个只读仓储（`ParquetResearchRepository` 或只读 SQLite 副本），不直接读生产库；结果表带 `snapshot_id` + `snapshot_sha256`。
+4. 保留策略：默认保留最近 10 份；删除前查 `research_experiment.data_snapshot_id`，被引用不删。
+5. 验收：新建 E-H003 后 `research_snapshot_audit --strict` 为 ok；从 E-H003 重跑核心指标一致（1e-6）；生产库变化不影响副本；历史 4 个实验仍 blocked。
+
+风险：`create_snapshot` 被多个测试直接调用，自动导出 Parquet 会让单测依赖 duckdb/sqlite 扩展；实现时给测试留 `copy=False` 或注入 fake exporter，避免把单测变成网络/大依赖测试。
