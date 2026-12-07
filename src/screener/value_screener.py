@@ -628,6 +628,10 @@ class ValueScreener:
                 score = self.calculate_score(c)
                 scored.append(self._build_row(c, run_id, run_date, reasons, score))
             scored.sort(key=lambda x: x['score'], reverse=True)
+            # 漏斗可观测（2026-12-07）：截断前的 7 门通过数必须可见，否则
+            # “820 -> 20” 会把 21+ 的通过者藏起来（无台账问题的第一层）。
+            logger.info(
+                f"[筛选] 7门通过 {len(scored)} 只，取 Top{self._max_n()} 保存/分析")
             return scored[:self._max_n()]
 
         if strategies is None:
@@ -653,6 +657,8 @@ class ValueScreener:
                     reasons + [f'策略{name}:{r}' for r in strat_reasons],
                     score, strategy_tags=[]))
             pool.sort(key=lambda x: x['score'], reverse=True)
+            logger.info(
+                f"[筛选] 策略{name} 通过 {len(pool)} 只，取 Top{self._max_n()}")
             pool = pool[:self._max_n()]
             pools[name] = pool
             for row in pool:
@@ -694,6 +700,7 @@ def run_screener(config: dict, candidates: list[dict],
                 if prev is None or row['score'] > prev['score']:
                     merged[row['code']] = row
         top_n = sorted(merged.values(), key=lambda x: x['score'], reverse=True)
+        logger.info(f"[筛选] 多策略并集 {len(top_n)} 只（当前未做最终截断）")
     else:
         top_n = scored
 
