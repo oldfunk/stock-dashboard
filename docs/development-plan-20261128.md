@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.33**（2026-12-07；G4-5 启动加固 + G3-1b 成交策略归属） |
-| 测试 | **1209 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.33（收盘后部署+verify），release-gate GO |
+| 版本 | **v0.12.34**（2026-12-08；计划摘要与 actions 一致性） |
+| 测试 | **1210 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.34（部署后补 verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -100,6 +100,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | G3-3 | done | qfq 一致性策略 | v0.12.31 定稿 `docs/data-caliber.md`：**保留双源 + 门禁 + parity 隔离**；`data qfq-check` 进发布/研究前置；不强制单一源 |
 | G3-4 | pending | 母库历史 NAV 缺口（C5） | 跟母侧 issue #7；子项目只记录、不插值、不编造；若提供 `daily_close` 接口只做只读适配 |
 | G3-5 | pending | 分钟历史 ≥20 天后的真实 walkforward | 当前生产分钟库存 15 天；积累到 20 天后用真实数据补跑 `strategy research` 日内样本外，替换“合成快照”证据 |
+| G3-6 | done | AI 计划摘要一致性 | v0.12.34：摘要声称买/卖的 6 位代码必须在 actions 中有同方向动作；不一致降级确定性摘要并写 `summary_meta`；不改交易 |
 
 ### G4 — 运维与安全收尾（P1/P2）
 

@@ -2509,4 +2509,18 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     条件单/ rqalpha 意图全链路写入；`strategy_attribution` 优先 fill.strategy；
   - 新增 `test_startup_hardening_t3.py` 4 项、策略归属 3 项；修正
     `test_schedule` 子进程显式绝对 DB；
-  - 全量 **1209 passed / 13 skipped**；发布 v0.12.33；收盘后部署。
+  - 全量 **1209 passed / 13 skipped**；发布 v0.12.33；收盘后部署；
+  - :8080 已部署 v0.12.33：release-gate **GO**（1209 passed / 13 skipped），
+    verify-instance **PASS**（次日开盘前 2 WARN）；
+  - :8081 已 vendor v0.12.33（母本地 commit `3662ec0`）：m3 **red=0**、
+    ops 0 red、verify-instance **PASS**；
+  - 两份 12-08 计划（#38/#30）均无买卖动作（全 hold），重点只确认无意外下单。
+
+- [x] **T176 AI 计划摘要与 actions 一致性**（2026-12-08）：
+  - 发现 :8081 plan #30 摘要称“执行1笔买入 002215 100股”，但 actions
+    是 hold（不会下单）——旧 `summary_issues` 只校验“已成交”，计划阶段
+    的“买入”声称漏过；
+  - 新增 `plan_summary_issues` + `deterministic_plan_summary`；保存计划前
+    校验，不一致降级确定性摘要并写 `summary_meta`；
+  - 只改文案，不改 actions/orders/fills；plan #30 旧摘要保留（无资金风险）；
+  - 新增 1 项测试；全量 **1210 passed / 13 skipped**；发布 v0.12.34。

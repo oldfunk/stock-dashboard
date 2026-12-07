@@ -331,6 +331,53 @@ def summary_issues(summary: str, decided: list[dict]) -> list[str]:
     return issues
 
 
+def plan_summary_issues(summary: str, actions: list[dict]) -> list[str]:
+    """计划阶段粗校验：摘要声称买入/卖出的代码，必须有同方向的动作。
+
+    与 `summary_issues` 不同：计划阶段动作还没成交，不能要求“已成交”；
+    只要求“摘要说买/卖的标的，actions 里确实是 buy/sell”。
+    （2026-12-08 :8081 plan #30：摘要说买 002215 100 股，actions 是 hold。）
+    """
+    by_sym: dict[str, set[str]] = {}
+    for a in actions or []:
+        if not isinstance(a, dict):
+            continue
+        sym = str(a.get("symbol") or "")
+        act = str(a.get("action") or "").lower()
+        if sym and act in ("buy", "sell"):
+            by_sym.setdefault(sym, set()).add(act)
+    clauses = [c for c in _summary_clauses(summary)
+               if not any(w in c for w in _SKIP_CLAUSE_WORDS)]
+    issues: list[str] = []
+    for clause in clauses:
+        if any(w in clause for w in _BUY_CLAIM_WORDS):
+            for sym in re.findall(r"\d{6}", clause):
+                if "buy" not in by_sym.get(sym, set()):
+                    issues.append(f"摘要称买入 {sym}，但 actions 无该标的买入")
+        if any(w in clause for w in _SELL_CLAIM_WORDS):
+            for sym in re.findall(r"\d{6}", clause):
+                if "sell" not in by_sym.get(sym, set()):
+                    issues.append(f"摘要称卖出 {sym}，但 actions 无该标的卖出")
+    return issues
+
+
+def deterministic_plan_summary(actions: list[dict]) -> str:
+    """计划阶段摘要兜底：只写 actions 里真实存在的买卖，绝不写 hold。"""
+    parts = []
+    for a in actions or []:
+        if not isinstance(a, dict):
+            continue
+        act = str(a.get("action") or "").lower()
+        if act not in ("buy", "sell"):
+            continue
+        sym = str(a.get("symbol") or "")
+        vol = a.get("volume")
+        parts.append(f"{'买入' if act == 'buy' else '卖出'}{sym}"
+                     + (f" {int(vol)}股" if str(vol).isdigit() else ""))
+    return ("；".join(parts) + "；其余持有" if parts
+            else "无买卖；其余持有")[:200]
+
+
 def deterministic_summary(decided: list[dict]) -> str:
     """从最终动作/状态生成确定性摘要（返工失败时的兜底）。"""
     sells = [d for d in decided if str(d.get("action")) == "sell"]
@@ -1218,9 +1265,19 @@ class AgentTrader:
             actions_rejected.extend(_alloc_rej)
             summary = (summary + "；额度不足未执行买入："
                        + "、".join(str(a.get("symbol")) for a in _alloc_rej[:3]))[:200]
+        # 计划阶段摘要一致性（issue #11 同类）：摘要说买/卖的代码必须真有
+        # 同方向 action；否则用确定性摘要，避免“摘要说买、执行却 hold”。
+        _pissues = plan_summary_issues(summary, actions)
+        _summary_meta = {"source": "llm", "issues": [], "original": summary[:200]}
+        if _pissues:
+            logger.warning("AI plan summary mismatch，降级确定性摘要：%s", _pissues)
+            summary = deterministic_plan_summary(actions)
+            _summary_meta = {"source": "deterministic", "issues": _pissues,
+                             "original": _summary_meta["original"]}
         # 计划是给"下一个交易日开盘"用的；plan_date 已在问模型前算好。
         pid = b.broker.save_plan(plan_date, symbols,
                                  {"actions": actions, "summary": summary,
+                                  "summary_meta": _summary_meta,
                                   "actions_rejected": actions_rejected, "asof": asof,
                                   "freshness": fresh,
                                   "strategy_health": ctx.get("strategy_health"),
@@ -1239,6 +1296,7 @@ class AgentTrader:
                                            "n_conditions_rejected": len(conditions_rejected),
                                            **({"slot": slot} if slot else {})}, True,
                                {"plan_id": pid, "summary": summary,
+                                "summary_meta": _summary_meta,
                                 "freshness": fresh,
                                 "n_actions": len(actions),
                                 "n_conditions": len(conditions),
