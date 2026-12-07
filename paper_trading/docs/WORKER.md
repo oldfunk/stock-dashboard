@@ -2495,4 +2495,18 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     标注；true 时保持严格；None fail-closed；
   - `verify_all`/`daily_check`/CLI 贯通 `engine.enabled`；
   - 新增 `tests/test_m3_heartbeat_disabled.py` 2 项；全量 **1202 passed / 13 skipped**；
-  - 发布 v0.12.32；随后 vendor 到母项目并复核 :8081。
+  - 发布 v0.12.32；随后 vendor 到母项目并复核 :8081；
+  - 母项目本地 vendor commit `2d34195`，`paper-trading-parent` 重启到
+    0.12.32；修复后 m3 **red=0**（heartbeat 转 warn：不在应跳时段 +
+    engine 不适用），ops **0 red/0 warn**，verify-instance **PASS**；
+  - 已在母项目提交 issue：`oldfunk/stock-dashboard#17`（根因/证据/修复/
+    本地 commit，待母项目复核推送）。
+
+- [x] **T175 G4-5 启动加固 + G3-1b 成交策略归属**（2026-12-07）：
+  - `TradingBridge`：错 CWD 相对 DB 在包根存在时拒绝建空库；配置不存在
+    WARN/default、存在但解析失败/为空拒启动；`config_source` 进 status；
+  - `Order.strategy` + `orders/fills.strategy` 旧库幂等迁移；Agent/规则/
+    条件单/ rqalpha 意图全链路写入；`strategy_attribution` 优先 fill.strategy；
+  - 新增 `test_startup_hardening_t3.py` 4 项、策略归属 3 项；修正
+    `test_schedule` 子进程显式绝对 DB；
+  - 全量 **1209 passed / 13 skipped**；发布 v0.12.33；收盘后部署。

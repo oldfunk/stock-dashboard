@@ -420,7 +420,8 @@ class EngineRunner:
                       ref_high=float(q.get("high") or price),
                       ref_low=float(q.get("low") or price),
                       ref_volume=int(q.get("volume") or 0),
-                      ref_close=float(q.get("price") or price))
+                      ref_close=float(q.get("price") or price),
+                      strategy=f"rule:{rid}")
         if self.cfg.get("executor") in ("rq", "rqalpha"):   # rqalpha 是 G3 校验枚举值
             # M3b：撮合执行交 rq 引擎（判定仍在 L2 evaluate，纪律 1 不变）——
             # 意图入队，`rq tick` 每 5 分钟分钟会话消费（T+1/涨跌停/费用=框架）
@@ -450,10 +451,12 @@ class EngineRunner:
                             timespec="seconds"),
                         int(getattr(agent_cfg, "sell_slice_interval_min", 5) or 5),
                         rule_ref=f"rule:{rid}",
-                        detail={"price": price, **detail})
+                        detail={"price": price, "strategy": f"rule:{rid}",
+                                **detail})
             if not slices:
                 enqueue(db, sym, side, volume, rule_ref=f"rule:{rid}",
-                        detail={"price": price, **detail})
+                        detail={"price": price, "strategy": f"rule:{rid}",
+                                **detail})
             _hb.touch("engine", ok=True, detail=f"rq-enqueue {rid}:{sym}:{side}")
             self.state.log_trigger(now.isoformat(), day, rid, sym, side,
                                    "queued_rq", {**detail, "volume": volume})
@@ -720,7 +723,8 @@ class ConditionRunner:
                       ref_high=float(quote.get("high") or price),
                       ref_low=float(quote.get("low") or price),
                       ref_volume=int(quote.get("volume") or 0),
-                      ref_close=float(quote.get("price") or price))
+                      ref_close=float(quote.get("price") or price),
+                      strategy=f"cond:{d['id']}")
         if self.executor in ("rq", "rqalpha"):
             # M3b：条件单触发同样交 rq 引擎执行（判定仍在 L2 ConditionRunner）
             from paper_trading.integration.rq_engine.queue import enqueue
@@ -745,11 +749,11 @@ class ConditionRunner:
                         now.isoformat(timespec="seconds"),
                         int(getattr(agent_cfg, "sell_slice_interval_min", 5) or 5),
                         rule_ref=f"cond:{d['id']}",
-                        detail={"price": price,
+                        detail={"price": price, "strategy": f"cond:{d['id']}",
                                 "cond": f"{d['cond_type']}{d['cond_value']}"})
             if not slices:
                 enqueue(db, sym, side, volume, rule_ref=f"cond:{d['id']}",
-                        detail={"price": price,
+                        detail={"price": price, "strategy": f"cond:{d['id']}",
                                 "cond": f"{d['cond_type']}{d['cond_value']}"})
             self.orders.mark(d["id"], "queued_rq", price,
                              {"volume": volume, "why": "交 rq 引擎队列"}, now)

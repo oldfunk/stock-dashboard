@@ -265,9 +265,12 @@ def resolve_outcomes(intents: list[dict], posted: list[dict], orders: list[dict]
             int(p.get("volume") or 0)) == want), None)
         if hit is not None:
             p = pool.pop(hit)
+            detail = it.get("detail") or {}
             updates.append({"biz_id": bid, "status": "executed",
                             "result": {"order_id": p.get("order_id"),
                                        "price": p.get("price"),
+                                       "strategy": str(
+                                           detail.get("strategy") or ""),
                                        "fill_biz_id": p.get("biz_id")}})
             stats["executed"] += 1
             continue

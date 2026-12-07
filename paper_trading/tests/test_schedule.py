@@ -82,7 +82,10 @@ def test_cli_schedule_list_set(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     import os as _os
     env = dict(_os.environ, PYTHONPATH=str(ROOT))
-    base = [sys.executable, "-m", "paper_trading.cli", "agent", "schedule"]
+    base = [sys.executable, "-m", "paper_trading.cli",
+            "--data-db", str(tmp_path / "data.db"),
+            "--account-db", str(tmp_path / "paper_account.db"),
+            "agent", "schedule"]
 
     def _run(*a):
         r = subprocess.run(base + list(a), capture_output=True, text=True,

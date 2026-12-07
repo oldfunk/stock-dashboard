@@ -35,6 +35,25 @@ from paper_trading.risk.risk_manager import RiskManager
 from paper_trading.utils import get_logger
 
 
+def _guard_relative_db_paths(data_db, account_db, root) -> None:
+    """CWD 错位时拒绝静默建空库（issue #3）。
+
+    两个 DB 都是 `sqlite3.connect + CREATE TABLE IF NOT EXISTS`：在错误 CWD
+    启动会新建空库，面板空、下单却写进空库。仅当“当前目录没有、但包根有”
+    同名相对路径时 fail-closed；两边都没有的全新安装照常建库。
+    """
+    root = Path(root)
+    for raw in (data_db, account_db):
+        p = Path(raw)
+        if p.is_absolute() or p.exists():
+            continue
+        candidate = root / p
+        if candidate.exists():
+            raise FileNotFoundError(
+                f"数据库文件不在当前目录（CWD={Path.cwd()}），"
+                f"但存在于包根目录：{raw}（包根={root}），拒绝静默建空库")
+
+
 def _get_fetcher():
     from paper_trading.data.akshare_fetcher import AkshareFetcher
 
@@ -170,27 +189,44 @@ class TradingBridge:
         stock_pool: list[str] = []
         agent_kwargs: dict = {}
         data_source = "auto"          # auto=母库优先/本地兜底；local=只用本地；mother=只用母库
-        if config is None:
-            try:
-                from paper_trading.utils.config import load_config
-
-                cfg = load_config(config_path or "config.yaml")
-                if cfg.get("raw"):
-                    config = cfg["trading_config"]
-                    risk_kwargs = cfg.get("risk", {})
-                    strat_kwargs = cfg.get("strategy", {})
-                    stock_pool = [str(s) for s in cfg.get("stock_pool", [])]
-                    agent_kwargs = cfg.get("agent", {})
-                    data_source = str((cfg.get("data") or {}).get("daily_source")
-                                      or "auto")
-            except Exception:
-                config = TradingConfig()
         from pathlib import Path as _Path
+
+        _root = _Path(__file__).resolve().parents[1]
+        # issue #3：错 CWD 不许静默建空库；必须发生在 DataDBManager/PaperBroker 之前。
+        _guard_relative_db_paths(data_db, account_db, _root)
+        self.config_source = "explicit" if config is not None else "default"
+        _cfg_path = _Path(config_path or "config.yaml")
+        if config is None:
+            if _cfg_path.exists():
+                # 文件存在但 YAML 坏/为空 = 配置错误，拒绝静默回退默认值。
+                try:
+                    from paper_trading.utils.config import load_config
+
+                    cfg = load_config(_cfg_path)
+                except Exception as exc:      # noqa: BLE001 - 启动前 fail-loud
+                    raise RuntimeError(
+                        f"配置文件存在但解析失败，拒绝启动：{_cfg_path}"
+                        f"（{type(exc).__name__}: {exc}）") from exc
+                if not cfg.get("raw"):
+                    raise RuntimeError(
+                        f"配置文件为空或缺少有效内容，拒绝启动：{_cfg_path}")
+                config = cfg["trading_config"]
+                risk_kwargs = cfg.get("risk", {})
+                strat_kwargs = cfg.get("strategy", {})
+                stock_pool = [str(s) for s in cfg.get("stock_pool", [])]
+                agent_kwargs = cfg.get("agent", {})
+                data_source = str((cfg.get("data") or {}).get("daily_source")
+                                  or "auto")
+                self.config_source = "file"
+            else:
+                # 显式/默认路径不存在：允许全新安装/单测，但必须大声说明。
+                get_logger(__name__).warning(
+                    "配置文件不存在：%s，使用 TradingConfig 默认值"
+                    "（config_source=default）", _cfg_path)
+                config = TradingConfig()
 
         from paper_trading.strategy.schemes import active_name as _active_name
         from paper_trading.strategy.schemes import resolve_scheme as _resolve_scheme
-
-        _root = _Path(__file__).resolve().parents[1]
         _cfg_active = str(strat_kwargs.get("active", "general") or "general")
         if scheme:
             _scheme_name, _scheme_src = scheme, "cli"
@@ -593,6 +629,7 @@ class TradingBridge:
 
         return {
             "timestamp": datetime.now().isoformat(),
+            "config_source": getattr(self, "config_source", "unknown"),
             "data_asof": data_asof,
             "cash": cash,
             "market_value": nav.market_value,
@@ -2687,6 +2724,13 @@ def main() -> None:
                     r = dict(u.get("result") or {})
                     r.setdefault("session", today)
                     u["result"] = r
+                    # G3-1b：rqalpha 成交落账后补策略归属（orders/fills）。
+                    if r.get("order_id") and r.get("strategy"):
+                        try:
+                            bridge.broker.set_order_strategy(
+                                int(r["order_id"]), str(r["strategy"]))
+                        except Exception:       # noqa: BLE001 - 归因失败不阻断
+                            pass
                 # T86 接线：结论写回走 queue.apply_outcomes（内部 = mark +
                 # _close_conditional，同一事务）。只调 mark 会让条件单永远停在
                 # queued_rq——11-17 至 11-18 生产实况：#94/#95/#104/#105/#106

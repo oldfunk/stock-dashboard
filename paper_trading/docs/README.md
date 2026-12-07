@@ -70,6 +70,7 @@
 | `release-v0.12.30.md` | v0.12.30 G2-3a 影子观察日报（只读） |
 | `release-v0.12.31.md` | v0.12.31 G3-1a 策略归因 + G3-3 数据口径定稿 |
 | `release-v0.12.32.md` | v0.12.32 engine.enabled=false 时 m3 心跳不再假红 |
+| `release-v0.12.33.md` | v0.12.33 G4-5 启动加固 + G3-1b 成交策略归属 |
 | `incident-2026-12-03-rq-fingerprint.md` | 12-02/12-03 rq tick 指纹漂移停摆复盘 |
 | `panel-information-architecture.md` | 面板信息架构与取舍（重要/可删/后置） |
 | `ui-iteration-20261119.md` | 面板 P0/P1/P2 的实现契约与变更记录 |
