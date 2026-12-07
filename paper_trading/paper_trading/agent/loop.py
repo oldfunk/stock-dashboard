@@ -903,11 +903,40 @@ class AgentTrader:
             skipped: list[dict] = []
             arm_rejected: list[dict] = []
             _health_block = self._health_block()
+            # G2-6（2026-12-08）：买入条件也按“单笔买入上限”预裁，别等到
+            # 盘中触发才被风控拒（夜间复核 179–182/186：value 15k/20k 超
+            # NAV10% ≈9.3k，触发必拒，还会在面板留一串 rejected）。
+            # value 型按上限**截断**（保留原值到 value_original）；
+            # 显式 volume 型与直接动作同口径，超限直接拒，不改 AI 的股数。
+            _sym_all = sorted({str(c.get("symbol") or "") for c in conditions
+                               if isinstance(c, dict)}
+                              | {str(p.symbol) for p in
+                                 self.bridge.broker.get_all_positions()})
+            try:
+                _buy_cap = self._prompt_order_cap(_sym_all)
+            except Exception:               # noqa: BLE001 - 取不到不阻断挂单
+                _buy_cap = 0.0
             for c in conditions:
                 if not isinstance(c, dict):
                     continue
                 sym = str(c.get("symbol") or "")
                 side = str(c.get("side") or "")
+                if side == "buy" and _buy_cap > 0:
+                    try:
+                        _vol = int(c.get("volume") or 0)
+                        _cval = float(c.get("cond_value") or 0)
+                    except (TypeError, ValueError):
+                        _vol, _cval = 0, 0.0
+                    _val = float(c.get("value") or 0)
+                    if _vol > 0 and _cval > 0 and _vol * _cval > _buy_cap:
+                        arm_rejected.append(
+                            {"id": 0, "symbol": sym,
+                             "why": (f"买入金额 {_vol * _cval:.0f} 超单笔上限"
+                                     f"{_buy_cap:.0f}（不挂条件）")})
+                        continue
+                    if _vol == 0 and _val > _buy_cap:
+                        c = {**c, "value": _buy_cap,
+                             "value_original": _val}
                 if side == "buy" and _health_block:
                     arm_rejected.append(
                         {"id": 0, "symbol": sym,
