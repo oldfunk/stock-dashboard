@@ -2524,3 +2524,12 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     校验，不一致降级确定性摘要并写 `summary_meta`；
   - 只改文案，不改 actions/orders/fills；plan #30 旧摘要保留（无资金风险）；
   - 新增 1 项测试；全量 **1210 passed / 13 skipped**；发布 v0.12.34。
+
+- [x] **T177 G3-2 多基准 + 风格暴露**（2026-12-08）：
+  - `BENCHMARK_CODES` 三个基准并列（`benchmarks`），原 `benchmark`/`excess`
+    保持不变，消费方零变化；
+  - `mother.style_snapshot` 只读 `stock_snapshot.market_cap/pe_ttm/pe/pb`；
+  - `style_exposure`：规模（≥200/50 亿）+ 估值（PE<15/15–35/>35/亏损）分桶
+    与权重；空值/无行归“未知”，母库不可用显式 `available=false`；
+  - 动量暂不做：母库无稳定动量字段，等提供后再扩；
+  - 新增 3 项测试；全量 **1214 passed / 13 skipped**；发布 v0.12.35。

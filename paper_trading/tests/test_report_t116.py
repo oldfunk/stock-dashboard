@@ -2,7 +2,8 @@
 import json
 
 import paper_trading.cli as hb
-from paper_trading.report import daily_report, weekly_report, write_report
+from paper_trading.report import (BENCHMARK_CODES, _benchmark_set,  # noqa: E402
+                                  daily_report, weekly_report, write_report)
 
 
 def _bridge(tmp_path):
@@ -33,6 +34,18 @@ def _seed(b):
                      " VALUES('2026-11-27T15:00:00','ai:decide','{}',1,'{}')")
     b.broker.log_operation("ai:config", {"note": "outside-period"}, True,
                            {}, None, None)
+
+
+def test_benchmark_set_covers_common_indices(monkeypatch):
+    import paper_trading.report as r
+
+    monkeypatch.setattr(r, "_benchmark_return",
+                        lambda code, days, start, end: {
+                            "code": code, "available": code != "sh000905"})
+    out = _benchmark_set(["2026-12-07"], "2026-12-07", "2026-12-07")
+    assert set(out) == set(BENCHMARK_CODES)
+    assert out["sh000300"]["available"] is True
+    assert out["sh000905"]["available"] is False
 
 
 def test_daily_report_shape_and_attribution(tmp_path):
@@ -113,6 +126,58 @@ def test_sector_attribution_unavailable(monkeypatch):
                         lambda syms: {"available": False, "note": "no"})
     out = r._sector_attribution([{"symbol": "600519", "market_value": 1}])
     assert out["available"] is False and out["reason"] == "no"
+
+
+def test_style_exposure_buckets_and_unknown(monkeypatch):
+    import paper_trading.report as r
+
+    monkeypatch.setattr(
+        "paper_trading.integration.mother.style_snapshot",
+        lambda syms: {"available": True, "source": "mother:stock_snapshot",
+                      "asof": "2026-11-27", "stale": False,
+                      "data": {"600519": {"market_cap": 25000,
+                                          "pe_ttm": 22.0, "pe": 20.0},
+                               "000001": {"market_cap": 30, "pe_ttm": 6.0,
+                                          "pe": 6.0},
+                               "300750": None}})
+    out = r._style_exposure([
+        {"symbol": "600519", "market_value": 40000},
+        {"symbol": "000001", "market_value": 30000},
+        {"symbol": "300750", "market_value": 30000},
+    ])
+    assert out["available"] is True
+    size = {x["bucket"]: x for x in out["size"]}
+    assert size["大盘(≥200亿)"]["weight"] == 0.4
+    assert size["小盘(<50亿)"]["weight"] == 0.3
+    assert size["未知"]["weight"] == 0.3
+    val = {x["bucket"]: x for x in out["valuation"]}
+    assert val["均衡(15≤PE≤35)"]["weight"] == 0.4
+    assert val["价值(PE<15)"]["weight"] == 0.3
+    assert val["未知"]["weight"] == 0.3
+
+
+def test_style_exposure_unavailable(monkeypatch):
+    import paper_trading.report as r
+
+    monkeypatch.setattr("paper_trading.integration.mother.style_snapshot",
+                        lambda syms: {"available": False, "note": "no"})
+    out = r._style_exposure([{"symbol": "600519", "market_value": 1}])
+    assert out["available"] is False and out["reason"] == "no"
+
+
+def test_style_bucket_helpers():
+    from paper_trading.report import _size_bucket, _valuation_bucket
+
+    assert _size_bucket(None) is None
+    assert _size_bucket(0) is None
+    assert _size_bucket(250) == "大盘(≥200亿)"
+    assert _size_bucket(80) == "中盘(50–200亿)"
+    assert _size_bucket(9) == "小盘(<50亿)"
+    assert _valuation_bucket(None, None) is None
+    assert _valuation_bucket(-3, 10) == "亏损(PE≤0)"
+    assert _valuation_bucket(None, 8) == "价值(PE<15)"
+    assert _valuation_bucket(20, 8) == "均衡(15≤PE≤35)"
+    assert _valuation_bucket(50, 8) == "成长(PE>35)"
 
 
 def test_report_write_json(tmp_path):

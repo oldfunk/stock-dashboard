@@ -80,6 +80,15 @@ def _family(action: str) -> str:
     return "other"
 
 
+BENCHMARK_CODES = ("sh000300", "sh000905", "sh000922")
+
+
+def _benchmark_set(days: list[str], start: str, end: str) -> dict:
+    """G3-2：常用基准一起算；不可用的显式 available=false，不填 0。"""
+    return {code: _benchmark_return(code, days, start, end)
+            for code in BENCHMARK_CODES}
+
+
 def _benchmark_return(bench_code: str, days: list[str],
                       start: str, end: str) -> dict:
     from paper_trading.integration import mother as m
@@ -232,6 +241,95 @@ def _sector_attribution(positions: list[dict]) -> dict:
             "basis": "持仓市值按 stock_snapshot.sector 聚合；NULL 归未知"}
 
 
+def _size_bucket(market_cap) -> Optional[str]:
+    """market_cap 单位亿元（母库 stock_snapshot 口径）。空值→None。"""
+    if market_cap is None:
+        return None
+    try:
+        cap = float(market_cap)
+    except (TypeError, ValueError):
+        return None
+    if cap <= 0:
+        return None
+    if cap >= 200:
+        return "大盘(≥200亿)"
+    if cap >= 50:
+        return "中盘(50–200亿)"
+    return "小盘(<50亿)"
+
+
+def _valuation_bucket(pe_ttm, pe) -> Optional[str]:
+    """pe_ttm 优先、pe 回退；亏损/空值→None（不猜）。"""
+    val = pe_ttm if pe_ttm not in (None, "") else pe
+    if val in (None, ""):
+        return None
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return None
+    if v <= 0:
+        return "亏损(PE≤0)"
+    if v < 15:
+        return "价值(PE<15)"
+    if v <= 35:
+        return "均衡(15≤PE≤35)"
+    return "成长(PE>35)"
+
+
+def _style_exposure(positions: list[dict]) -> dict:
+    """G3-2：按持仓市值聚合风格（规模/估值）；缺数据显式 unavailable/未知。"""
+    if not positions:
+        return {"available": False, "reason": "无持仓", "items": [],
+                "total_market_value": 0.0}
+    from paper_trading.integration import mother as m
+
+    syms = [str(p.get("symbol")) for p in positions if p.get("symbol")]
+    try:
+        blk = m.style_snapshot(syms)
+    except Exception as exc:                    # noqa: BLE001
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}",
+                "items": [], "total_market_value": 0.0}
+    if not blk.get("available"):
+        return {"available": False, "reason": blk.get("note") or "风格数据不可用",
+                "items": [], "total_market_value": 0.0}
+    data = blk.get("data") or {}
+    total = 0.0
+    size_agg: dict[str, float] = {}
+    val_agg: dict[str, float] = {}
+    known_size = known_val = 0
+    for p in positions:
+        sym = str(p.get("symbol") or "")
+        mv = _num(p.get("market_value"))
+        total += mv
+        d = data.get(sym) or {}
+        sz = _size_bucket(d.get("market_cap"))
+        vl = _valuation_bucket(d.get("pe_ttm"), d.get("pe"))
+        if sz:
+            size_agg[sz] = size_agg.get(sz, 0.0) + mv
+            known_size += 1
+        else:
+            size_agg["未知"] = size_agg.get("未知", 0.0) + mv
+        if vl:
+            val_agg[vl] = val_agg.get(vl, 0.0) + mv
+            known_val += 1
+        else:
+            val_agg["未知"] = val_agg.get("未知", 0.0) + mv
+
+    def _items(agg: dict[str, float]) -> list[dict]:
+        return [{"bucket": k, "market_value": round(v, 2),
+                 "weight": round(v / total, 6) if total else None}
+                for k, v in sorted(agg.items(), key=lambda kv: -kv[1])]
+
+    return {"available": True, "source": blk.get("source"),
+            "asof": blk.get("asof"), "stale": bool(blk.get("stale")),
+            "size": _items(size_agg), "valuation": _items(val_agg),
+            "total_market_value": round(total, 2),
+            "size_known": known_size, "valuation_known": known_val,
+            "unknown": len(positions) - min(known_size, known_val),
+            "basis": ("持仓市值按 stock_snapshot.market_cap/pe 分桶；"
+                      "规模≥200/50亿，估值pe_ttm优先；NULL 归未知")}
+
+
 def build_report(bridge, start: str, end: str, *, label: str = "",
                  benchmark: str = "sh000300") -> dict:
     account_db = bridge.account_db_path
@@ -258,6 +356,7 @@ def build_report(bridge, start: str, end: str, *, label: str = "",
     nav_change = (round(nav_end / nav_start - 1, 6)
                   if nav_start and nav_end else None)
     bench = _benchmark_return(benchmark, days, start, end)
+    benchmarks = _benchmark_set(days, start, end)
     excess = (round(nav_change - bench["return"], 6)
               if nav_change is not None and bench.get("available") else None)
 
@@ -301,6 +400,7 @@ def build_report(bridge, start: str, end: str, *, label: str = "",
             "basis": "nav_history 每日最后一条（与面板/健康度同口径）",
         },
         "benchmark": bench,
+        "benchmarks": benchmarks,
         "excess_return": excess,
         "trades": [{
             "time": f.get("timestamp"), "symbol": f.get("symbol"),
@@ -312,6 +412,7 @@ def build_report(bridge, start: str, end: str, *, label: str = "",
         "attribution": _attribution(fills, positions),
         "strategy_attribution": strategy_attr,
         "sector_attribution": _sector_attribution(positions),
+        "style_exposure": _style_exposure(positions),
         "positions": positions,
         "risk": {"current": risk_now, "events": risk_events},
         "health_change": health,
