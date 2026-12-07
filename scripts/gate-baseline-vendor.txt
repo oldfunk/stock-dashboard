@@ -1,2 +1,2 @@
-1200
-# 2026-12-07 生产 worktree gate 实测 1200（1171 -> 1200；paper-trading v0.12.31 清仓安全/NAV%预算/卖出切片/策略归因）
+1202
+# 2026-12-07 生产 worktree gate 实测 1202（1200 -> 1202；paper-trading v0.12.32 m3 engine 心跳假红修复 +2 用例）

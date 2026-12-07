@@ -4,10 +4,11 @@
 > 文档分类（真相源 / 规程 / 设计 / 快照报告）见 `docs/README.md`——引用报告里的数字前先确认它是哪一类。
 > 每班收尾必须重写本文件（"最后状态"+"下一步方向"+"已知隐患"三段重写，"历史交接区"只追加不删），写完再 push + 简报。后一班只读它 + 账本当日条目就能接上。
 
-## 最后状态（2026-12-07：v0.12.31 部署；plan #29 已成交；盘中采集修复）
+## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
+- **纸盘 v0.12.32 已 vendored/部署（2026-12-07 上午）**：v0.12.31→v0.12.32（`m3 verify` 在 `engine.enabled=false` 时不再要求 engine 心跳，修 :8081 假红；engine 开启仍严格）；vendor gate **1202 passed**；生产 main `b384be9`（与子项目在生产本地提交 `2d34195` 的 vendor tree **完全一致**，hash `d50269d`），已备份 `backup/prod-2d34195` 后 reset；重启 :8081 实测 `m3 verify red=0`、heartbeat warn 且注明“engine.enabled=false，engine 心跳不适用”、`ops check red=[]/warn=[]`、`verify-instance --expect 0.12.32` **PASS**（minute 21 根到 11:15、today_pnl +4.234）。
 - **纸盘 v0.12.31 已 vendored/部署（2026-12-07 开盘前）**：v0.12.20→v0.12.31（清仓卖出不被买入限额/熔断拦、NAV% 单笔预算、卖出 ADV 切片、策略归因/数据口径）；vendor gate **1200 passed**，:8081 版本 **0.12.31**，`verify-instance --expect 0.12.31` **PASS**（开盘前 minute/prices 两 WARN）；plan #29 **09:31:12 done**，卖 000848 200 成交 **7.51**，持仓只剩 002215 100（可用 100），现金 96,541.35，health healthy。
 - **纸盘 v0.12.20 已 vendored/部署（2026-12-05）**：v0.12.16→v0.12.20（限价单不越过限价、AI 计划 symbol 归一、verify 非交易日不假 FAIL；撮合 v1 默认关闭）；picks 8192 hotfix 保留，`AgentConfig`/`load_config` 实测均 8192；生产 main `9af6950`，仅重启 :8081（母站未重启），版本 **0.12.20**、health healthy、三端口 200；`picks_enabled=false` 未重开（重开归用户/子项目）。`verify-instance --expect 0.12.20` 周末 **PASS**（minute/prices 两条 WARN）；plan #29 仍 pending。
 - **Q1 北交所 K 线兜底（2026-12-05）**：实测新浪 `stock_zh_a_daily(bj920156)` 等 920 号段有数，只有停牌 920305 报错；`fetch_kline_data` 在东财失败后对 BJ 走新浪双拉。gate 母 **1631**（+3）/ vendor **1171**；批量回填 **305/305 成功、12,810 行**，920xxx 覆盖 **320/321**，`kline_daily` 最新日 **498** 只；stale >30 日从 320 降到 **4** 只（002717/301139/688121/688496）；920305 停牌无 K 线。财务 308 只全部从现有 `financial_history` 重建，`financial_summary` **5527/5527、缺 0**；688520 `roe_5y_avg` 为空（负 ROE/口径）保留缺失。
@@ -32,7 +33,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1673** / vendor **1200**（代码 `da7c0e7`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + v0.12.31）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1673** / vendor **1202**（代码 `b384be9`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + v0.12.32）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -176,6 +177,7 @@
 - **12-07 计划缺口已补（#29，2026-12-05）**：12-04 晚计划生成被 NIM 429/1302 打断，12-05 10:10 用 `agent run --plan-only --force` 补生成 12-07 计划（pending，asof 12-04，卖 000848 200）。周末补计划时子项目把 `freshness.required` 记成生成日 12-05，导致 coverage=0.0；Q0 已按 plan_date 前一交易日重算（PASS），子项目应修 `_plan` 的 required 日期与开盘前计划缺口自愈（用户已转交子项目）。
 - **:8080 独立实例时间窗仍 16-20（模型已同步）**：12-07 复核已到 v0.12.31，NIM Nemotron + `llm_max_tokens=16000`/`llm_timeout=240`/`picks_enabled=false`/`context_budget=32000`，不再是 GLM；但 cron 仍是 `*/15 16-20`，与母 AI 16:00–17:30 重叠。母侧不代管，issue #16 已追加证据并请子项目挪到 17:45–20:30 或换独立 key。
 - **模型分工已落地**：母 NIM Nemotron，`max_tokens=98304`；纸盘 :8081 也已同步 NIM Nemotron（同一 key）；`llm ask` 真实 12k prompt 通过；纸盘 `llm_max_tokens=16000`/timeout 240/ask 8192/picks false（picks 8192 的代码 hotfix 在 paper-trading#14，子项目负责纸盘上下文）；config/secrets 为本地运行时，vendor tag 可能覆盖；`:8080` 仍 GLM。NIM trial-only/40 RPM/提示词记录。
+- **:8081 m3 心跳假红（2026-12-07，v0.12.32 已修）**：`:8081` 为 `engine.enabled=false / executor=legacy`，不跑规则引擎，`var/heartbeat.json` 的 engine 停在 11-30；旧 `m3 verify` 把它当应跳项，300s 后判红，而 `ops check` 已按 engine_enabled 跳过——两套巡检口径不一致。v0.12.32 让 `check_heartbeat` 在 `engine_enabled is False` 时移除 engine 阈值并在 detail 注明，`True` 仍严格、`None` 保持 fail-closed；已 vendor/部署并验证（red=0、ops green、verify PASS）。**不要改 :8081 的 engine.enabled**。
 - **:8081 verify 周末两项 FAIL（2026-12-05，12-07 已恢复）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型。**12-07 开盘后已恢复**：09:37 `prices_ready=True`、`today_pnl=-4.77`、`/api/intraday` 日期 2026-12-07、health healthy。
 - **母侧分钟线采集多持仓 bug（2026-12-07 修复）**：`scripts/minute_sync_mother.sh` 用 `group_concat(symbol)`（逗号）传给 `--symbols`（`nargs="*"`），两只以上持仓会被当成一个伪代码 `"000848,002215"`，`symbols=1` 且永远写 0 根。**这解释了 12-04 全天无分钟线**（09:31 买入 002215 后变两仓）。已改为 `group_concat(symbol, char(32))`（空格分隔）；09:36 实测 `002215` 写入 1 根、`/api/intraday` 切到 12-07。12-04 缺口未回填（不影响当日运行，后续可 `minute pull` 补）。
 - **`sh000922` 基准已加腾讯兜底（2026-12-05）**：东财断连、新浪停在 11-30 时按 `daily_close` 最近交易日判断 stale，再取腾讯 `stock_zh_index_daily_tx`；收尾已刷新到 12-04（5432.61）。若三源都缺则保留旧行并告警，不插值；主策略/纸盘绩效仍用 `sh000300`。
