@@ -2837,7 +2837,8 @@ def main() -> None:
                     today=today, cfg=bridge.broker.config, days=args.days,
                     heartbeat_path=(_PP(hb_path) if hb_path else None),
                     executor=executor, state_dir=state_dir,
-                    work_expected=(expect == "yes"), raw_gate=raw_gate)
+                    work_expected=(expect == "yes"), raw_gate=raw_gate,
+                    engine_enabled=bool(_engine_cfg.get("enabled")))
                 res["pool_source"] = note
                 res["state_dir"] = state_dir
                 if getattr(args, "json", False):
@@ -2853,7 +2854,8 @@ def main() -> None:
                                  symbols=syms, today=today,
                                  cfg=bridge.broker.config, days=args.days,
                                  heartbeat_path=(_PP(hb_path) if hb_path else None),
-                                 executor=executor, raw_gate=raw_gate)
+                                 executor=executor, raw_gate=raw_gate,
+                                 engine_enabled=bool(_engine_cfg.get("enabled")))
             res["pool_source"] = note
             if getattr(args, "money_only", False):
                 res["items"] = [i for i in res["items"] if i["money"]]

@@ -592,7 +592,8 @@ def resolve_heartbeat_path(path=None, *, cwd=None, root=None) -> tuple:
 
 def check_heartbeat(path=None, now: Optional[datetime] = None,
                     thresholds: Optional[dict] = None, *,
-                    cwd=None, root=None, executor: str = "legacy") -> dict:
+                    cwd=None, root=None, executor: str = "legacy",
+                    engine_enabled: Optional[bool] = None) -> dict:
     """引擎/代理心跳：在"本该跳"的时段里超时 ⇒ 线根本没跑（面板与 cron 的唯一活着证据）。
 
     非应跳时段（周末/夜间）不判停滞，但会把"为什么没判"写出来——
@@ -606,6 +607,12 @@ def check_heartbeat(path=None, now: Optional[datetime] = None,
                     f"找不到心跳文件（试过：{'; '.join(tried)}）——"
                     "请用 --heartbeat 指定，或在仓库根运行")
     th = dict(thresholds or hb.DEFAULT_THRESHOLDS)
+    # :8081 这类“engine.enabled=false”的实例不跑规则引擎，engine 心跳不适用；
+    # 旧逻辑仍要求 300s 内跳 ⇒ 长期假红（m3 red 但 ops green）。
+    engine_note = ""
+    if engine_enabled is False:
+        th.pop("engine", None)
+        engine_note = "；engine.enabled=false，engine 心跳不适用"
     if executor == "rqalpha":
         th.setdefault("rq_tick", hb.RQ_TICK_THRESHOLD)
         # 采集器"装过才追问"：没装 intraday cron 的部署不该为它假红；装过又停了必须响
@@ -633,10 +640,11 @@ def check_heartbeat(path=None, now: Optional[datetime] = None,
         a = ages.get(n)
         shown = "无记录" if a is None else f"{a:.0f}s"
         parts.append("%s=%s%s" % (n, shown, "（应跳）" if dues.get(n) else "（不在时段）"))
-    detail = " ".join(parts) + f"｜文件 {resolved}"
+    detail = " ".join(parts) + f"｜文件 {resolved}" + engine_note
     if late:
         return item("heartbeat", "引擎/代理心跳", "red",
-                    f"应跳未跳：{late}；阈值 {th}", on_red="归因（cron/锁/进程）")
+                    f"应跳未跳：{late}；阈值 {th}{engine_note}",
+                    on_red="归因（cron/锁/进程）")
     if all(not dues.get(n) for n in th):
         return item("heartbeat", "引擎/代理心跳", "warn",
                     f"当前不在应跳时段，未判停滞：{detail}", on_red="归因")
@@ -647,7 +655,8 @@ def check_heartbeat(path=None, now: Optional[datetime] = None,
 def verify_all(*, broker, data_db, symbols: list, today: str,
                cfg, days: int = 60, heartbeat_path=None,
                now: Optional[datetime] = None, executor: str = "legacy",
-               raw_gate: bool = True) -> dict:
+               raw_gate: bool = True,
+               engine_enabled: Optional[bool] = None) -> dict:
     """跑全套并给结论；钱类红 ⇒ `rollback_required=True`（§5.6 底线）。"""
     conn = sqlite3.connect(str(broker.db_path))
     conn.row_factory = sqlite3.Row
@@ -667,7 +676,8 @@ def verify_all(*, broker, data_db, symbols: list, today: str,
             check_audit_trail(conn, today),
             check_plan_chain(conn, today),
             check_conditional_chain(conn, today),
-            check_heartbeat(path=heartbeat_path, now=now, executor=executor),
+            check_heartbeat(path=heartbeat_path, now=now, executor=executor,
+                            engine_enabled=engine_enabled),
         ]
     finally:
         conn.close()
