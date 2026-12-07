@@ -51,17 +51,20 @@ ai:
   # 每日流水线后自动触发 AI 分析（2026-11-16 恢复；false = 只保留面板手动队列）
   enabled: true
   # 每日自动分析的并发与下发间隔（面板手动队列不受影响）。
-  # 2026-12-07：不再用 GLM-4.7-flash，NVIDIA NIM（Nemotron）并发更宽松，
-  # 从 1 并发/5 秒放开到 4 并发/1 秒；20 只预计从约 30 分钟降到 8-12 分钟。
-  # 面板手动队列的并发是另一个键 ai.concurrency（/api/llm/concurrency 设置），
-  # 别混淆：那个不影响每日批次，这个不影响面板。
-  # 上游 RPM 上限由 ai.rpm_limit 兜（进程级限速器，批次+面板合计不超）。
-  daily_concurrency: 4
-  daily_interval_seconds: 1
-  # 上游 RPM 上限（0=不限）。2026-12-07 放开为 0：NIM 的并发/限流比 GLM 宽松，
-  # 4 并发 + 思考模型的单次耗时本身远低于 40 RPM。若服务商返回 429，
-  # 在 /llm「每日批次限速」里调回 40（或更低），不用改代码。
-  rpm_limit: 0
+  # 2026-12-07：不再用 GLM-4.7-flash，NVIDIA NIM（Nemotron）并发更宽松。
+  # 取中庸默认：3 并发 / 2 秒下发间隔（20 只预计 10-15 分钟），既比原来的
+  # 1 并发/5 秒快，又不把 20 只一次性打满。面板手动队列的并发是另一个键
+  # ai.concurrency（/api/llm/concurrency 设置），别混淆：那个不影响每日批次，
+  # 这个不影响面板。
+  daily_concurrency: 3
+  daily_interval_seconds: 2
+  # 上游 RPM 安全阀（0=不限）。3 并发 + 思考模型的单次耗时本身远低于 40 RPM，
+  # 这里保留 40 只防“重试风暴”，不作为日常节流；服务商若更宽可再调高/置 0。
+  rpm_limit: 40
+  # 单只股票最多重试次数（1-10；实际受 BACKOFF_SCHEDULE 长度约束）。
+  # 默认 4：总计约 5+15+30+60=110 秒退避，给 NIM 拥堵留恢复时间，
+  # 又不至于一只票卡 5 分钟以上。可在 /llm「每日批次限速」调整。
+  max_retries: 4
   # LLM API 配置 (OpenAI 兼容)。当前使用 NVIDIA NIM（Nemotron）；
   # 实际生效值由 .env 的 STOCK_AI_* 覆盖，这里保持同一口径，避免排查时看错。
   provider: "nvidia"                 # NVIDIA NIM（OpenAI 兼容预设）

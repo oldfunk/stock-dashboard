@@ -32,11 +32,12 @@ _LLM_HTTP_LOCK = threading.BoundedSemaphore(1)
 
 
 # 重试策略：Nemotron/推理模型响应约 30-60s
-# 前 5 次快速探测（5→10→15→20→30s），之后固定 60s 间隔
-# 共 20 次 ≈ 18 分钟最大等待
+# 2026-12-07 中庸默认：4 次重试 = 5→15→30→60s（合计约 110s），
+# 给上游 429/超时留恢复时间，又不让一只票卡 5 分钟以上；
+# 显式配置 >4 次时后续固定 60s（共 20 次 ≈ 18 分钟上限）。
 BACKOFF_SCHEDULE: list[int] = [
-    5, 10, 15, 20, 30,       # 前 5 次：快速探测恢复
-] + [60] * 15                # 之后：每 60s 重试一次
+    5, 15, 30, 60,           # 默认 4 次：逐步放大，避免连续打满
+] + [60] * 16                # 显式配置更多次时：每 60s 重试一次
 
 # 默认配置：NVIDIA NIM（Nemotron，OpenAI 兼容；需要 STOCK_AI_API_KEY）
 DEFAULT_API_BASE = "https://integrate.api.nvidia.com/v1"
@@ -919,12 +920,12 @@ class AiAnalyzer:
             self._rpm_limit = int(cfg.get('rpm_limit', 0) or 0)
         except (TypeError, ValueError):
             self._rpm_limit = 0
-        # 单只股票的最多重试次数（默认 5，配置最多不超过 BACKOFF_SCHEDULE 长度）。
-        # 20 次/只会把一次 429 放大成整批几小时的请求风暴；3-5 次足够覆盖偶发拥塞。
+        # 单只股票的最多重试次数（默认 4；配置最多不超过 BACKOFF_SCHEDULE 长度）。
+        # 20 次/只会把一次 429 放大成整批几小时的请求风暴；4 次足够覆盖偶发拥塞。
         try:
-            self.max_retries = int(cfg.get('max_retries', 5) or 5)
+            self.max_retries = int(cfg.get('max_retries', 4) or 4)
         except (TypeError, ValueError):
-            self.max_retries = 5
+            self.max_retries = 4
         self.max_retries = max(1, min(self.max_retries, len(BACKOFF_SCHEDULE)))
 
         self.api_key = os.getenv('STOCK_AI_API_KEY') or os.getenv('OPENAI_API_KEY')

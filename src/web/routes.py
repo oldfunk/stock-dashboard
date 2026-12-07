@@ -1128,9 +1128,10 @@ class LLMConcurrencyRequest(BaseModel):
 
 
 class AILimitsRequest(BaseModel):
-    daily_concurrency: int = 4
-    daily_interval_seconds: int = 1
-    rpm_limit: int = 0
+    daily_concurrency: int = 3
+    daily_interval_seconds: int = 2
+    rpm_limit: int = 40
+    max_retries: int = 4
 
 
 class NewsIngestRequest(BaseModel):
@@ -1545,7 +1546,8 @@ async def set_ai_limits(req: AILimitsRequest):
     """保存每日批次限速到 local.yaml；不重启，下个批次生效。"""
     try:
         return llm_config.set_daily_limits(
-            req.daily_concurrency, req.daily_interval_seconds, req.rpm_limit)
+            req.daily_concurrency, req.daily_interval_seconds,
+            req.rpm_limit, max_retries=req.max_retries)
     except llm_config.LLMSetupError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
