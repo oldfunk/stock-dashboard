@@ -106,7 +106,8 @@ class PaperBroker:
                     stamp_duty REAL DEFAULT 0.0,
                     transfer_fee REAL DEFAULT 0.0,
                     created_at TEXT NOT NULL,
-                    filled_at TEXT
+                    filled_at TEXT,
+                    strategy TEXT
                 )
             """)
             conn.execute("""
@@ -120,7 +121,8 @@ class PaperBroker:
                     commission REAL NOT NULL,
                     stamp_duty REAL NOT NULL,
                     transfer_fee REAL NOT NULL,
-                    timestamp TEXT NOT NULL
+                    timestamp TEXT NOT NULL,
+                    strategy TEXT
                 )
             """)
             conn.execute("""
@@ -184,6 +186,14 @@ class PaperBroker:
                 )
             """)
             self._migrate_positions(conn)
+            self._migrate_strategy_columns(conn)
+
+    def _migrate_strategy_columns(self, conn) -> None:
+        """G3-1b：旧库给 orders/fills 补 strategy 列（幂等，不重建表）。"""
+        for table in ("orders", "fills"):
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if "strategy" not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN strategy TEXT")
 
     def _migrate_positions(self, conn) -> None:
         """旧库加列 + 回填持仓元数据（M1-A：time_stop/trailing_stop 可信）。
@@ -479,7 +489,8 @@ class PaperBroker:
                             price: float, commission: float = 0.0,
                             stamp_duty: float = 0.0, transfer_fee: float = 0.0,
                             filled_at: Optional[datetime] = None,
-                            order_type: Optional[OrderType] = None):
+                            order_type: Optional[OrderType] = None,
+                            strategy: str = ""):
         """把**外部引擎已经成交**的结果落进账本（T47-G1，rqalpha 是撮合真相源）。
 
         与 `submit_order` 的区别就是这条路径存在的全部理由：
@@ -506,7 +517,8 @@ class PaperBroker:
         transfer_fee = float(transfer_fee or 0.0)
 
         order = Order(symbol=sym, direction=int(direction), volume=vol,
-                      order_type=order_type or OrderType.LIMIT, limit_price=px)
+                      order_type=order_type or OrderType.LIMIT, limit_price=px,
+                      strategy=str(strategy or ""))
         if int(direction) == 1:
             need = amount + commission + transfer_fee
             have = self.get_cash()
@@ -611,14 +623,15 @@ class PaperBroker:
             cur = conn.execute(
                 """INSERT INTO orders (symbol, direction, volume, order_type, limit_price,
                    status, filled_volume, filled_price, commission, stamp_duty, transfer_fee,
-                   created_at, filled_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   created_at, filled_at, strategy)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (order.symbol, order.direction, order.volume,
                  order.order_type.value, order.limit_price, order.status.value,
                  order.filled_volume, order.filled_price, order.commission,
                  order.stamp_duty, order.transfer_fee,
                  order.created_at.isoformat(),
-                 order.filled_at.isoformat() if order.filled_at else None),
+                 order.filled_at.isoformat() if order.filled_at else None,
+                 str(order.strategy or "")),
             )
             order.order_id = cur.lastrowid
 
@@ -626,12 +639,25 @@ class PaperBroker:
         with self._connect() as conn:
             cur = conn.execute(
                 """INSERT INTO fills (order_id, symbol, direction, volume, price,
-                   commission, stamp_duty, transfer_fee, timestamp)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   commission, stamp_duty, transfer_fee, timestamp, strategy)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (order.order_id, order.symbol, order.direction, order.volume,
                  order.filled_price, order.commission, order.stamp_duty,
-                 order.transfer_fee, order.filled_at.isoformat() if order.filled_at else None),
+                 order.transfer_fee,
+                 order.filled_at.isoformat() if order.filled_at else None,
+                 str(order.strategy or "")),
             )
+
+    def set_order_strategy(self, order_id: int, strategy: str) -> None:
+        """G3-1b：rqalpha 成交落账后补策略归属（orders/fills 同步）。"""
+        sid = str(strategy or "")
+        if not sid:
+            return
+        with self._connect() as conn:
+            conn.execute("UPDATE orders SET strategy=? WHERE order_id=?",
+                         (sid, int(order_id)))
+            conn.execute("UPDATE fills SET strategy=? WHERE order_id=?",
+                         (sid, int(order_id)))
 
     def unfreeze_t1(self, date: Optional[datetime | date] | str = None) -> int:
         """

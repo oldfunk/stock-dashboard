@@ -67,6 +67,9 @@ class Order:
     ref_close: Optional[float] = None
     # 最近一次拒因（审计/测试；落库仍以 op_log/orders 既有字段为准）
     reason: Optional[str] = None
+    # G3-1b：策略归属（agent 的 strategy / rule:<id> / cond:<id>）；
+    # 历史空值回退 strategy_alloc_pos 近似归因。
+    strategy: str = ""
 
 
 @dataclass

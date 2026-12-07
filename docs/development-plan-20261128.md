@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.32**（2026-12-07；m3 engine 心跳在 engine.enabled=false 时不再假红） |
-| 测试 | **1202 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.32（部署后补 verify），release-gate GO |
+| 版本 | **v0.12.33**（2026-12-07；G4-5 启动加固 + G3-1b 成交策略归属） |
+| 测试 | **1209 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.33（收盘后部署+verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -95,7 +95,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | ID | 状态 | 任务 | 交付/验收 |
 |---|---|---|---|
 | G3-1a | done | 策略归因（当前归属近似） | v0.12.31：`strategy_attribution` 进日/周报；标的→策略取 `strategy_alloc_pos` 最近买入归属；成交/费用/净现金/持仓浮盈分策略；`unassigned` 显式 |
-| G3-1b | pending | 策略归因（历史精确） | 给订单/成交加 `strategy` 字段并接线，支持历史换手精确归因；验收：各策略已实现+未实现盈亏之和 = 组合盈亏（≤0.01） |
+| G3-1b | done | 策略归因（历史精确） | v0.12.33：`orders/fills.strategy` 旧库迁移；Agent/规则/条件单/ rqalpha 意图全链路写入；报告优先用 fill.strategy，空值回退当前映射；历史空白不追溯 |
 | G3-2 | pending | 基准/行业/风格扩展 | 先做 `sh000300`/`sh000922` + 行业暴露（已有基础）；风格暴露（市值/价值/动量）在母库有稳定字段后再做；缺失显式 `unavailable`，不填 0 |
 | G3-3 | done | qfq 一致性策略 | v0.12.31 定稿 `docs/data-caliber.md`：**保留双源 + 门禁 + parity 隔离**；`data qfq-check` 进发布/研究前置；不强制单一源 |
 | G3-4 | pending | 母库历史 NAV 缺口（C5） | 跟母侧 issue #7；子项目只记录、不插值、不编造；若提供 `daily_close` 接口只做只读适配 |
@@ -109,7 +109,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | G4-2 | done | 恢复演练制度化 | v0.12.31 前跑 :8080 `ledger drill`：7 表行数全匹配（account/positions/orders/fills/nav/op_log/risk_state）；生产恢复仍需停服务+人工核对钱类 |
 | G4-3 | in_progress | 安全治理 | `security audit` :8080 0 fail / 1 warn（面板默认 0.0.0.0，局域网）；CODEOWNERS/密钥权限已过；剩余密钥轮换演练/外部身份复核 |
 | G4-4 | pending | 告警外发（可选） | 目前 cron 日志 + 退出码 + `ops_status.json`；用户明确要 webhook/邮件再单独接，不提前扩 |
-| G4-5 | pending | issue #3 加固 | CWD 错位时拒绝静默建空库；配置“不存在”WARN、“存在但解析失败”拒启动；暴露 `config_source`；两例墙钟测试改固定交易日 |
+| G4-5 | done | issue #3 加固 | v0.12.33：CWD 错位拒绝建空库；配置不存在 WARN / 存在但解析失败拒启动；`config_source` 暴露；`test_schedule` 子进程显式绝对 DB；墙钟测试已按 T53 固定 |
 
 ### G5 — v0.13.0 发布（P0，最后）
 

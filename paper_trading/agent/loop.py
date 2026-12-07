@@ -1868,7 +1868,8 @@ class AgentTrader:
                                   ref_volume=(int(ref_bar.volume or 0)
                                               if ref_bar else None),
                                   ref_close=(float(ref_bar.close)
-                                             if ref_bar else None))
+                                             if ref_bar else None),
+                                  strategy=str(rec.get("strategy") or "ai"))
                     ex = self._executor_of()
                     if ex == "rqalpha":
                         # 防双活（M3 接管③）：底座切到新线后，AI 直接动作不能再自己
@@ -1901,6 +1902,7 @@ class AgentTrader:
                                     str(b.broker.db_path), sym, act, child,
                                     rule_ref=f"agent:{str(reason)[:24]}",
                                     detail={"price": px, "via": "agent_tick",
+                                            "strategy": str(rec.get("strategy") or "ai"),
                                             "slice": f"{i}/{len(plan)}",
                                             "parent_volume": vol},
                                     not_before=nb, dedupe=False)
@@ -1916,7 +1918,9 @@ class AgentTrader:
                         else:
                             biz = enqueue(str(b.broker.db_path), sym, act, vol,
                                           rule_ref=f"agent:{str(reason)[:24]}",
-                                          detail={"price": px, "via": "agent_tick"})
+                                          detail={"price": px, "via": "agent_tick",
+                                                  "strategy": str(
+                                                      rec.get("strategy") or "ai")})
                             rec["status"] = f"已入意图队列（新线执行）：{biz}"
                             rec["queued_rq"] = True
                         if act == "buy":

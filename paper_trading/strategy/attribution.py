@@ -54,7 +54,8 @@ def attribution_by_strategy(fills: list[dict], positions: list[dict],
 
     for f in fills or []:
         sym = str(f.get("symbol") or "")
-        name = mapping.get(sym, "unassigned")
+        # G3-1b：订单/成交自带 strategy 时优先用它；历史空值回退当前归属映射。
+        name = str(f.get("strategy") or "") or mapping.get(sym, "unassigned")
         rec = _rec(name)
         amt = _num(f.get("price")) * _num(f.get("volume"))
         fees = sum(_num(f.get(k)) for k in
@@ -95,7 +96,8 @@ def attribution_by_strategy(fills: list[dict], positions: list[dict],
         "items": items,
         "unassigned": next((x for x in items if x["strategy"] == "unassigned"),
                            None),
-        "basis": ("标的→策略取 strategy_alloc_pos 最近一次买入归属；"
-                  "历史换手不追溯；成交为现金口径，持仓盈亏为成本口径"),
+        "basis": ("成交优先用 orders/fills.strategy（G3-1b）；空值回退 "
+                  "strategy_alloc_pos 最近一次买入归属；成交为现金口径，"
+                  "持仓盈亏为成本口径"),
         "note": "只读；unassigned 表示该标的从未经过分配账本，不是 0 收益",
     }

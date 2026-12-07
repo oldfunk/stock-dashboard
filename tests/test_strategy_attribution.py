@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from paper_trading.broker.paper_broker import PaperBroker  # noqa: E402
+from paper_trading.models import Order, OrderType, TradingConfig  # noqa: E402
 from paper_trading.strategy.attribution import (  # noqa: E402
     attribution_by_strategy, symbol_strategy_map)
 
@@ -21,6 +23,32 @@ def _db(tmp_path):
     c.commit()
     c.close()
     return p
+
+
+def test_order_and_fill_persist_strategy(tmp_path):
+    b = PaperBroker(tmp_path / "a.db",
+                    TradingConfig(initial_cash=100000.0))
+    o = b.submit_order(Order(symbol="600519", direction=1, volume=100,
+                             order_type=OrderType.LIMIT, limit_price=10.0,
+                             prev_close=10.0, ref_high=10.5, ref_low=9.5,
+                             strategy="ma_cross"))
+    assert o.status.value == "filled"
+    import sqlite3
+    c = sqlite3.connect(b.db_path)
+    try:
+        assert c.execute("select strategy from orders where order_id=?",
+                         (o.order_id,)).fetchone()[0] == "ma_cross"
+        assert c.execute("select strategy from fills where order_id=?",
+                         (o.order_id,)).fetchone()[0] == "ma_cross"
+    finally:
+        c.close()
+
+
+def test_fill_strategy_wins_over_current_mapping(tmp_path):
+    fills = [{"symbol": "600519", "direction": 1, "volume": 100,
+              "price": 10.0, "strategy": "rsi_zone"}]
+    out = attribution_by_strategy(fills, [], {"600519": "ma_cross"})
+    assert out["items"][0]["strategy"] == "rsi_zone"
 
 
 def test_symbol_map_and_grouping(tmp_path):

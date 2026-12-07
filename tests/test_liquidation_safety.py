@@ -16,7 +16,8 @@ from paper_trading.agent import AgentConfig, AgentTrader  # noqa: E402
 from paper_trading.engine.conditional import ConditionalOrders  # noqa: E402
 from paper_trading.engine.rules import Intent  # noqa: E402
 from paper_trading.engine.sell_slicing import sell_slice_plan  # noqa: E402
-from paper_trading.integration.rq_engine.queue import enqueue, pending  # noqa: E402
+from paper_trading.integration.rq_engine.queue import (  # noqa: E402
+    enqueue, pending, resolve_outcomes)
 from paper_trading.risk.risk_manager import RiskManager  # noqa: E402
 from paper_trading.engine.runner import ConditionRunner, EngineRunner  # noqa: E402
 from paper_trading.engine.state import EngineState  # noqa: E402
@@ -92,6 +93,19 @@ def test_queue_pending_respects_not_before():
     assert [x["biz_id"] for x in due] == [b2]
     later = pending(db, now="2026-12-07T09:41:00")
     assert {x["biz_id"] for x in later} == {b1, b2}
+
+
+def test_rq_outcome_carries_strategy(tmp_path):
+    import tempfile
+    db = str(Path(tempfile.mkdtemp()) / "q.db")
+    enqueue(db, "600519", "sell", 100, detail={"strategy": "ai"})
+    intents = pending(db)
+    out = resolve_outcomes(
+        intents,
+        [{"biz_id": "p1", "order_id": 7, "symbol": "600519",
+          "side": "SELL", "volume": 100, "price": 10.0}],
+        [], [], set())
+    assert out["updates"][0]["result"]["strategy"] == "ai"
 
 
 def test_agent_sell_slices_enqueue_with_delays(tmp_path, monkeypatch):
