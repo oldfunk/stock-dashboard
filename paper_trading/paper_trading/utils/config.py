@@ -96,6 +96,13 @@ def load_config(path: str | Path = "config.yaml") -> dict[str, Any]:
         },
         "risk": {
             "max_single_order_value": float(risk.get("max_single_order_value", 200_000.0)),
+            # G2-6：单笔买入上限的 NAV% 口径（0=沿用固定上限）
+            "max_single_order_pct_nav": float(
+                risk.get("max_single_order_pct_nav", 0.0)),
+            "max_single_order_floor": float(
+                risk.get("max_single_order_floor", 0.0)),
+            "max_single_order_ceiling": float(
+                risk.get("max_single_order_ceiling", 0.0)),
             "max_position_pct": float(risk.get("max_position_pct", 0.3)),
             "max_total_position_pct": float(risk.get("max_total_position_pct", 0.95)),
             "max_drawdown_pct": float(risk.get("max_drawdown_pct", 0.20)),
@@ -107,6 +114,9 @@ def load_config(path: str | Path = "config.yaml") -> dict[str, Any]:
             "enabled": bool(agent.get("enabled", True)),
             "max_orders_per_run": int(agent.get("max_orders_per_run", 3)),
             "max_order_value": float(agent.get("max_order_value", 20000.0)),
+            "sell_participation": float(agent.get("sell_participation", 0.10)),
+            "sell_slice_interval_min": int(
+                agent.get("sell_slice_interval_min", 5)),
             "daily_loss_halt_pct": float(agent.get("daily_loss_halt_pct", 0.05)),
             "llm_timeout": float(agent.get("llm_timeout", 120.0)),
             "llm_retries": int(agent.get("llm_retries", 1)),

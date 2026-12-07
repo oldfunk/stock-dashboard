@@ -98,9 +98,6 @@ def run_research(bridge, *, grid: str = "ma_cross",
     minutes = {}
     engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
-        if engine_name == "rqalpha":
-            return {"ok": False,
-                    "error": "rqalpha 研究当前只支持日线网格；日内网格请用 legacy"}
         from paper_trading.engine.backtest import load_minutes
 
         minutes = load_minutes(bridge.data_db, syms, day_list)
@@ -113,7 +110,8 @@ def run_research(bridge, *, grid: str = "ma_cross",
             split=float(split), fee=fee, fee_cfg=tcfg, risk=risk,
             slippage_fixed=float(tcfg.slippage_fixed),
             data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
-            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+            bundle=str(Path.home() / ".rqalpha" / "bundle"),
+            minutes_by_day=minutes or None)
     else:
         out = walk_forward(cfg, bars_by_sym, day_list, grid, syms,
                            value=float(value), fee=fee, initial_cash=float(cash),

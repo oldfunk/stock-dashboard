@@ -88,6 +88,32 @@ def test_enrich_merges_valid_picks(monkeypatch, tmp_path):
     assert calls["n"] == 1          # 每轮一次提名调用
 
 
+def test_pick_budget_uses_picks_max_tokens(monkeypatch, tmp_path):
+    """picks 预算可配（默认 8192），且不得超过决策 llm_max_tokens。"""
+    from paper_trading.agent import loop as agent_loop
+
+    b = _bridge(str(tmp_path))
+    seen = {}
+
+    def fake_ask(cfg, prompt, system, timeout, retries,
+                 max_tokens=8192, thinking="disabled"):
+        seen["max_tokens"] = max_tokens
+        return '{"picks": []}'
+
+    monkeypatch.setattr(agent_loop, "_ask_llm", fake_ask)
+    t = AgentTrader(b, AgentConfig(picks_enabled=True, picks_max_tokens=8192,
+                                   llm_max_tokens=16000))
+    assert t._pick_extra(["600519"], []) == []
+    assert seen["max_tokens"] == 8192
+
+    # 配置超过决策预算时按 llm_max_tokens 封顶
+    t2 = AgentTrader(b, AgentConfig(picks_enabled=True,
+                                    picks_max_tokens=99999,
+                                    llm_max_tokens=16000))
+    assert t2._pick_extra(["600519"], []) == []
+    assert seen["max_tokens"] == 16000
+
+
 def test_picks_disabled(monkeypatch, tmp_path):
     from paper_trading.llm import provider as prov
 

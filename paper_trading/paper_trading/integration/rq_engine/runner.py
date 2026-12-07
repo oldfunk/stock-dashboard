@@ -242,6 +242,9 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                  slippage: float = 0.0,
                  slippage_model: str = "PriceRatioSlippage",
                  bars_override: Optional[dict] = None,
+                 minute_bars_override: Optional[dict] = None,
+                 minute_day_prev_close: Optional[dict] = None,
+                 require_minute_prev_close: bool = True,
                  extra: Optional[dict] = None) -> dict:
     """一个模拟日的 rqalpha 配置（纯函数，便于离线测试）。
 
@@ -323,6 +326,11 @@ def build_config(*, today: str, data_db: str, bundle: str, symbols: list,
                 # P2：回测用外部 bars（与 bridge.get_bars 同源）覆盖 raw store；
                 # 生产执行不传，保持 raw/分钟 store。
                 "bars_override": bars_override,
+                # P2 日内回测：外部分钟线 + 每日前收盘（band 用）覆盖；
+                # 生产执行不传，仍从 data.db 读 minute_bars。
+                "minute_bars_override": minute_bars_override,
+                "minute_day_prev_close": minute_day_prev_close,
+                "require_minute_prev_close": bool(require_minute_prev_close),
             },
         },
     }

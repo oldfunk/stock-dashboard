@@ -448,3 +448,14 @@ class RawMinuteBarStore:
 
     def order_book_ids(self) -> list:
         return sorted(self._bars)
+
+    def first_date(self):
+        """最早分钟 bar 的交易日；`available_data_range` 用它撑开回测区间。"""
+        days = []
+        for bars in self._bars.values():
+            if len(bars):
+                days.append(str(int(bars["datetime"][0]))[:8])
+        if not days:
+            return self.today
+        s = min(days)
+        return date(int(s[:4]), int(s[4:6]), int(s[6:8]))

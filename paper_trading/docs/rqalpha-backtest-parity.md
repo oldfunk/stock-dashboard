@@ -243,6 +243,34 @@ raw bars 保留派发；同时关闭回测 `inactive_limit`（母库 volume=0 �
 
 结论：**复权序列上不再重复派发公司行为；未解释差异 = 0。**
 
+## 5.8 2026-12-06 v0.12.24：日内规则 parity（通过）
+
+P2/P3 最后一块 `frequency=1m` 日内路径补齐：rqalpha 用 1m 会话，
+`_on_minute_bar` 只在**新源 bar**（5 分钟库）上判一次，成交价 = 该 bar
+close ±0.01；日线规则在 `AFTER_TRADING` 判定、次日 `OPEN_AUCTION` 执行。
+
+验证数据：生产库 `data.db`，2026-11-27..12-04（6 个交易日），4 标的
+（002192/000333/600036/002709），费用/滑点同 config。
+
+| 场景 | 成交 | 价格差 | 费用 | 期末权益 | 日 NAV 最大差 |
+|---|---|---:|---:|---:|---:|
+| `minute_ma_cross`（2/5） | 17/17 | 0 | 112.52=112.52 | 101990.47=101990.48 | 0.01 |
+| `vwap_dev`（0.3%/5 根） | 16/16 | 0 | 115.56=115.56 | 101665.45=101665.44 | 0.01 |
+| 日线 buy + `intraday_pullback` 卖 | 7/7 | 0 | 48.93=48.93 | 99865.07=99865.07 | 0 |
+| 日线 `ma_cross` + 日内 `minute_ma` 混合 | 13/13 | 0 | 83.58=83.59 | 101395.41=101395.41 | 0.01 |
+
+网格/前向：
+- `grid_search`（同一 6 天）：`minute_ma` 与 `vwap_dev` 的 top5 参数、收益、
+  成交数与 legacy **完全一致**；
+- `walk_forward`：生产分钟库当前只有 15 天（<20 天门槛），改用 25 个真实
+  交易日构造的分钟快照验证，`minute_ma` / `vwap_dev` 的
+  `in_best_oos_params / in_best_oos_excess_pct / n_tested / n_oos_positive /
+  overfit_gap_pct` 与 legacy **完全一致**；生产分钟积累到 20 天后可直接补跑。
+
+边界：日线估值统一按调用方日线序列（legacy `px_last` 同口径），避免
+qfq 日线 + raw 分钟造成 NAV 假差；qfq/raw 本身的差异仍按 5.6 用
+`--source raw` 隔离。
+
 ## 6. 决策模板（G1-3）
 
 ```text

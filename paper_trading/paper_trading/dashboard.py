@@ -1827,8 +1827,6 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
     minutes_by_day = {}
     if any(str(r.get("type") or "") in INTRADAY_TYPES
            for r in (cfg.get("rules") or [])):
-        if engine_name == "rqalpha":
-            return False, {}, "rqalpha 回测当前只支持日线规则；日内规则请用 legacy"
         minutes_by_day = load_minutes(bridge.data_db, syms, day_list)
     if engine_name == "rqalpha":
         from paper_trading.engine.rq_client import run_backtest
@@ -1841,7 +1839,8 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
             slippage_pct=float(slippage or 0.0),
             slippage_fixed=float(tcfg.slippage_fixed),
             data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
-            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+            bundle=str(Path.home() / ".rqalpha" / "bundle"),
+            minutes_by_day=minutes_by_day or None)
     else:
         from paper_trading.utils.config import load_config
         tcfg = load_config(cfg_path)["trading_config"]
@@ -1849,6 +1848,10 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
                          slippage_pct=float(slippage or 0.0),
                          max_volume_participation=float(
                              getattr(tcfg, "max_volume_participation", 0.0)
+                             or 0.0),
+                         max_volume_participation_shadow=float(
+                             getattr(tcfg,
+                                     "max_volume_participation_shadow", 0.0)
                              or 0.0)).run(
             bars_by_sym, day_list, initial_cash=float(cash or 100000.0),
             minutes_by_day=minutes_by_day)
@@ -1859,6 +1862,8 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
     m["symbols"] = syms
     m["intraday_days"] = res.intraday_days
     m["skipped_sample"] = res.skipped[:10]
+    if res.shadow:
+        m["shadow_sample"] = res.shadow[:10]
     bench = buy_and_hold(bars_by_sym, day_list, float(cash or 100000.0), fee)
     if bench:
         m["benchmark_buy_hold"] = bench
@@ -1927,8 +1932,6 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
     minutes = {}
     engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
-        if engine_name == "rqalpha":
-            return False, {}, "rqalpha 优化当前只支持日线网格；日内网格请用 legacy"
         minutes = load_minutes(bridge.data_db, syms, day_list)
     from paper_trading.utils.config import load_config
 
@@ -1942,7 +1945,8 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
             fee=_fee_of(cfg_path), fee_cfg=tcfg,
             slippage_fixed=float(tcfg.slippage_fixed),
             data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
-            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+            bundle=str(Path.home() / ".rqalpha" / "bundle"),
+            minutes_by_day=minutes or None)
     else:
         out = grid_search(cfg, bars_by_sym, day_list, grid, syms,
                           value=float(value), fee=_fee_of(cfg_path),
@@ -1975,8 +1979,6 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
     minutes = {}
     engine_name = str(cfg.get("backtest_engine") or "legacy")
     if grid in INTRADAY_GRIDS:
-        if engine_name == "rqalpha":
-            return False, {}, "rqalpha 走查当前只支持日线网格；日内网格请用 legacy"
         minutes = load_minutes(bridge.data_db, syms, day_list)
     from paper_trading.utils.config import load_config
 
@@ -1990,7 +1992,8 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
             split=float(split or 0.6), fee=_fee_of(cfg_path), fee_cfg=tcfg,
             slippage_fixed=float(tcfg.slippage_fixed),
             data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
-            bundle=str(Path.home() / ".rqalpha" / "bundle"))
+            bundle=str(Path.home() / ".rqalpha" / "bundle"),
+            minutes_by_day=minutes or None)
     else:
         out = walk_forward(cfg, bars_by_sym, day_list, grid, syms,
                            value=float(value), fee=_fee_of(cfg_path),

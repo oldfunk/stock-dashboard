@@ -13,7 +13,8 @@ from datetime import datetime
 from typing import Optional
 
 from paper_trading.broker.paper_broker import PaperBroker
-from paper_trading.engine.matching import check_buy_volume, validate_rate
+from paper_trading.engine.matching import (
+    check_buy_volume, shadow_buy_volume, validate_rate)
 from paper_trading.engine.rules import (INTRADAY_TYPES, Intent, PositionView,
                                          RuleContext, evaluate, size_for_value)
 from paper_trading.models import Position, Signal, SignalType, TradingConfig
@@ -67,6 +68,7 @@ class BacktestResult:
     trades: list[dict] = field(default_factory=list)
     total_fees: float = 0.0
     skipped: list[dict] = field(default_factory=list)
+    shadow: list[dict] = field(default_factory=list)  # G2-3 影子：本应拒但实际通过
     per_rule: dict[str, dict] = field(default_factory=dict)
     signals: list[dict] = field(default_factory=list)  # T 日收盘产生的待执行信号
     intraday_days: int = 0          # 有分钟线并重放了日内规则的天数（0=未重放）
@@ -91,12 +93,17 @@ class Backtester:
     def __init__(self, cfg: dict, fee: Optional[FeeModel] = None,
                  slippage_pct: float = 0.0, slippage_fixed: float = 0.01,
                  risk: Optional[dict] = None,
-                 max_volume_participation: float = 0.0):
+                 max_volume_participation: float = 0.0,
+                 max_volume_participation_shadow: float = 0.0):
         self.cfg = cfg
         self.fee = fee or FeeModel()
         self.slippage = float(slippage_pct or 0.0)
         self.slippage_fixed = float(slippage_fixed or 0.0)
         self.max_volume_participation = validate_rate(max_volume_participation)
+        self.max_volume_participation_shadow = validate_rate(
+            max_volume_participation_shadow,
+            name="max_volume_participation_shadow")
+        self._shadow: list[dict] = []
         self.min_ticket = float(cfg.get("min_ticket_cny") or 0.0)
         self.max_orders = int(cfg.get("max_orders_per_day") or 0) or 10 ** 9
         self.max_turnover = float(cfg.get("max_turnover_per_day") or 0.0) or float("inf")
@@ -157,6 +164,12 @@ class Backtester:
             if why:
                 return cash, None, {"day": day, "symbol": sym,
                                     "why": why, "ref_volume": ref_volume}
+            # G2-3 影子统计：本应拒也照常成交，只留一条记录。
+            if self.max_volume_participation_shadow > 0:
+                shadow = shadow_buy_volume(
+                    vol, ref_volume, self.max_volume_participation_shadow)
+                if shadow:
+                    self._shadow.append({"day": day, "symbol": sym, **shadow})
         amount = price * vol
         commission, transfer = self.fee.buy_cost(amount)
         if amount + commission + transfer > cash:
@@ -201,6 +214,7 @@ class Backtester:
         没有分钟数据时日内规则不触发，并在 skipped 里说明原因（不静默"跑过了"）。
         """
         res = BacktestResult(initial_cash=initial_cash)
+        self._shadow = []                 # 每次 run 重置影子样本
         all_rules = [r for r in (self.cfg.get("rules") or [])
                      if isinstance(r, dict) and r.get("enabled") is not False]
         rules = [r for r in all_rules if str(r.get("type") or "") not in INTRADAY_TYPES]
@@ -416,8 +430,11 @@ class Backtester:
         res.end = days[-1] if days else ""
         res.equity_curve = equity_curve
         res.final_equity = equity_curve[-1]["equity"] if equity_curve else initial_cash
-        res.total_fees = round(fees_total, 2)
+        # `_replay_intraday` 直接把日内费用累加进 res.total_fees；日线费用在
+        # 局部 fees_total。两段相加才是全量（旧写法覆盖掉日内费用 ⇒ 报告 0）。
+        res.total_fees = round(fees_total + float(res.total_fees or 0.0), 2)
         res.intraday_days = len(intraday_days)
+        res.shadow = self._shadow
         # 可复现指纹（M2）：同 bars_hash+params_hash ⇒ 同实验；任一变化即新实验
         try:
             from paper_trading.engine.provenance import backtest_fingerprint
@@ -732,7 +749,7 @@ def metrics(res: BacktestResult, days: int) -> dict:
         why = str(k.get("why") or "").split("：")[0].strip() or "未归类"
         skip_counts[why] = skip_counts.get(why, 0) + 1
     attempts = len(res.trades) + len(res.skipped)
-    return {
+    out = {
         "start": res.start, "end": res.end, "days": days,
         "initial_cash": round(res.initial_cash, 2),
         "final_equity": round(res.final_equity, 2),
@@ -757,3 +774,13 @@ def metrics(res: BacktestResult, days: int) -> dict:
         "signal_drop_pct": (round(len(res.skipped) / attempts * 100, 1)
                             if attempts else 0.0),
     }
+    if res.shadow:
+        # G2-3：影子只统计，不改变 trades/skipped；没影子样本时不加键，
+        # 保证默认输出与旧版逐字节一致。
+        counts: dict[str, int] = {}
+        for s in res.shadow:
+            key = str(s.get("symbol") or "?")
+            counts[key] = counts.get(key, 0) + 1
+        out["shadow_count"] = len(res.shadow)
+        out["shadow_counts"] = dict(sorted(counts.items(), key=lambda x: -x[1]))
+    return out

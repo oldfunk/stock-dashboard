@@ -27,11 +27,15 @@ logger = get_logger(__name__)
 class PaperDataSource(BaseDataSource):
     def __init__(self, base_config, store: RawDayBarStore,
                  override_available_range: bool = True,
-                 minute: bool = False) -> None:
+                 minute: bool = False,
+                 day_store=None) -> None:
         super().__init__(base_config, market=MARKET.CN)
         self._pt_store = store
         self._override = override_available_range
         self._minute = minute
+        # 日内回测：分钟 store 服务 BAR 事件，日线查询（估值/prev_close）
+        # 仍用调用方传入的日线序列，避免 qfq 日线 + raw 分钟两套口径混用。
+        self._day_store = day_store
         self.register_day_bar_store(INSTRUMENT_TYPE.CS, store)
 
     def get_bar(self, instrument, dt, frequency):
@@ -53,6 +57,13 @@ class PaperDataSource(BaseDataSource):
             return None
         dt_int = convert_dt_to_int(dt)
         if frequency == "1d":
+            if self._day_store is not None:
+                dbars = self._day_store.get_bars(instrument.order_book_id)
+                if dbars is None or len(dbars) == 0:
+                    return None
+                i = int(np.searchsorted(dbars["datetime"], dt_int,
+                                        side="right")) - 1
+                return dbars[i] if i >= 0 else None
             # 分钟 bar 按日聚合（口径与 prev_close 回退都在 `store.aggregate_day_from_minutes`，
             # 那里不 import rqalpha，CI 里能直接测）
             from .store import aggregate_day_from_minutes, to_symbol

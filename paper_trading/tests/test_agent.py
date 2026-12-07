@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from paper_trading.agent import AgentConfig, AgentTrader  # noqa: E402
 from paper_trading.llm.provider import LLMConfig  # noqa: E402
-from paper_trading.models import Bar, Order, OrderType  # noqa: E402
+from paper_trading.models import Bar, Order, OrderType, Position  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -1036,6 +1036,30 @@ def test_execute_plan_covers_plan_only_symbol_and_applies_cap(monkeypatch, tmp_p
     assert res["ok"] and res.get("from_plan") is True
     assert "超单笔上限" in res["decisions"][0]["status"]
     assert b.broker.get_order_history(10) == []
+
+
+def test_sell_liquidation_is_not_blocked_by_buy_order_value_cap(tmp_path):
+    """卖出清仓不受单笔金额上限：002192 600 股约 2.5 万元，必须能卖。
+
+    2026-12-07 计划 #37 的三笔清仓里，002192 600 股按 41.64 元约 2.5 万，
+    旧逻辑用买入的单笔上限拦下 → 计划卖出被静默拒绝。
+    """
+    b = _bridge(str(tmp_path), _fresh_bars())
+    t = AgentTrader(b, AgentConfig(max_orders_per_run=3,
+                                   max_order_value=20000.0,
+                                   picks_enabled=False))
+    pos = Position(symbol="600519", total_volume=2000,
+                   available_volume=2000, avg_cost=12.0,
+                   last_update=datetime.now())
+    res = t._execute_actions(
+        actions=[{"action": "sell", "symbol": "600519", "volume": 2000,
+                  "price": None, "reason": "清仓"}],
+        summary="", symbols=["600519"], all_bars={"600519": _fresh_bars()},
+        latest_prices={"600519": 12.9}, cash=1000.0,
+        positions={"600519": pos}, nav_total=100000.0,
+        dry_run=True, mode="live", now=datetime.now().isoformat(),
+        from_plan=True)
+    assert res["decisions"][0]["status"] == "试运行通过（未下单）", res
 
 
 def test_execute_plan_rejects_missing_price(monkeypatch, tmp_path):

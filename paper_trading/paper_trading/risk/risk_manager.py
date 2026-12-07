@@ -78,9 +78,18 @@ class RiskManager:
         max_total_position_pct: float = 0.95,  # 总仓位不超过95%
         max_drawdown_pct: float = 0.20,      # 最大回撤20%止损
         daily_loss_halt_pct: float = 0.05,   # 当日亏损（自日初基线）熔断
+        # 单笔买入上限的规模化口径（G2-6）：
+        # pct=0 时退回 max_single_order_value（兼容旧配置）；>0 时
+        # cap = min(ceiling, max(floor, NAV × pct))，ADV 约束由执行层再做。
+        max_single_order_pct_nav: float = 0.0,
+        max_single_order_floor: float = 0.0,
+        max_single_order_ceiling: float = 0.0,
         db_path: Optional[str | Path] = None,  # 给定时峰值/日亏基线落库
     ) -> None:
         self.max_single_order_value = max_single_order_value
+        self.max_single_order_pct_nav = float(max_single_order_pct_nav or 0.0)
+        self.max_single_order_floor = float(max_single_order_floor or 0.0)
+        self.max_single_order_ceiling = float(max_single_order_ceiling or 0.0)
         self.max_position_pct = max_position_pct
         self.max_total_position_pct = max_total_position_pct
         self.max_drawdown_pct = max_drawdown_pct
@@ -94,6 +103,19 @@ class RiskManager:
             except (TypeError, ValueError):
                 self._peak_value = 0.0
         self._daily_baselines: Dict[str, float] = {}  # 无 db 时的内存兜底
+
+    def buy_order_cap(self, nav: float) -> float:
+        """单笔买入金额上限（G2-6）：NAV% 为主，绝对值为上下限护栏。
+
+        `max_single_order_pct_nav<=0` 时保持旧的固定上限，兼容旧配置与回测。
+        """
+        cap = float(self.max_single_order_value)
+        if self.max_single_order_pct_nav > 0 and nav > 0:
+            cap = max(self.max_single_order_floor,
+                      float(nav) * self.max_single_order_pct_nav)
+            if self.max_single_order_ceiling > 0:
+                cap = min(cap, self.max_single_order_ceiling)
+        return float(cap)
 
     def check_signal(
         self,
@@ -114,8 +136,10 @@ class RiskManager:
         order_value = signal.volume * current_price
 
         # 1. 单笔金额上限（只约束买入；卖出是出清/止损，不能被金额上限卡住）
-        if signal.direction.value == 1 and order_value > self.max_single_order_value:
-            return False, f"Order value {order_value:.0f} exceeds max {self.max_single_order_value:.0f}"
+        # G2-6：NAV% 口径；pct=0 时仍是旧的固定上限。
+        buy_cap = self.buy_order_cap(total_value)
+        if signal.direction.value == 1 and order_value > buy_cap:
+            return False, f"Order value {order_value:.0f} exceeds max {buy_cap:.0f}"
 
         # 2. 买入: 检查资金
         if signal.direction.value == 1 and order_value > cash:

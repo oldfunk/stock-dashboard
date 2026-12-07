@@ -4,11 +4,11 @@
 > **每次迭代开始前先读本文件，完成后回来勾选复选框并补一行进度记录。**
 > 迭代时不得遗忘这里的事项；未完成的 P0 不进入下一里程碑。
 
-- 当前里程碑：**M1/M2/M3/M4 已验收**（M3 观察期 2026-11-16 签字；M4 收尾完成）；**v0.12.0 已发布**；下一阶段 **G1 rqalpha 回测 parity（M1 架构缺口复核）→ G2 撮合 → G3/G4 → v0.13**
-- 当前版本：**v0.12.20**（2026-12-05；verify-instance 非交易日不再假 FAIL；**1171 passed / 13 skipped**；合并验收目标）
-- 当前迭代计划：**`docs/development-plan-20261128.md`**（G0 观察 → G1 回测 parity → G2 撮合 → G3 归因/数据 → G4 运维 → G5 v0.13）
-- 纪律：**M1 已验收，但“回测用 rqalpha”仍未闭环**（当前 `engine backtest/optimize/research` 用自研 Backtester）；G1 必须先拍板替换或书面向立项偏差记录例外，不得静默沿用
-- 相关：`README.md`（用法）、`AGENTS.md`（Agent 硬约束）、`docs/`（本文档）
+- 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
+- 当前版本：**v0.12.31**（2026-12-07；G3 起步：策略归因 + 数据口径定稿；**1200 passed / 13 skipped**）
+- 当前迭代计划：**`docs/development-plan-20261128.md`**（G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13；周节奏见 §8）
+- 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
+- 相关：`README.md`（用法）、`AGENTS.md`（Agent 硬约束）、`docs/README.md`（文档地图）
 
 ---
 
@@ -164,16 +164,15 @@
 
 ---
 
-### M1 架构补丁（2026-11-28，G1）
+### M1 架构补丁（2026-11-28 起，G1；2026-12-06 完成）
 
-- [ ] **回测链路切换/parity 确认**：路线图 §5 原目标是 rqalpha 接管日线回测；
-  现状 `engine backtest/optimize/research` 仍用自研 `Backtester`，rqalpha 只接管
-  实盘执行。G1 必须完成：
-  - 同一冻结数据/规则/费用下，新（rqalpha）旧（自研）成交笔数、价格、费用、
-    收益、回撤对照表 + 容差；
-  - 书面拍板：替换，或明确记录“保留自研回测”的立项偏差例外；
-  - 未拍板前不得进入 G2 撮合代码。
-- [ ] **G1 证据**：`docs/rqalpha-backtest-parity.md` + `docs/development-plan-20261128.md` G1。
+- [x] **回测链路切换/parity 确认**：rqalpha 已接管 `engine backtest/optimize/research`
+  与实盘执行；日线 3m/6m parity 完全一致，日内 minute_ma/vwap_dev/pullback
+  与日线+日内混合场景 parity 全绿（v0.12.24）：
+  - 成交日期/方向/股数一致，价格差 0，费用一致，期末权益差 ≤0.01，NAV ≤0.01；
+  - 书面拍板：**替换**（2026-12-01 用户决定）；legacy 仅保留回滚；
+- [x] **G1 证据**：`docs/rqalpha-backtest-parity.md` §5.4–5.8 +
+  `docs/development-plan-20261128.md` G1 + `docs/WORKER.md` T160。
 
 ## 2. M2 — 数据与可复现
 
@@ -186,13 +185,14 @@
   任一变化即新实验。`Backtester.run` 自动填充，`engine backtest` 输出带
   fingerprint、`optimize/walkforward` 绑 `data_fingerprint`；5 项测试
   （稳定性/敏感性/序无关/可复现/分钟哈希）。
-- [ ] 撮合细化：成交量约束、涨跌停排队近似、集合竞价简化口径集中到一处文档。
-  2026-11-28：设计与回归清单完成 `docs/matching-refinement.md`；代码待 v0.12 发布后单独分支，默认关闭。
+- [x] 撮合细化：成交量约束、涨跌停排队近似、集合竞价简化口径集中到一处文档。
+  2026-11-28 完成设计与回归清单；v0.12.17 G2-1/G2-2 实现（默认关闭），
+  v0.12.21/22 G2-3 影子统计上线（0.05 只记录不拒单）；G2-4 待 1–2 周观察后拍板。
 - [ ] 基准与归因：等权买入持有之外，加入指数基准、行业/风格暴露（可选）。
-  - 2026-11-24 进度：数据契约已由母项目 issue #10 交付（`sh000300` 到 11-23、
+  - 2026-11-24：数据契约已由母项目 issue #10 交付（`sh000300` 到 11-23、
     `stock_snapshot.sector` 94.9%）；只读探针 `data contract` 已上线；
-    **面板实现见 `docs/iteration-plan-20261124.md` I1/I2**。
-  - 2026-11-28：报告已支持 `--benchmark sh000922` 与行业归因；风格暴露仍未做。
+  - 2026-11-28：报告已支持 `--benchmark sh000922` 与行业归因；
+  - **剩余**：单策略归因（G3-1）、风格暴露/更多基准（G3-2）在下一阶段做。
 - [x] 参数研究流程固化：样本内选择 → 样本外检验 → 前向模拟；禁止把网格第一名直接写生产。
   2026-11-28：`strategy research` + `docs/research-process.md`；前向仍 pending，不自动写配置。
 
@@ -304,3 +304,13 @@
 
 | 2026-10-30 | — | **M3 引擎迁移切换完成**（用户 24h 迁移令，主 AI 亲执行） | **rqalpha 分钟会话接管撮合执行**：① 5 分钟线回填 191,862 行（106 天×38 只，新浪历史深度实测）② RawMinuteBarStore + PaperDataSource.get_bar 分钟覆盖（开源 BaseDataSource 拒 1m 查询=data_source.py:232，子类扩展）③ 意图队列 rq_intents（engine executor=rqalpha：判定仍在 evaluate、执行入队）④ rq tick 每 5 分钟消费（1m 会话+日内续跑+意图幂等 symbol[:6] 归一）⑤ R1 过户费 overlay start_up 直装（续跑不再漏装）、R2 盘中价成交实测（002192@44.94）⑥ T47-G1 落账全链（fills+rq:fill+rq-nav+m3:switch 留痕）⑦ G3 守卫分层化（engine 只入队不需 rqalpha）。实测：入队→分钟会话成交→账本三分量→NAV→留痕全通、executed_ids 防重复、m3 verify 钱类 4 项绿。606 passed。**生产 cron：engine 每分钟（判定+入队）+ rq tick 每 5 分钟（框架执行）**。观察期启动。 |
 | 2026-10-30 | — | **M3 切换更正 + 接管修复（T57，用户令「你直接开干，由你来接管」）** | 上一行"切换完成"经现场核验后**三条说法与现网证据不符**，逐条更正见 `docs/migration-m3.md §9` 与 `docs/worker/report-t57-m3-takeover.md`：① 「成交@44.94 是盘中价」不实——意图 `created_at=16:49:24`（收盘后），evidence 里成交 `datetime=2026-10-30 09:31:00`，是**每跳重放当天全部 bar** 造成的早盘价（P0-2）② 「m3 verify 钱类 4 项绿」不完整——当时**没有** `intent_queue` 这项，现网 3 条 `executed` 只对应 1 笔 fills（P0-3 按标的批量标，吞掉一条卖出机会）③ 「观察期启动」缺供给与报警：现网**没有任何行情采集 cron**，10-30 `daily_bars_raw` 0 行（周一 T50 盘后闸会全线挡）、分钟线只有收盘后那一份、消费跳没跑过也无人知。<br>**修复**：决策时点门（`_SessionState.decide`）+ 逐笔认领归因（`queue.resolve_outcomes`，含"同跳去重不许冒充成交""一条意图只定一次局"两处现网照出的残留）+ `rq_tick`/`minute_feed`/`intent_queue` 三项报警 + 盘中分钟采集（`minute.completed_slots`/`ensure_today_minutes`，只落已收完的 bar）+ 防双活互锁（底座非 rqalpha 拒消费；AI 直接动作改投意图队列）。**部署**：NEC 工作树 `56ae3b1→b5e4378`（`worker/m3-takeover`，main 未动、未合并），crontab 增 `40 15 fetch-raw` / `50 15 minute sync` 两行（备份 `crontab.pre-m3-takeover-20261030-183811.bak`），补齐 10-30 raw（38/38 checked）。**验收**：现网 scratch 真会话 `fills=1 / executed=1 / rejected=2`（重复与无持仓卖出各带原因）；现网 `m3 verify` 立即把切换日 3 条假账逐条点名（钱类红，退出码 3）。测试 647 passed（本地与现网各一遍），`spikes/mutation_m3_takeover.py` 13 条变异 13 条捕获。**账本未被写**（`paper_account.db` md5 前后同值）。待拍板 5 件见报告 §5。 |
+| 2026-12-05 | v0.12.21/22 | G2-3 | **撮合影子统计**：`max_volume_participation_shadow=0.05` 只落 `op_log[matching:shadow]`，不拒单；legacy broker/回测 + rqalpha 意图入队前都覆盖；参考量取执行日前完整日线。全量 1179→1180 passed；生产 smoke 验证“本应拒仍成交”。 |
+| 2026-12-06 | v0.12.23 | 硬化 | **AI 退避/picks 预算可配置**：`PAPER_AI_BACKOFF_MINUTES`（默认 30）+ `picks_max_tokens`（默认 8192，受 llm_max_tokens 封顶）；关闭 issue #13/#14；全量 1182 passed。 |
+| 2026-12-06 | v0.12.24 | G1 收口 | **rqalpha 日内规则/网格 parity**：minute_ma 17/17、vwap 16/16、pullback 7/7、日线+日内混合 13/13；价格差 0、费用一致、NAV ≤0.01；P0–P6 全部完成，迁移无待办。全量 1184 passed。 |
+| 2026-12-06 | v0.12.25 | 验收修复 | **m3 非交易日不再假红 NAV**：`check_nav` 非交易日返回 skip，交易日语义不变；修复周日 release-gate 假 NO-GO。:8080 部署 v0.12.25，release-gate **GO**（1185 passed / 13 skipped），verify **PASS**（2 条非交易日 WARN）。 |
+| 2026-12-06 | v0.12.26 | 盘前修复 | **卖出清仓不受买入单笔金额上限**：盘前 dry-run 发现 plan #37 `sell 002192 600` 被 2 万上限拒绝；改为仅买入检查。修复后三笔卖出 dry-run 全通过；全量 **1186 passed / 13 skipped**，12-07 开盘前部署。 |
+| 2026-12-07 | v0.12.27 | 清仓安全 | **卖出不再被买入侧限额/熔断拦**：单轮/单日笔数、成交额、条件单预算、冷却全部分买卖侧；亏损熔断 sell-only；`require_basis` 只校验买入；引擎/条件单卖出继续。新增 6 项回归；全量 **1192 passed / 13 skipped**；G2-5 done。 |
+| 2026-12-07 | v0.12.28 | 验收修复 | **verify-instance 开盘前不假红**：交易日 09:40 前分钟线/实时价/分时缺失降 WARN，09:40 后恢复严格；纯验收脚本，不改交易。 |
+| 2026-12-07 | v0.12.29 | 执行风控 | **G2-6/7**：单笔买入 NAV%（10%/5k/500k）+ AI prompt 实际上限；卖出按 ADV 10% 切片、`not_before` 跨 tick；Agent/规则/条件单接入；全量 **1197 passed / 13 skipped**。 |
+| 2026-12-07 | v0.12.30 | G2-3a | **影子观察日报**：`matching shadow --days 14` 只读汇总标的/来源/拒因/占比/按日；新增 2 项测试；全量 **1199 passed / 13 skipped**。 |
+| 2026-12-07 | v0.12.31 | G3-1a/G3-3 | **策略归因（当前归属）**：日/周报 `strategy_attribution`，按最近买入归属汇总现金/费用/持仓浮盈；`unassigned` 显式；**数据口径定稿**：双源+门禁+parity 隔离；全量 **1200 passed / 13 skipped**。 |

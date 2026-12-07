@@ -52,20 +52,28 @@ def _same_key(biz_id: str, key: str) -> bool:
 
 
 def enqueue(db_path: str | Path, symbol, side: str, volume: int,
-            rule_ref: str = "", detail: dict | None = None) -> str:
+            rule_ref: str = "", detail: dict | None = None,
+            not_before: Optional[str] = None, dedupe: bool = True) -> str:
     """入队一个意图。
 
     biz_id 带时间戳唯一后缀（同 key 执行完再触发必须能入队——早先用 key
     当主键 + INSERT OR IGNORE 会把 executed 后的第二次触发静默吞掉）；
     未决去重只拦"同 key 已在队列里"的情况（第二道防线，第一道在引擎
     的 mark_order/每日同规则闸）。
+
+    `not_before`（G2-7 切片）：ISO 时间；`pending` 只返回已到点的意图。
+    切片子单可能同 key（同数量），此时调用方传 `dedupe=False` 避免互相吞掉。
     """
     key = intent_key(symbol, side, volume)
     ts = datetime.now().isoformat(timespec="seconds")
+    detail = dict(detail or {})
+    if not_before:
+        detail["not_before"] = str(not_before)
     with _conn(db_path) as c:
         # 精确前缀比对，不走 LIKE：key 里的 `_` 在 LIKE 里是单字符通配，会跨标的误命中
         rows = c.execute("SELECT biz_id, status FROM rq_intents").fetchall()
-        if any(_same_key(r[0], key) and r[1] in ("pending", "queued") for r in rows):
+        if dedupe and any(_same_key(r[0], key) and r[1] in ("pending", "queued")
+                          for r in rows):
             return key                    # 已有待决同款意图——幂等返回
         taken = {r[0] for r in rows}
         biz = f"{key}@{ts}"
@@ -78,18 +86,33 @@ def enqueue(db_path: str | Path, symbol, side: str, volume: int,
             " (biz_id, symbol, side, volume, rule_ref, detail, status, created_at)"
             " VALUES (?,?,?,?,?,?,'queued',?)",
             (biz, str(symbol).split(".")[0], str(side).upper(), int(volume),
-             rule_ref, json.dumps(detail or {}, ensure_ascii=False), ts))
+             rule_ref, json.dumps(detail, ensure_ascii=False), ts))
     return biz
 
 
-def pending(db_path: str | Path) -> list[dict]:
-    """待决意图（带 `decided_at` = 入队时刻，会话侧按它决定在哪根 bar 提交）。"""
+def pending(db_path: str | Path,
+            now: Optional[str] = None) -> list[dict]:
+    """待决意图（带 `decided_at` = 入队时刻，会话侧按它决定在哪根 bar 提交）。
+
+    G2-7：`detail.not_before` 晚于 `now` 的切片子单暂不返回。
+    """
+    cutoff = now or datetime.now().isoformat(timespec="seconds")
     with _conn(db_path) as c:
         rows = c.execute(
-            "SELECT biz_id, symbol, side, volume, created_at FROM rq_intents"
+            "SELECT biz_id, symbol, side, volume, created_at, detail FROM rq_intents"
             " WHERE status IN ('pending','queued') ORDER BY created_at").fetchall()
-    return [{"biz_id": r[0], "symbol": r[1], "action": r[2].lower(),
-             "volume": int(r[3]), "decided_at": r[4]} for r in rows]
+    out = []
+    for r in rows:
+        try:
+            detail = json.loads(r[5] or "{}")
+        except (TypeError, ValueError):
+            detail = {}
+        nb = str(detail.get("not_before") or "")
+        if nb and nb > cutoff:
+            continue
+        out.append({"biz_id": r[0], "symbol": r[1], "action": r[2].lower(),
+                    "volume": int(r[3]), "decided_at": r[4], "detail": detail})
+    return out
 
 
 def backlog(db_path: str | Path) -> dict:

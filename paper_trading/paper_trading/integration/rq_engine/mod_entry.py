@@ -252,9 +252,21 @@ class PtPaperMod(AbstractMod):
         if freq == "1m":
             # M3b 分钟会话：5 分钟 bar（minute_bars period=5，raw 口径）驱动
             from .store import RawMinuteBarStore
-            self._store = RawMinuteBarStore.from_data_db(
-                db, list(mod_config.symbols), today=today,
-                require_bands=bool(getattr(mod_config, "require_bands", True)))
+            override = getattr(mod_config, "minute_bars_override", None)
+            if override:
+                # P2 日内回测：调用方已把内存分钟线整理好，直接喂，
+                # 不依赖 data.db 里是否落过这批分钟（parity/单测可离线）。
+                self._store = RawMinuteBarStore(
+                    override, today=today,
+                    require_bands=bool(getattr(mod_config, "require_bands", True)),
+                    day_prev_close=(getattr(mod_config, "minute_day_prev_close", None)
+                                    or {}))
+            else:
+                self._store = RawMinuteBarStore.from_data_db(
+                    db, list(mod_config.symbols), today=today,
+                    require_bands=bool(getattr(mod_config, "require_bands", True)),
+                    require_prev_close=bool(getattr(
+                        mod_config, "require_minute_prev_close", True)))
         else:
             override = getattr(mod_config, "bars_override", None)
             if override:
@@ -268,10 +280,16 @@ class PtPaperMod(AbstractMod):
                     today=today, require_bands=bool(getattr(mod_config, "require_bands", True)),
                     st_set=set(getattr(mod_config, "st_set", None) or ()),
                     require_today_reference=bool(getattr(mod_config, "require_today_reference", True)))
+        day_store = None
+        if freq == "1m":
+            daily_override = getattr(mod_config, "bars_override", None)
+            if daily_override:
+                day_store = RawDayBarStore(
+                    daily_override, today=today, require_bands=False)
         env.set_data_source(PaperDataSource(
             env.config.base, self._store,
             override_available_range=bool(getattr(mod_config, "override_available_range", True)),
-            minute=(freq == "1m")))
+            minute=(freq == "1m"), day_store=day_store))
 
         # T73（11-05 P0 的最后一环）：期初持仓在框架解析后还剩多少——
         # 必须在 `main.py:174` 建 Portfolio 之前把不该丢的丢掉、把静默丢的喊出来。

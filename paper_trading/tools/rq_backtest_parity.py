@@ -8,6 +8,11 @@
       --symbol 000858 --start 2026-11-03 --end 2026-11-27 \
       --db /home/nec/paper-trading/data.db \
       --bundle /home/nec/.rqalpha/bundle --json
+
+    # 日内（minute_ma_cross，需要 minute_bars）：
+    /home/nec/venvs/rq-engine/bin/python tools/rq_backtest_parity.py \
+      --symbols 002192,000333 --start 2026-11-27 --end 2026-12-04 \
+      --db /home/nec/paper-trading/data.db --intraday --short 2 --long 5
 """
 from __future__ import annotations
 
@@ -45,6 +50,8 @@ def main() -> int:
     ap.add_argument("--cash", type=float, default=100000.0)
     ap.add_argument("--source", default="qfq", choices=["raw", "qfq"],
                     help="qfq=执行源同口径（默认）；raw=引擎原始价对照")
+    ap.add_argument("--intraday", action="store_true",
+                    help="用 minute_ma_cross 对照日内规则（需要分钟线）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
     syms = [s.strip() for s in (args.symbols or args.symbol or "").split(",")
@@ -55,7 +62,8 @@ def main() -> int:
 
     from paper_trading.data.db_manager import DataDBManager
     from paper_trading.data.source import BarSource
-    from paper_trading.engine.backtest import Backtester, FeeModel, metrics, round_bars
+    from paper_trading.engine.backtest import (Backtester, FeeModel, load_minutes,
+                                              metrics, round_bars)
     from paper_trading.engine.rq_backtest import RqBacktester
     from paper_trading.utils.config import load_config
 
@@ -83,19 +91,28 @@ def main() -> int:
         _emit({"ok": False, "error": f"{syms} 区间数据不足：{len(days)} 天"})
         return 3
 
+    minutes = load_minutes(db, syms, days) if args.intraday else None
+    rule = ({
+        "id": f"mma{args.short}-{args.long}",
+        "type": "minute_ma_cross",
+        "symbols": syms,
+        "params": {"short": args.short, "long": args.long},
+        "action": {"value": args.value},
+        "once": False,
+    } if args.intraday else {
+        "id": f"ma{args.short}-{args.long}",
+        "type": "ma_cross",
+        "symbols": syms,
+        "params": {"short": args.short, "long": args.long},
+        "action": {"value": args.value},
+        "once": False,
+    })
     cfg = {
         "enabled": False, "universe": "list",
         "min_ticket_cny": 5000.0,
         "max_orders_per_day": 6,
         "max_turnover_per_day": 60000.0,
-        "rules": [{
-            "id": f"ma{args.short}-{args.long}",
-            "type": "ma_cross",
-            "symbols": syms,
-            "params": {"short": args.short, "long": args.long},
-            "action": {"value": args.value},
-            "once": False,
-        }],
+        "rules": [rule],
     }
     full = load_config("config.yaml")
     tcfg = full["trading_config"]
@@ -105,7 +122,8 @@ def main() -> int:
     legacy = Backtester(
         cfg, fee=fee, slippage_pct=0.0,
         slippage_fixed=float(tcfg.slippage_fixed),
-        risk=risk_cfg).run(bars_by_sym, days, initial_cash=args.cash)
+        risk=risk_cfg).run(bars_by_sym, days, initial_cash=args.cash,
+                           minutes_by_day=minutes)
     _saved_stdout = os.dup(1)
     os.dup2(2, 1)          # rqalpha system_log 会写 stdout，别污染 JSON
     try:
@@ -116,23 +134,25 @@ def main() -> int:
             # 对照对象是 legacy（没有分红模型）：两边都关掉公司行为，
             # 只比撮合/费用/NAV；生产 qfq 回测同样关闭（复权价已含分红）。
             corp_actions=False).run(
-                bars_by_sym, days, initial_cash=args.cash)
+                bars_by_sym, days, initial_cash=args.cash,
+                minutes_by_day=minutes)
     finally:
         os.dup2(_saved_stdout, 1)
         os.close(_saved_stdout)
 
-    lt = [_trade_key(t) for t in legacy.trades]
-    rt = [_trade_key(t) for t in rq.trades]
-    only_legacy = [k for k in lt if k not in set(rt)]
-    only_rq = [k for k in rt if k not in set(lt)]
+    lmap = {_trade_key(t): t for t in legacy.trades}
+    rmap = {_trade_key(t): t for t in rq.trades}
+    lt, rt = list(lmap), list(rmap)
+    only_legacy = [k for k in lt if k not in rmap]
+    only_rq = [k for k in rt if k not in lmap]
     price_mismatch = []
-    for a, b in zip(legacy.trades, rq.trades):
-        if _trade_key(a) == _trade_key(b):
-            d = round(float(a["price"]) - float(b["price"]), 4)
-            if abs(d) > 0.0001:
-                price_mismatch.append({"key": _trade_key(a),
-                                       "legacy": a["price"],
-                                       "rqalpha": b["price"], "diff": d})
+    for k in lmap.keys() & rmap.keys():
+        a, b = lmap[k], rmap[k]
+        d = round(float(a["price"]) - float(b["price"]), 4)
+        if abs(d) > 0.0001:
+            price_mismatch.append({"key": k,
+                                   "legacy": a["price"],
+                                   "rqalpha": b["price"], "diff": d})
     nav_diff = 0.0
     for a, b in zip(legacy.equity_curve, rq.equity_curve):
         nav_diff = max(nav_diff, abs(float(a["equity"]) - float(b["equity"])))
@@ -145,10 +165,13 @@ def main() -> int:
         "ok": True,
         "symbol": ",".join(syms), "start": args.start, "end": args.end,
         "days": len(days), "source": args.source,
+        "intraday": bool(args.intraday),
+        "minutes_keys": len(minutes or {}),
         "legacy": {
             "final_equity": round(legacy.final_equity, 2),
             "trades": len(legacy.trades),
             "total_fees": legacy.total_fees,
+            "intraday_days": legacy.intraday_days,
             "metrics": metrics(legacy, len(days)),
             "trades_head": legacy.trades[:5],
             "signals": legacy.signals,
@@ -158,6 +181,7 @@ def main() -> int:
             "final_equity": round(rq.final_equity, 2),
             "trades": len(rq.trades),
             "total_fees": rq.total_fees,
+            "intraday_days": rq.intraday_days,
             "metrics": metrics(rq, len(days)),
             "trades_head": rq.trades[:5],
             "signals": rq.signals,
@@ -174,7 +198,8 @@ def main() -> int:
             "only_legacy": only_legacy,
             "only_rqalpha": only_rq,
             "explained": ("rqalpha 集合竞价成交价=open，不再叠加固定滑点；"
-                          "legacy 在 open 上 ±0.01。价格差 ≤0.01 视为已解释"),
+                          "legacy 在 open 上 ±0.01。价格差 ≤0.01 视为已解释；"
+                          "日内规则按同一根源 bar 的 close ±0.01 成交"),
         },
     }
     _emit(out)

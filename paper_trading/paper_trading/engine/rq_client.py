@@ -44,6 +44,15 @@ def _bars_json(bars_by_sym: dict[str, list]) -> dict:
     return out
 
 
+def _minutes_json(minutes_by_day: Optional[dict]) -> list:
+    """{(sym, day): [(ts,o,h,l,c,v,a)...]} → JSON 可传的列表。"""
+    out = []
+    for (sym, day), rows in (minutes_by_day or {}).items():
+        out.append({"symbol": str(sym), "day": str(day),
+                    "rows": [list(r) for r in rows]})
+    return out
+
+
 def _worker(req: dict) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
@@ -77,7 +86,8 @@ def run_backtest(cfg: dict, bars_by_sym: dict[str, list], days: list[str], *,
                  slippage_pct: float = 0.0,
                  slippage_fixed: float = 0.01,
                  data_db: str = "data.db",
-                 bundle: Optional[str] = None) -> BacktestResult:
+                 bundle: Optional[str] = None,
+                 minutes_by_day: Optional[dict] = None) -> BacktestResult:
     if _has_rqalpha():
         from paper_trading.engine.rq_backtest import RqBacktester
 
@@ -85,14 +95,16 @@ def run_backtest(cfg: dict, bars_by_sym: dict[str, list], days: list[str], *,
             cfg, fee=fee, fee_cfg=fee_cfg, risk=risk,
             slippage_pct=slippage_pct, slippage_fixed=slippage_fixed,
             data_db=data_db, bundle=bundle).run(
-                bars_by_sym, days, initial_cash=initial_cash)
+                bars_by_sym, days, initial_cash=initial_cash,
+                minutes_by_day=minutes_by_day)
     tcfg = fee_cfg or TradingConfig()
     req = {
         "mode": "backtest", "cfg": cfg, "bars": _bars_json(bars_by_sym),
         "days": days, "initial_cash": initial_cash,
         "fee_cfg": asdict(tcfg), "risk": risk,
         "slippage_pct": slippage_pct, "slippage_fixed": slippage_fixed,
-        "data_db": data_db, "bundle": bundle}
+        "data_db": data_db, "bundle": bundle,
+        "minutes_by_day": _minutes_json(minutes_by_day)}
     return _result(_worker(req))
 
 
@@ -105,14 +117,15 @@ def run_optimize(mode: str, cfg: dict, bars_by_sym: dict[str, list],
                  risk: Optional[dict] = None,
                  slippage_fixed: float = 0.01,
                  data_db: str = "data.db",
-                 bundle: Optional[str] = None) -> dict:
+                 bundle: Optional[str] = None,
+                 minutes_by_day: Optional[dict] = None) -> dict:
     if _has_rqalpha():
         from paper_trading.engine.optimize import grid_search, walk_forward
 
         fn = grid_search if mode == "optimize" else walk_forward
         kwargs = dict(value=value, initial_cash=cash, top=top,
                       slippage_fixed=slippage_fixed, risk=risk,
-                      minutes_by_day=None, engine="rqalpha",
+                      minutes_by_day=minutes_by_day, engine="rqalpha",
                       data_db=data_db, bundle=bundle, fee_cfg=fee_cfg)
         if mode == "walkforward":
             kwargs["split"] = split
@@ -124,5 +137,6 @@ def run_optimize(mode: str, cfg: dict, bars_by_sym: dict[str, list],
         "value": value, "cash": cash, "top": top, "split": split,
         "fee_cfg": asdict(tcfg), "risk": risk,
         "slippage_fixed": slippage_fixed,
-        "data_db": data_db, "bundle": bundle}
+        "data_db": data_db, "bundle": bundle,
+        "minutes_by_day": _minutes_json(minutes_by_day)}
     return _worker(req)

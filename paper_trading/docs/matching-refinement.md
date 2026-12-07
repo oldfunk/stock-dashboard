@@ -1,8 +1,9 @@
 # 撮合细化设计（M2 / D1）
 
-> 状态：**G2-1 纯函数 + G2-2 legacy 接线已实现（v0.12.17，默认
-> `max_volume_participation=0.0` 关闭，生产行为不变）**；G2-3 影子统计、
-> G2-4 显式启用仍待做。
+> 状态：**G2-1 纯函数 + G2-2 legacy 接线（v0.12.17）与 G2-3 影子统计
+> （v0.12.21）已实现**。正式闸门仍默认 `max_volume_participation=0.0`
+> （生产行为不变）；影子率 `max_volume_participation_shadow=0.05` 只落
+> `op_log[matching:shadow]`，不拒单。G2-4 显式启用仍待观察后再定。
 > 目的：把当前“日线收盘信号 → T+1 开盘价全额成交”的简化，逐项列清楚；
 > 先定口径和验收，再单独开代码分支。**不在 v0.12 发布前改撮合。**
 
@@ -47,8 +48,10 @@
 
 ```yaml
 trading:
-  # 0 = 关闭（v0.12 默认）；0.05 = 单笔最多占当日成交量 5%
+  # 0 = 关闭（默认）；0.05 = 单笔最多占当日成交量 5%（G2-4 才正式启用）
   max_volume_participation: 0.0
+  # G2-3 影子：按 5% 记录“本应拒”，不实际拒（v0.12.21 起生产默认 0.05）
+  max_volume_participation_shadow: 0.05
 ```
 
 规则：
@@ -74,7 +77,32 @@ trading:
 - `tick` 用 0.01 元（A 股价格最小变动），ST 5% 仍按当前简化 10% 处理，
   文档标注。
 
-### 3.3 集合竞价
+### 3.3 影子统计（G2-3，v0.12.21）
+
+目标：在正式闸门仍为 0 的情况下，用 `max_volume_participation_shadow`
+观察“如果启用 5% 会拒掉哪些买入”，不改变任何成交。
+
+- **判定复用**：`matching.shadow_buy_volume()` 与 `check_buy_volume()` 同一口径；
+  影子率也走 `validate_rate()`（非法配置启动失败）；
+- **落痕**：`op_log` 的 `matching:shadow`，`params` 含
+  `symbol/volume/ref_volume/rate/allowed/source`，`result.would_reject=true`
+  与拒因；写流水失败只告警，不影响成交；
+- **覆盖路径**：
+  - legacy `PaperBroker.submit_order`（source=`broker`）；
+  - rqalpha 意图入队前：AI 计划（`rqalpha-agent`）、规则（`rqalpha-rule`）、
+    条件单（`rqalpha-cond`）——rqalpha 自己不调用撮合闸门，故在意图侧留痕；
+  - legacy `Backtester` 日线路径：`BacktestResult.shadow`，
+    `metrics` 输出 `shadow_count/shadow_counts`，CLI/面板附 `shadow_sample`；
+- **参考量口径**：AI 计划取最近一根**完整日线**的成交量（盘中通常为 T-1，
+  避免拿当日未完成量做前视）；规则/条件单沿用触发时的 `quote.volume`
+  （与 G2-2 正式闸门输入一致）。两者都在记录里带 `ref_volume`，可回溯；
+- **不影响**：不拒单、不改 `trades/skipped`、不进回测指纹
+  （影子不改变实验结果，避免同一实验因观察开关换 hash）；
+- **查看**：`python -m paper_trading.cli matching shadow --days 14 --json`
+  只读汇总（标的/来源/拒因/占比/按日），不碰交易；
+- **关闭**：影子率 0 即完全不写 `matching:shadow`，默认输出与旧版一致。
+
+### 3.4 集合竞价
 
 - 日线路径继续用 T+1 开盘价，**不假装能算竞价**；
 - 分钟路径若首根 bar 是 09:30，仍按该 bar 成交，不引入 09:25 竞价；
@@ -101,7 +129,16 @@ trading:
 - [ ] 10%/20%/30% 三档 `limit_pct_for` 各一条；
 - [ ] 回测“开盘一字板”与 broker 结论一致（同一 bar/prev_close）。
 
-### 4.3 执行底座
+### 4.3 影子统计（G2-3）
+
+- [x] 影子率 0.05：本应拒的买入照常成交，`op_log[matching:shadow]` +1；
+- [x] 本应通过的买入不写影子流水；
+- [x] 正式率已拒的单不重复记影子；
+- [x] 影子率 0：不写流水、回测 `shadow` 为空，默认输出不变；
+- [x] 缺 `ref_volume` 的影子记录包含 fail-closed 原因；
+- [x] 回测 `shadow_count/shadow_counts` 可见，且 `trades` 不受影响。
+
+### 4.4 执行底座
 
 - [ ] `executor=legacy` 走新闸；
 - [ ] `executor=rqalpha` 不调用新闸（意图入队，框架撮合）；
@@ -117,8 +154,8 @@ trading:
 ## 5. 分阶段启用
 
 1. **代码合并，默认 `0.0`（关闭）**：只加能力 + 测试，生产行为不变；
-2. **回测/纸盘影子统计**：打开 rate=0.05，记录“本应拒”的数量与标的，
-   不实际拒（`shadow=true`），观察 1–2 周；
+2. **回测/纸盘影子统计（已完成，v0.12.21）**：打开 shadow rate=0.05，
+   记录“本应拒”的数量与标的，不实际拒；观察 1–2 周；
 3. **正式启用**：rate 由用户显式配置；先买后卖（卖出始终豁免）；
 4. **复核**：一周内拒单/漏卖/回测-实盘差异为 0 红，再考虑提高复杂度
    （部分成交/竞价），否则保持简单。
