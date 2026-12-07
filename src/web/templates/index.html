@@ -1026,7 +1026,7 @@
         <div class="ai-row">
             <label>范围</label>
             <select id="aiScope" onchange="aiScopeChanged()">
-                <option value="candidates">最新20只候选</option>
+                <option value="candidates">当前批次候选（TopN）</option>
                 <option value="watchlist">钉选股</option>
                 <option value="pool">AI 观察池</option>
                 <option value="custom">自定义代码</option>
@@ -1060,7 +1060,7 @@
     <!-- Stock Results -->
     <div class="section-header">
         <div class="view-tabs">
-            <button class="view-tab active" onclick="switchView('candidates', event)" title="最新筛选 {{ latest_candidate_count }} 只 + 历史分析 {{ history_candidate_count }} 只">候选股总览 <span style="font-size:12px;color:var(--text-tertiary);">({{ stocks|length if stocks else 0 }})</span></button>
+            <button class="view-tab active" onclick="switchView('candidates', event)" title="当前批次候选 {{ latest_candidate_count }} 只 + 历史分析 {{ history_candidate_count }} 只">候选股总览 <span style="font-size:12px;color:var(--text-tertiary);">(当前 {{ latest_candidate_count }} / 历史 {{ history_candidate_count }})</span></button>
             <button class="view-tab" onclick="switchView('watchlist-ai', event)">AI 观察池 <span style="font-size:12px;color:var(--text-tertiary);">({{ ai_watchlist|length if ai_watchlist else 0 }})</span></button>
             <button class="view-tab" onclick="switchView('watchlist', event)">钉选股票 <span id="watchCount"></span></button>
         </div>
