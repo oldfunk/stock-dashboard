@@ -629,6 +629,38 @@ def test_arm_rejects_buy_condition_conflicting_with_sell_action(tmp_path):
     assert ConditionalOrders(b.account_db_path).list_all(5) == []
 
 
+def test_arm_clamps_buy_condition_to_order_cap(monkeypatch, tmp_path):
+    """买入条件的 value 超单笔上限时按上限截断（G2-6 同一把尺子）。
+
+    夜间复核发现 179–182/186 挂 15k/20k，超 NAV10% ≈9.3k，触发必被风控拒。
+    """
+    import json as _json
+
+    from paper_trading.engine.conditional import ConditionalOrders
+
+    exp = (datetime.now() + timedelta(days=2)).date().isoformat()
+    b = _bridge(str(tmp_path), _fresh_bars())
+    t = AgentTrader(b, AgentConfig(picks_enabled=False))
+    monkeypatch.setattr(AgentTrader, "_prompt_order_cap",
+                        lambda self, syms: 9000.0)
+    res = t._arm_conditions([{
+        "symbol": "600519", "side": "buy", "cond_type": "price_below",
+        "cond_value": 10.0, "volume": 0, "value": 20000.0,
+        "expiry": f"{exp}T23:59", "note": "回踩", "source": "ai"}])
+    assert res["n_created"] == 1, res
+    row = ConditionalOrders(b.account_db_path).list_all(5)[0]
+    assert row["value"] == 9000.0
+    assert _json.loads(row["detail"])["raw"]["value_original"] == 20000.0
+
+    # 显式 volume 超限：直接拒，不擅自改股数
+    res2 = t._arm_conditions([{
+        "symbol": "000001", "side": "buy", "cond_type": "price_below",
+        "cond_value": 10.0, "volume": 1000, "value": 0,
+        "expiry": f"{exp}T23:59", "note": "x", "source": "ai"}])
+    assert res2["n_created"] == 0 and res2["n_rejected"] == 1
+    assert "超单笔上限" in res2["rejected"][0]["why"]
+
+
 def test_trader_prompt_has_exit_playbook():
     """离场三件套（止损/放飞/清仓）必须写进系统提示，且不破坏 JSON 占位符。"""
     from paper_trading.agent.prompts import TRADER_SYSTEM
