@@ -2533,3 +2533,17 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     与权重；空值/无行归“未知”，母库不可用显式 `available=false`；
   - 动量暂不做：母库无稳定动量字段，等提供后再扩；
   - 新增 3 项测试；全量 **1214 passed / 13 skipped**；发布 v0.12.35。
+  - :8080 已部署 v0.12.35：release-gate **GO**、verify **PASS**；`/api/report`
+    `benchmarks` 3 个、`style_exposure` available（持仓 4/4 已知）；
+  - :8081 已 vendor v0.12.35（母本地 commit `47107a5`）：m3 red=0、
+    verify **PASS**。
+
+- [x] **T178 G4-3 写口令轮换 + 外部身份复核**（2026-12-08）：
+  - 新增 `security rotate-token`：生成新 `admin_token`、保留 provider Key，
+    旧口令立即失效；`--secrets` 可对临时副本演练；
+  - 修 `security` 子解析器 `--secrets` 默认值覆盖全局参数的问题；
+  - `docs/security-review.md` 增“写口令轮换”步骤；`AGENTS.md` 补命令；
+  - 外部身份：两服务均 `nec` 用户，secrets 均 `-rw------- nec nec`；
+    audit :8080 0 fail/1 warn、:8081 0 fail/2 warn（已知）；
+  - 生产不在夜间强制轮换（会打断用户浏览器口令），演练用 /tmp 副本；
+  - 新增 2 项测试；全量 **1216 passed / 13 skipped**；发布 v0.12.36。

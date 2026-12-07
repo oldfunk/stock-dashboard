@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.35**（2026-12-08；G3-2 多基准 + 风格暴露） |
-| 测试 | **1214 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.35（部署后补 verify），release-gate GO |
+| 版本 | **v0.12.36**（2026-12-08；G4-3 写口令轮换工具） |
+| 测试 | **1216 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.36（部署后补 verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -108,7 +108,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 |---|---|---|---|
 | G4-1 | in_progress | 两套实例每日巡检 | 已装 21:10 备份 + 21:20 ops（:8080/:8081）；连续 5 个交易日误报为 0（周末假红按 v0.12.25 口径 skip） |
 | G4-2 | done | 恢复演练制度化 | v0.12.31 前跑 :8080 `ledger drill`：7 表行数全匹配（account/positions/orders/fills/nav/op_log/risk_state）；生产恢复仍需停服务+人工核对钱类 |
-| G4-3 | in_progress | 安全治理 | `security audit` :8080 0 fail / 1 warn（面板默认 0.0.0.0，局域网）；CODEOWNERS/密钥权限已过；剩余密钥轮换演练/外部身份复核 |
+| G4-3 | done | 安全治理 | v0.12.36：`security rotate-token` 轮换写口令（旧口令立即失效）；`security review` 演练记录；外部身份复核（两实例均 `nec`、secrets 0600）；:8080 0 fail/1 warn，:8081 0 fail/2 warn（已知）。剩余告警外发另见 G4-4 |
 | G4-4 | pending | 告警外发（可选） | 目前 cron 日志 + 退出码 + `ops_status.json`；用户明确要 webhook/邮件再单独接，不提前扩 |
 | G4-5 | done | issue #3 加固 | v0.12.33：CWD 错位拒绝建空库；配置不存在 WARN / 存在但解析失败拒启动；`config_source` 暴露；`test_schedule` 子进程显式绝对 DB；墙钟测试已按 T53 固定 |
 

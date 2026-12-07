@@ -1,8 +1,11 @@
 """T120：安全复核只读检查（B3）。"""
 import json
 import os
+from pathlib import Path
 
 from paper_trading.utils.security_audit import audit
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _secrets(tmp_path, token="x" * 40, key="sk-test"):
@@ -30,6 +33,48 @@ def test_audit_passes_local_secrets(tmp_path):
     assert checks["config-no-secrets"]["ok"] is True
     # 非 git 仓库：忽略检查只 warn，不 fail
     assert checks["secrets-gitignored"]["level"] == "warn"
+
+
+def test_rotate_token_invalidates_old(tmp_path):
+    """G4-3 密钥轮换：新口令写入后旧口令立即失效，面板写入口径同步。"""
+    import paper_trading.dashboard as d
+    from paper_trading.llm.secrets import load_secrets
+    from paper_trading.utils.security_audit import rotate_token
+
+    sp = _secrets(tmp_path, token="a" * 40)
+    old = load_secrets(str(sp))["admin_token"]
+
+    out = rotate_token(str(sp))
+    assert out["ok"] and out["rotated"] is True
+    assert out["token"] != old and len(out["token"]) >= 32
+    assert load_secrets(str(sp))["admin_token"] == out["token"]
+
+    h = d.Handler.__new__(d.Handler)
+    h.secrets_path = str(sp)
+    h.headers = {}
+    assert h._admin_ok({"admin_token": out["token"]}) is True
+    assert h._admin_ok({"admin_token": old}) is False
+    assert h._admin_ok({}) is False
+
+
+def test_cli_rotate_token(tmp_path):
+    """CLI 走同一函数；--json 输出新口令但不得写进账本/日志（这里只验形态）。"""
+    import subprocess
+    import sys
+
+    from paper_trading.llm.secrets import load_secrets
+
+    sp = _secrets(tmp_path, token="b" * 40)
+    r = subprocess.run(
+        [sys.executable, "-m", "paper_trading.cli", "--secrets", str(sp),
+         "security", "rotate-token", "--json"],
+        capture_output=True, text=True, cwd=str(ROOT),
+        env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert r.returncode == 0, r.stderr
+    d = json.loads(r.stdout[r.stdout.index("{"):])
+    tok = d["data"]["token"]
+    assert tok and tok != "b" * 40
+    assert load_secrets(str(sp))["admin_token"] == tok
 
 
 def test_audit_fails_on_short_token_and_inline_key(tmp_path):

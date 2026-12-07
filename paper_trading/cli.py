@@ -2198,8 +2198,12 @@ def main() -> None:
     sec_sub = sec_parser.add_subparsers(dest="security_command")
     sec_audit = sec_sub.add_parser("audit", help="跑只读安全检查")
     sec_audit.add_argument("--root", default=".")
-    sec_audit.add_argument("--secrets", default=None)
+    sec_audit.add_argument("--secrets", default=argparse.SUPPRESS)
     sec_audit.add_argument("--json", action="store_true")
+    sec_rotate = sec_sub.add_parser(
+        "rotate-token", help="轮换面板写口令 admin_token（旧口令立即失效）")
+    sec_rotate.add_argument("--secrets", default=argparse.SUPPRESS)
+    sec_rotate.add_argument("--json", action="store_true")
 
     # ops（M4：备份/心跳/行情/熔断一次巡检；只读）
     ops_parser = subparsers.add_parser(
@@ -2455,13 +2459,18 @@ def main() -> None:
                 sys.exit(1)
 
         elif args.command == "security":
-            from paper_trading.utils.security_audit import audit as _sec_audit
+            if getattr(args, "security_command", None) == "rotate-token":
+                from paper_trading.utils.security_audit import rotate_token
+                out = rotate_token(getattr(args, "secrets", None))
+                emit(out, ok=True)
+            else:
+                from paper_trading.utils.security_audit import audit as _sec_audit
 
-            out = _sec_audit(getattr(args, "root", ".") or ".",
-                             secrets_path=getattr(args, "secrets", None))
-            emit(out, ok=bool(out.get("ok")))
-            if not out.get("ok"):
-                sys.exit(1)
+                out = _sec_audit(getattr(args, "root", ".") or ".",
+                                 secrets_path=getattr(args, "secrets", None))
+                emit(out, ok=bool(out.get("ok")))
+                if not out.get("ok"):
+                    sys.exit(1)
 
         elif args.command == "audit":
             from paper_trading.audit_day import audit_day

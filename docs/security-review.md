@@ -87,7 +87,24 @@ curl -s -X POST http://127.0.0.1:18080/api/llm/config \
 - 面板无用户体系，`admin_token` 是唯一写口令；不要发到聊天/截图；
 - 只读接口也可能泄露持仓/策略，按内部系统对待。
 
-## 7. 复核记录模板
+## 8. 写口令轮换（G4-3）
+
+`admin_token` 是面板唯一写口令。轮换会**立即作废旧口令**，浏览器 localStorage
+里的旧口令随之失效，需重填（或凭已存 API Key 接管）。
+
+```bash
+# 生产实例（先备份 secrets，再轮换；只在本机终端看到新口令一次）
+cp secrets.local.json backups/secrets.local.$(date +%Y%m%dT%H%M).json
+python -m paper_trading.cli security rotate-token --json
+```
+
+- 输出含 `token` 原文：**不要贴到聊天/工单/日志**；面板会自动把它存进
+  当前浏览器 localStorage。
+- provider API Key 的轮换不走这条命令：在面板“设置”里保存新 Key（需口令）。
+- 演练必须先复制到临时目录，用 `--secrets /tmp/...` 对副本轮换并验证
+  旧口令 401，再丢弃副本；不要在生产文件上演练。
+
+## 9. 复核记录模板
 
 ```
 日期：

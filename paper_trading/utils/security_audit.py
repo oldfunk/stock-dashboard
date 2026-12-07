@@ -19,6 +19,26 @@ from pathlib import Path
 from typing import Optional
 
 
+def rotate_token(secrets_path: Optional[str] = None) -> dict:
+    """轮换面板写口令（admin_token）：生成新口令覆盖旧口令。
+
+    旧口令立即失效。**返回值含新口令原文**，只用于本地终端一次性显示；
+    调用方不得写入日志/审计/聊天。provider Key 的轮换仍走面板“保存配置”。
+    """
+    import secrets as _tok
+
+    from paper_trading.llm.secrets import load_secrets, save_secrets
+
+    data = load_secrets(secrets_path)
+    had_old = bool(data.get("admin_token"))
+    new = _tok.token_urlsafe(32)
+    data["admin_token"] = new
+    p = save_secrets(data, secrets_path)
+    return {"ok": True, "path": str(p), "rotated": had_old,
+            "token": new, "token_len": len(new),
+            "note": "旧口令已失效；新口令只在本地显示，勿贴到聊天/日志"}
+
+
 def _check(cid: str, ok: Optional[bool], level: str, detail: str,
            fix: str = "") -> dict:
     return {"id": cid, "ok": ok, "level": level, "detail": detail,
