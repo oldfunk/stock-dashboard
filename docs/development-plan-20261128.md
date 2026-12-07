@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.31**（2026-12-07；G3 起步：策略归因 + 数据口径定稿） |
-| 测试 | **1200 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.31（部署后补 verify），release-gate GO |
+| 版本 | **v0.12.32**（2026-12-07；m3 engine 心跳在 engine.enabled=false 时不再假红） |
+| 测试 | **1202 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.32（部署后补 verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -106,8 +106,8 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | ID | 状态 | 任务 | 交付/验收 |
 |---|---|---|---|
 | G4-1 | in_progress | 两套实例每日巡检 | 已装 21:10 备份 + 21:20 ops（:8080/:8081）；连续 5 个交易日误报为 0（周末假红按 v0.12.25 口径 skip） |
-| G4-2 | pending | 恢复演练制度化 | 每月/每次发布前 `ledger drill`；两套账本都留证据；恢复后 NAV/持仓/现金逐项对账 |
-| G4-3 | pending | 安全治理 | CODEOWNERS 已加；签名提交/密钥轮换演练/外部身份复核；面板写接口再做一次越权复核 |
+| G4-2 | done | 恢复演练制度化 | v0.12.31 前跑 :8080 `ledger drill`：7 表行数全匹配（account/positions/orders/fills/nav/op_log/risk_state）；生产恢复仍需停服务+人工核对钱类 |
+| G4-3 | in_progress | 安全治理 | `security audit` :8080 0 fail / 1 warn（面板默认 0.0.0.0，局域网）；CODEOWNERS/密钥权限已过；剩余密钥轮换演练/外部身份复核 |
 | G4-4 | pending | 告警外发（可选） | 目前 cron 日志 + 退出码 + `ops_status.json`；用户明确要 webhook/邮件再单独接，不提前扩 |
 | G4-5 | pending | issue #3 加固 | CWD 错位时拒绝静默建空库；配置“不存在”WARN、“存在但解析失败”拒启动；暴露 `config_source`；两例墙钟测试改固定交易日 |
 

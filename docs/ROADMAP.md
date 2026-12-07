@@ -5,7 +5,7 @@
 > 迭代时不得遗忘这里的事项；未完成的 P0 不进入下一里程碑。
 
 - 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
-- 当前版本：**v0.12.31**（2026-12-07；G3 起步：策略归因 + 数据口径定稿；**1200 passed / 13 skipped**）
+- 当前版本：**v0.12.32**（2026-12-07；m3 engine 心跳在 engine.enabled=false 时不再假红；**1202 passed / 13 skipped**）
 - 当前迭代计划：**`docs/development-plan-20261128.md`**（G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13；周节奏见 §8）
 - 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
 - 相关：`README.md`（用法）、`AGENTS.md`（Agent 硬约束）、`docs/README.md`（文档地图）
@@ -314,3 +314,4 @@
 | 2026-12-07 | v0.12.29 | 执行风控 | **G2-6/7**：单笔买入 NAV%（10%/5k/500k）+ AI prompt 实际上限；卖出按 ADV 10% 切片、`not_before` 跨 tick；Agent/规则/条件单接入；全量 **1197 passed / 13 skipped**。 |
 | 2026-12-07 | v0.12.30 | G2-3a | **影子观察日报**：`matching shadow --days 14` 只读汇总标的/来源/拒因/占比/按日；新增 2 项测试；全量 **1199 passed / 13 skipped**。 |
 | 2026-12-07 | v0.12.31 | G3-1a/G3-3 | **策略归因（当前归属）**：日/周报 `strategy_attribution`，按最近买入归属汇总现金/费用/持仓浮盈；`unassigned` 显式；**数据口径定稿**：双源+门禁+parity 隔离；全量 **1200 passed / 13 skipped**。 |
+| 2026-12-07 | v0.12.32 | 巡检修复 | **m3 engine 心跳假红**：`engine.enabled=false`（:8081 legacy 看板）时不再要求 engine 心跳；启用时仍严格；新增 2 项测试；全量 **1202 passed / 13 skipped**。 |

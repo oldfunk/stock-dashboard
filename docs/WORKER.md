@@ -2456,3 +2456,43 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     parity 同源/`--source raw` 隔离；不强制单一复权源；
   - 新增 `tests/test_strategy_attribution.py`；全量 **1200 passed / 13 skipped**；
   - 发布 v0.12.31；G3-1a/G3-3 标 done，G3-1b（历史精确）待做。
+
+- [x] **T172 G4-2 恢复演练 + G4-3 安全巡检**（2026-12-07）：
+  - :8080 `ledger drill --work-dir /tmp/ledger-drill-8080`：**ok**，
+    7 表行数全匹配（account 1 / positions 7 / orders 54 / fills 53 /
+    nav 45 / op_log 916 / risk_state 34）；生产恢复仍需停服务+人工核对；
+  - :8080 `security audit`：0 fail / 1 warn（面板默认 `0.0.0.0`，局域网），
+    secrets 600 / gitignored / 未跟踪 / admin_token 长度 43 均通过；
+  - G4-2 标 done，G4-3 标 in_progress（剩密钥轮换演练/外部身份复核）；
+  - **代码冻结 2026-12-07 01:40**：此后只做只读检查；剩余高风险项
+    G3-1b（历史订单/成交 strategy 字段）、G4-5（启动 CWD/配置加固）
+    放到开盘后，避免盘中/开盘前改启动与账本 schema；
+  - 已排 08:45 开盘前只读检查 + 09:45 计划执行核对自动任务。
+
+- [x] **T173 12-07 开盘执行核对（只读）**（2026-12-07 09:45）：
+  - plan #37 `done`（09:31:49 消费）；orders 55–57 三笔卖出全部
+    `filled`，成交 002192 600@41.64 / 300390 200@32.80 / 002709 400@23.87，
+    无新买入；
+  - T+1：4 条 freeze 全部 `is_unfrozen=1`；剩余持仓 000792/002648/601899/603998；
+    现金 53,270.92；
+  - rq_intents 三笔均 `executed`；`matching:shadow` 0 行（本时段无买入尝试，
+    属预期）；
+  - conditional：旧 7 条（12-05/12-06 到期）全部 `expired`；
+    09:30/09:45 `ai:event` 新建 6 条 armed（未触发）：4 买 + 2 卖；
+  - **盘中观察项（未改代码）**：179–182 买入条件 value 15k/20k，高于当前
+    10% NAV 单笔上限（约 9.3k），触发时会被风控拒；180/181 是当日已卖出的
+    300390/002192，触发时按“离场优先”应拒买；
+  - verify-instance **PASS**（分钟线 52 行/最新 09:35，prices_ready=True，
+    today_pnl=417.80）；ops **0 red/0 warn**；m3 **10 green/1 warn/0 red**
+    （warn=NAV 未到 21:10 收盘窗口）；
+  - 收盘后复核上述买入条件是否应撤销/调整参数。
+
+- [x] **T174 修 :8081 m3 engine 心跳假红**（2026-12-07）：
+  - :8081 m3 red：`heartbeat 应跳未跳 ['engine']`，但 ops 心跳全绿、
+    服务 active；根因是 :8081 `engine.enabled=false / executor=legacy`
+    本来不跑规则引擎，m3 仍要求 engine 300s 心跳；
+  - `check_heartbeat` 增加 `engine_enabled`：false 时移除 engine 阈值并
+    标注；true 时保持严格；None fail-closed；
+  - `verify_all`/`daily_check`/CLI 贯通 `engine.enabled`；
+  - 新增 `tests/test_m3_heartbeat_disabled.py` 2 项；全量 **1202 passed / 13 skipped**；
+  - 发布 v0.12.32；随后 vendor 到母项目并复核 :8081。
