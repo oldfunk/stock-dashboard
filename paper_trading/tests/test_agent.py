@@ -1062,6 +1062,22 @@ def test_sell_liquidation_is_not_blocked_by_buy_order_value_cap(tmp_path):
     assert res["decisions"][0]["status"] == "试运行通过（未下单）", res
 
 
+def test_plan_summary_claim_must_match_actions():
+    """摘要说买/卖的代码必须在 actions 中真有同方向动作。"""
+    from paper_trading.agent.loop import (
+        deterministic_plan_summary, plan_summary_issues)
+
+    hold = [{"action": "hold", "symbol": "002215", "volume": 0}]
+    issues = plan_summary_issues(
+        "今日仅执行1笔买入：诺普信(002215)100股；其余持有", hold)
+    assert issues and "002215" in issues[0]
+    assert deterministic_plan_summary(hold) == "无买卖；其余持有"
+
+    buy = [{"action": "buy", "symbol": "002215", "volume": 100}]
+    assert plan_summary_issues("买入 002215 100 股", buy) == []
+    assert "买入002215 100股" in deterministic_plan_summary(buy)
+
+
 def test_execute_plan_rejects_missing_price(monkeypatch, tmp_path):
     """无最新价、无可信计划价时必须显式拒单，不能把 0 传给撮合。"""
     b = _bridge(str(tmp_path),
