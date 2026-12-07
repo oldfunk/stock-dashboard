@@ -1,2 +1,2 @@
-1171
-# 2026-12-05 生产 worktree gate 实测 1171（1154 -> 1171；paper-trading v0.12.20 限价成交/verify 周末修复 + 撮合 v1/symbol 归一；picks 8192 hotfix 保留）
+1200
+# 2026-12-07 生产 worktree gate 实测 1200（1171 -> 1200；paper-trading v0.12.31 清仓安全/NAV%预算/卖出切片/策略归因）
