@@ -53,6 +53,9 @@ class PaperBroker:
         from paper_trading.engine import matching
         self.max_volume_participation = matching.validate_rate(
             getattr(self.config, "max_volume_participation", 0.0))
+        self.max_volume_participation_shadow = matching.validate_rate(
+            getattr(self.config, "max_volume_participation_shadow", 0.0),
+            name="max_volume_participation_shadow")
         self._init_schema()
         self._ensure_account()
 
@@ -318,6 +321,52 @@ class PaperBroker:
         self._persist_order(order)
         return order
 
+    def _log_shadow(self, *, symbol: str, volume: int, rec: dict,
+                    source: str = "broker", direction: int = 1) -> None:
+        """G2-3 影子统计：只落 `matching:shadow` 流水，不改变订单结果。
+
+        写流水失败必须吞掉：影子是诊断信息，不能让它把真实成交搞挂。
+        """
+        try:
+            self.log_operation(
+                "matching:shadow",
+                params={"symbol": symbol,
+                        "direction": int(direction),
+                        "volume": int(volume),
+                        "ref_volume": rec.get("ref_volume"),
+                        "rate": rec.get("rate"),
+                        "allowed": rec.get("allowed"),
+                        "source": source},
+                ok=True,
+                result={"would_reject": True,
+                        "reason": rec.get("reason")},
+            )
+        except Exception:                  # noqa: BLE001 - 诊断失败不阻断成交
+            logger.warning("matching shadow 记录失败（忽略）", exc_info=True)
+
+    def log_matching_shadow(self, *, symbol: str, volume: int,
+                            ref_volume: Optional[int],
+                            source: str = "broker",
+                            rate: Optional[float] = None) -> Optional[dict]:
+        """对任意买入意图做影子判定并留痕（rqalpha 路径也走这里）。
+
+        返回影子记录（本应拒）或 None（通过/未启用）。**不改订单、不拒单**。
+        """
+        try:
+            use_rate = (self.max_volume_participation_shadow
+                        if rate is None else float(rate))
+        except (TypeError, ValueError):
+            return None
+        if use_rate <= 0:
+            return None
+        from paper_trading.engine import matching
+
+        rec = matching.shadow_buy_volume(int(volume), ref_volume, use_rate)
+        if rec:
+            self._log_shadow(symbol=symbol, volume=int(volume), rec=rec,
+                             source=source)
+        return rec
+
     def submit_order(self, order: Order) -> Order:
         """
         提交订单并撮合。
@@ -359,6 +408,11 @@ class PaperBroker:
                 order.volume, order.ref_volume, self.max_volume_participation)
             if vol_why:
                 return self._reject(order, vol_why)
+            # G2-3 影子统计：只记录“按影子率本应拒”，不实际拒。
+            self.log_matching_shadow(symbol=order.symbol,
+                                     volume=order.volume,
+                                     ref_volume=order.ref_volume,
+                                     source="broker")
         # 买入: 检查资金
         if order.direction == 1:
             est_price = order.limit_price or 0.0

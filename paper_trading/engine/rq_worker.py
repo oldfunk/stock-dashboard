@@ -36,6 +36,17 @@ def _bars(raw: dict) -> dict:
     return round_bars(out)
 
 
+def _minutes(raw) -> dict:
+    out = {}
+    for item in raw or []:
+        try:
+            key = (str(item["symbol"]), str(item["day"]))
+            out[key] = [tuple(r) for r in (item.get("rows") or [])]
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 def main() -> int:
     saved = os.dup(1)
     os.dup2(2, 1)          # rqalpha 日志别污染 JSON stdout
@@ -44,6 +55,7 @@ def main() -> int:
         fee_cfg = TradingConfig(**req["fee_cfg"])
         fee = FeeModel.from_trading_config(fee_cfg)
         bars = _bars(req.get("bars") or {})
+        minutes = _minutes(req.get("minutes_by_day"))
         days = list(req.get("days") or [])
         mode = str(req.get("mode") or "backtest")
         common = dict(
@@ -54,7 +66,8 @@ def main() -> int:
             bundle=req.get("bundle"))
         if mode == "backtest":
             res = RqBacktester(req["cfg"], **common).run(
-                bars, days, initial_cash=float(req.get("initial_cash") or 100000))
+                bars, days, initial_cash=float(req.get("initial_cash") or 100000),
+                minutes_by_day=minutes or None)
             out = {"ok": True, "result": asdict(res)}
         elif mode in ("optimize", "walkforward"):
             from paper_trading.engine.optimize import grid_search, walk_forward
@@ -65,7 +78,7 @@ def main() -> int:
                 initial_cash=float(req.get("cash") or 100000.0),
                 top=int(req.get("top") or 10),
                 slippage_fixed=float(req.get("slippage_fixed") or 0.0),
-                risk=req.get("risk"), minutes_by_day=None,
+                risk=req.get("risk"), minutes_by_day=minutes or None,
                 engine="rqalpha", data_db=str(req.get("data_db") or "data.db"),
                 bundle=req.get("bundle"), fee_cfg=fee_cfg)
             if mode == "walkforward":

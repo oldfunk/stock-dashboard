@@ -1,20 +1,21 @@
 # 文档地图
 
-> 开工顺序：`iteration-plan-20261124.md`（当前队列）→ `ROADMAP.md`（里程碑）→
-> `WORKER.md`（交付证据）→ 按需查契约/事故。完成后回填队列与 WORKER，不在多处重复写结论。
+> 开工顺序：`development-plan-20261128.md`（当前队列 + §8 下一阶段路线）→
+> `ROADMAP.md`（里程碑）→ `WORKER.md`（交付证据）→ 按需查契约/事故。
+> 完成后回填队列与 WORKER，不在多处重复写结论。
 
 ## 1. 当前执行
 
 | 文件 | 作用 |
 |---|---|
-| `development-plan-20261128.md` | **v0.12 之后的唯一执行队列**：G0 观察 → G1 rqalpha 回测 parity → G2 撮合 → G3 归因/数据 → G4 运维 → G5 v0.13 |
+| `development-plan-20261128.md` | **当前唯一执行队列**：G2-4 影子观察 → G3 归因/数据 → G4 运维安全 → G5 v0.13；**§8 是 2026-12-07 起的周路线/门禁** |
 | `iteration-plan-20261124.md` | 历史队列（I1–I8 已完成，保留追溯） |
-| `ROADMAP.md` | 里程碑与进度真相源（M1/M2/M3/M4 + 进度记录） |
+| `ROADMAP.md` | 里程碑与进度真相源（M1/M2/M3/M4 + G0–G5 进度记录） |
 | `WORKER.md` | 任务箱与交付证据（T 编号、验收、测试数） |
 | `TODO-p5-p7.md` | 母库长线与 P5/P6/P7 状态 |
 | `TODO-longterm.md` | 长线 backlog（v0.12/v0.13/阻塞/未排期） |
 | `TODO-mother-integration.md` | 母库接入细项（多数已结，保留历史） |
-| `release-v0.11.0-checklist.md` | v0.11.0 发布检查单（前置 3 个干净收盘链、证据表、回滚） |
+| `release-v0.11.0-checklist.md` | v0.11.0 发布检查单（历史模板） |
 
 ## 2. 契约与设计
 
@@ -28,10 +29,13 @@
 | `security-review.md` | 安全复核清单与攻防演练（无口令写入/CSRF/跨实例/Key 泄露） |
 | `ledger-backup.md` | 账本备份/恢复/版本化与回滚步骤（B1） |
 | `ops-runbook.md` | 每日自动备份/巡检 cron、告警处理与回滚（M4） |
-| `matching-refinement.md` | 撮合细化设计（成交量/涨跌停排队/竞价）与回归清单（未改代码） |
+| `matching-refinement.md` | 撮合细化设计（成交量/涨跌停排队/竞价）；G2-1/2/3 已实现，G2-4 待影子观察后拍板 |
+| `liquidation-safety.md` | **清仓安全审计**：买入侧限额/熔断不得拦卖出；G2-5 修复清单与回归 |
+| `risk-control-design.md` | **执行风控设计**：买卖分侧、NAV/ADV 预算、熔断分类、资金规模与市场状态判断 |
+| `data-caliber.md` | G3-3 数据口径决策：双源保留 + qfq 门禁 + parity 隔离 |
 | `research-process.md` | 参数研究流程（样本内→样本外→前向；不自动上生产） |
-| `rqalpha-backtest-parity.md` | G1 回测 parity 方案与容差/决策模板（M1 架构缺口） |
-| `engine-migration-rqalpha.md` | **引擎迁移决定与 P0–P6 路线**：自研 L1 → rqalpha（2026-12-01） |
+| `rqalpha-backtest-parity.md` | G1 回测 parity 证据与容差（日线 + 日内，**已完成**） |
+| `engine-migration-rqalpha.md` | **引擎迁移决定与 P0–P6 路线**：自研 L1 → rqalpha（2026-12-06 收口） |
 | `release-v0.12.0.md` | v0.12.0 发布说明 |
 | `release-v0.12.0-checklist.md` | v0.12.0 发布检查单 |
 | `release-v0.12.1.md` | v0.12.1 补丁说明（issue #8 engine disabled 假红） |
@@ -54,6 +58,17 @@
 | `release-v0.12.18.md` | v0.12.18 修复（AI 计划 symbol 归一 + 周末 m3 假红） |
 | `release-v0.12.19.md` | v0.12.19 下单修复（限价单不得越过限价） |
 | `release-v0.12.20.md` | v0.12.20 验收修复（verify-instance 非交易日假 FAIL） |
+| `release-v0.12.21.md` | v0.12.21 G2-3 撮合影子统计（只记录不拒单） |
+| `release-v0.12.22.md` | v0.12.22 影子参考量只取执行日前完整日线 |
+| `release-v0.12.23.md` | v0.12.23 AI 退避 / picks 预算可配置（issue #13/#14） |
+| `release-v0.12.24.md` | v0.12.24 引擎迁移补齐日内规则（rqalpha 1m，P0–P6 收口） |
+| `release-v0.12.25.md` | v0.12.25 m3 非交易日不再假红 NAV |
+| `release-v0.12.26.md` | v0.12.26 卖出清仓不受买入单笔金额上限 |
+| `release-v0.12.27.md` | v0.12.27 清仓安全重构（卖出不被买入侧限额/熔断拦） |
+| `release-v0.12.28.md` | v0.12.28 verify-instance 交易日开盘前不假红 |
+| `release-v0.12.29.md` | v0.12.29 G2-6 NAV% 预算 + G2-7 卖出切片 |
+| `release-v0.12.30.md` | v0.12.30 G2-3a 影子观察日报（只读） |
+| `release-v0.12.31.md` | v0.12.31 G3-1a 策略归因 + G3-3 数据口径定稿 |
 | `incident-2026-12-03-rq-fingerprint.md` | 12-02/12-03 rq tick 指纹漂移停摆复盘 |
 | `panel-information-architecture.md` | 面板信息架构与取舍（重要/可删/后置） |
 | `ui-iteration-20261119.md` | 面板 P0/P1/P2 的实现契约与变更记录 |
@@ -76,7 +91,7 @@
 
 ## 5. 维护规则
 
-1. **单一事实源**：里程碑只写 ROADMAP，交付只写 WORKER，当前队列只写 iteration-plan。
+1. **单一事实源**：里程碑只写 ROADMAP，交付只写 WORKER，当前队列只写 development-plan。
 2. **不重复**：契约细节只写 mother-interface / strategy-contract / CONTRACT；其他文档引用。
 3. **日期与版本**：状态变化时更新头部（当前版本、测试数、生产状态），历史记录追加不改。
 4. **收尾**：完成一项后回填 WORKER 复选框 + 在 ROADMAP 进度记录加一行。

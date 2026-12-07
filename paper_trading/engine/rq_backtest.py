@@ -26,7 +26,8 @@ from typing import Optional
 
 from paper_trading.broker.paper_broker import PaperBroker
 from paper_trading.engine.backtest import BacktestResult, FeeModel, round_bars
-from paper_trading.engine.rules import PositionView, RuleContext, evaluate, size_for_value
+from paper_trading.engine.rules import (
+    INTRADAY_TYPES, PositionView, RuleContext, evaluate, size_for_value)
 from paper_trading.models import Position, Signal, SignalType
 from paper_trading.risk.risk_manager import RiskManager
 
@@ -85,6 +86,10 @@ class RqBacktester:
 
         self.rules = [r for r in (cfg.get("rules") or [])
                       if isinstance(r, dict) and r.get("enabled") is not False]
+        self.daily_rules = [r for r in self.rules
+                            if str(r.get("type") or "") not in INTRADAY_TYPES]
+        self.intraday_rules = [r for r in self.rules
+                               if str(r.get("type") or "") in INTRADAY_TYPES]
         self.rule_by_id = {str(r.get("id")): r for r in self.rules}
         self.min_ticket = float(cfg.get("min_ticket_cny") or 0.0)
         self.max_orders = int(cfg.get("max_orders_per_day") or 0) or 10 ** 9
@@ -110,6 +115,12 @@ class RqBacktester:
         self.bars_by_sym: dict[str, list] = {}
         self.bar_idx: dict[str, dict] = {}
         self.px_idx: dict[str, dict] = {}
+        # 日内模式（frequency=1m）专用状态
+        self.frequency = "1d"
+        self._intraday_days: set[str] = set()
+        self._minute_window: dict[tuple[str, str], list[tuple]] = {}
+        self._minute_last: dict[tuple[str, str], datetime] = {}
+        self._intraday_fired: set[tuple[str, str, str]] = set()
 
     # ---------- 口径工具 ----------
 
@@ -195,7 +206,7 @@ class RqBacktester:
         if day == self.days[-1]:
             return
         next_day = self.days[self.day_pos[day] + 1]
-        for r in self.rules:
+        for r in self.daily_rules:
             rid = str(r.get("id"))
             for sym in self._rule_symbols(r):
                 bars = self.bars_by_sym.get(sym) or []
@@ -232,6 +243,158 @@ class RqBacktester:
                         "side": it.side, "reason": it.reason,
                         "exec_day": next_day})
                     break
+
+    # ---------- 日内规则（frequency=1m） ----------
+
+    @staticmethod
+    def _bar_of(bar_dict, obid: str):
+        try:
+            return bar_dict[obid]
+        except (KeyError, TypeError):
+            return None
+
+    def _rule_symbols_for(self, rule: dict) -> list[str]:
+        return [str(s) for s in (rule.get("symbols")
+                                 or [rule.get("symbol")] or []) if s]
+
+    def _on_minute_bar(self, context, bar_dict) -> None:
+        """5 分钟 bar 驱动：每根源 bar 只判定一次（rqalpha 按分钟发事件）。"""
+        if not self.intraday_rules:
+            return
+        day = context.now.date().isoformat()
+        if day not in self.day_pos:
+            return
+        for sym in sorted(self.bars_by_sym):
+            bar = self._bar_of(bar_dict, self._obid(sym))
+            if bar is None:
+                continue
+            bdt = getattr(bar, "datetime", None)
+            if not isinstance(bdt, datetime):
+                continue
+            # 09:31–09:34 仍返回上一交易日最后一根；不是当日 bar 就不判。
+            if bdt.date().isoformat() != day:
+                continue
+            key = (sym, day)
+            last = self._minute_last.get(key)
+            if last is not None and bdt <= last:
+                continue          # 同一根 5 分钟 bar 在 5 个分钟事件里重复
+            self._minute_last[key] = bdt
+            o = float(getattr(bar, "open", 0) or 0)
+            h = float(getattr(bar, "high", 0) or 0)
+            l = float(getattr(bar, "low", 0) or 0)
+            c = float(getattr(bar, "close", 0) or 0)
+            if not all(x > 0 for x in (o, h, l, c)):
+                continue
+            row = (bdt.strftime("%Y-%m-%dT%H:%M"), o, h, l, c,
+                   float(getattr(bar, "volume", 0) or 0),
+                   float(getattr(bar, "total_turnover", 0) or 0))
+            window = self._minute_window.setdefault(key, [])
+            window.append(row)
+            if len(window) < 2:
+                continue
+            self._intraday_days.add(day)
+            self._eval_intraday(context, sym, day, window)
+
+    def _eval_intraday(self, context, sym: str, day: str,
+                       window: list[tuple]) -> None:
+        """一根新源 bar 上的日内判定与下单（口径对齐 legacy `_replay_intraday`）。"""
+        from rqalpha.api import order_shares
+
+        price = float(window[-1][4])
+        if price <= 0:
+            return
+        obid = self._obid(sym)
+        p = context.portfolio.positions.get(obid)
+        qty = int(getattr(p, "quantity", 0) or 0) if p else 0
+        avail = int(getattr(p, "sellable", 0) or 0) if p else 0
+        entry = self.entry_day.get(sym, "")
+        if qty > 0 and not entry:
+            self.entry_day[sym] = day
+            entry = day
+        view = PositionView(
+            symbol=sym, total_volume=qty, available_volume=avail,
+            avg_cost=float(getattr(p, "avg_price", 0) or 0.0) if p else 0.0,
+            entry_day=entry, peak_price=self.peak.get(sym, 0.0))
+        ctx = RuleContext(
+            now=window[-1][0], day=day, symbol=sym, price=price,
+            prev_close=float(self.prev_close.get(sym) or price),
+            day_high=max(x[2] for x in window),
+            day_low=min(x[3] for x in window),
+            change_pct=0.0, closes=[], position=view,
+            trading_days_held=max(
+                0, self.day_pos[day] - self.day_pos.get(entry, self.day_pos[day])),
+            minutes=window)
+        for rule in self.intraday_rules:
+            rid = str(rule.get("id"))
+            fkey = (rid, sym, day)
+            if fkey in self._intraday_fired:
+                continue
+            rule_syms = self._rule_symbols_for(rule)
+            if not rule_syms:
+                if str(self.cfg.get("universe") or "") != "auto":
+                    continue
+            elif sym not in rule_syms:
+                continue
+            it = evaluate(rule, ctx)
+            if not it:
+                continue
+            # legacy：命中即视为“本日该规则已用掉”，即使后续风控/上限跳过。
+            self._intraday_fired.add(fkey)
+            exec_px = self._exec_price(price, it.side)
+            act = rule.get("action") or {}
+            if it.side == "buy":
+                if (self.day_orders >= self.max_orders
+                        or self.day_turnover >= self.max_turnover):
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "日内上限"})
+                    continue
+                value = float(act.get("value") or 0) or 10000.0
+                vol = size_for_value(exec_px, value)
+                if vol <= 0:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "金额不足一手"})
+                    continue
+                why = self._risk_reject(context, "buy", sym, vol, exec_px)
+                if why:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": f"风控拒绝：{why}"})
+                    continue
+                amount = exec_px * vol
+                commission, transfer = self.fee.buy_cost(amount)
+                if amount + commission + transfer > float(context.portfolio.cash):
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "现金不足"})
+                    continue
+                order = order_shares(obid, vol)
+                signed_vol = vol
+            else:
+                if not p or avail <= 0:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": "无可卖持仓（T+1 或空仓）"})
+                    continue
+                vol = (avail if (it.all_out or act.get("all"))
+                       else min(int(act.get("volume") or 0) or avail, avail))
+                vol = (vol // 100) * 100
+                if vol <= 0:
+                    continue
+                why = self._risk_reject(context, "sell", sym, vol, exec_px)
+                if why:
+                    self.skipped.append({"day": day, "symbol": sym,
+                                         "why": f"风控拒绝：{why}"})
+                    continue
+                order = order_shares(obid, -vol)
+                signed_vol = -vol
+            if order is None:
+                self.skipped.append({"day": day, "symbol": sym,
+                                     "why": "框架拒单（order=None）"})
+                continue
+            oid = str(getattr(order, "order_id", ""))
+            if oid:
+                self.order_map[oid] = (rid, it)
+            self.day_orders += 1
+            self.day_turnover += exec_px * abs(signed_vol)
+            if it.side == "buy":
+                self.peak[sym] = max(self.peak.get(sym, 0.0), exec_px)
 
     # ---------- T+1 开盘执行 ----------
 
@@ -327,11 +490,27 @@ class RqBacktester:
     def _on_after_trading(self, context) -> None:
         day = context.now.date().isoformat()
         pf = context.portfolio
+        cash = float(pf.cash)
+        market_value = float(pf.market_value)
+        if self.frequency == "1m" and self.bars_by_sym:
+            # 日内模式：rqalpha 的 last_price 来自 raw 分钟 bar，而回测的日线
+            # 序列可能是 qfq；估值统一按调用方日线（截至当日最后收盘）盯市，
+            # 与 legacy 的 `px_last` 同口径，避免 qfq/raw 混用造成 NAV 假差。
+            market_value = 0.0
+            for obid, p in pf.positions.items():
+                q = int(getattr(p, "quantity", 0) or 0)
+                if q <= 0:
+                    continue
+                sym = self._sym(obid)
+                closes = self._closes_until(self.bars_by_sym.get(sym) or [], day)
+                px = (float(closes[-1]) if closes
+                      else float(getattr(p, "last_price", 0) or 0.0))
+                market_value += q * px
         self.equity_curve.append({
             "day": day,
-            "cash": round(float(pf.cash), 2),
-            "market_value": round(float(pf.market_value), 2),
-            "equity": round(float(pf.total_value), 2),
+            "cash": round(cash, 2),
+            "market_value": round(market_value, 2),
+            "equity": round(cash + market_value, 2),
         })
         for obid, p in pf.positions.items():
             sym = self._sym(obid)
@@ -357,9 +536,6 @@ class RqBacktester:
         if not bars_by_sym or not days:
             return BacktestResult(initial_cash=initial_cash)
         bars_by_sym = round_bars(bars_by_sym)
-        if minutes_by_day:
-            raise NotImplementedError(
-                "rqalpha 回测适配器 P1 只支持日线规则；日内规则见 P2")
         try:
             from rqalpha import run_func
         except ImportError as exc:
@@ -392,6 +568,41 @@ class RqBacktester:
         self.prev_close = {}
         self.fired_today = set()
         self.fired_day = ""
+        if self.intraday_rules and not minutes_by_day:
+            self.skipped.append({
+                "why": "规则集含日内规则，但无分钟线数据，"
+                       "日内规则全程未触发（先 minute pull）"})
+        self.frequency = "1m" if minutes_by_day else "1d"
+        self._intraday_days = set()
+        self._minute_window = {}
+        self._minute_last = {}
+        self._intraday_fired = set()
+
+        minute_override = None
+        minute_day_pc = None
+        if minutes_by_day:
+            minute_override = {}
+            for (sym, day), rows in minutes_by_day.items():
+                if not rows:
+                    continue
+                obid = self._obid(str(sym))
+                bucket = minute_override.setdefault(obid, [])
+                for r in rows:
+                    bucket.append({
+                        "ts": str(r[0]), "open": float(r[1]),
+                        "high": float(r[2]), "low": float(r[3]),
+                        "close": float(r[4]), "volume": float(r[5] or 0),
+                        "amount": float(r[6] or 0) if len(r) > 6 else 0.0,
+                    })
+            # 每日前收盘（band 用；回测 price_limit=False，不让框架再判一次）
+            minute_day_pc = {}
+            for sym, bars in bars_by_sym.items():
+                closes = sorted((b.timestamp.date().isoformat(),
+                                 float(b.close)) for b in bars)
+                pcmap = {}
+                for i in range(1, len(closes)):
+                    pcmap[closes[i][0]] = (closes[i - 1][1], closes[i][1])
+                minute_day_pc[self._obid(sym)] = pcmap
 
         _register_mod()
         tmp = Path(tempfile.mkdtemp(prefix="pt-rq-backtest-"))
@@ -402,9 +613,13 @@ class RqBacktester:
             symbols=sorted(bars_by_sym), init_cash=initial_cash,
             state_dir="", evidence=ev_path,
             require_bands=False,
-            require_today_reference=False, ledger=False, frequency="1d",
+            require_today_reference=False, ledger=False,
+            frequency=self.frequency,
             fee=self.fee_cfg, slippage=rate, slippage_model=model,
-            bars_override=bars_by_sym)
+            bars_override=bars_by_sym,
+            minute_bars_override=minute_override,
+            minute_day_prev_close=minute_day_pc,
+            require_minute_prev_close=False)
         cfg["base"]["start_date"] = self.days[0]
         cfg["base"]["end_date"] = self.days[-1]
         cfg["base"]["run_type"] = "p"
@@ -426,12 +641,19 @@ class RqBacktester:
             return None
 
         def handle_bar(context, bar_dict):
-            self._on_bar(context, bar_dict)
+            if self.frequency == "1m":
+                self._on_minute_bar(context, bar_dict)
+            else:
+                self._on_bar(context, bar_dict)
 
         def open_auction(context, bar_dict):
             self._on_open_auction(context, bar_dict)
 
         def after_trading(context):
+            if self.frequency == "1m":
+                # 日内模式没有 15:00 的日线 BAR 事件：收盘后统一做日线判定，
+                # 次日 OPEN_AUCTION 执行（与 legacy 的 T 收盘→T+1 开盘同口径）。
+                self._on_bar(context, None)
             self._on_after_trading(context)
 
         # rqalpha 默认在集合竞价**不叠加滑点**（base.py:_get_execution_price
@@ -495,7 +717,7 @@ class RqBacktester:
             skipped=self.skipped,
             per_rule=self.per_rule,
             signals=self.signals,
-            intraday_days=0,
+            intraday_days=len(self._intraday_days),
         )
         try:
             from paper_trading.engine.provenance import backtest_fingerprint
@@ -505,9 +727,10 @@ class RqBacktester:
                 fee=self.fee, slippage_pct=self.slippage_pct,
                 slippage_fixed=self.slippage_fixed,
                 risk_cfg=self._risk_cfg, initial_cash=initial_cash,
-                minutes_by_day=None)
+                minutes_by_day=minutes_by_day)
             res.fingerprint["engine"] = "rqalpha"
-            res.fingerprint["matching"] = "open_auction"
+            res.fingerprint["matching"] = (
+                "open_auction+minute" if minutes_by_day else "open_auction")
         except Exception:                           # noqa: BLE001
             res.fingerprint = {"engine": "rqalpha"}
         return res

@@ -280,6 +280,11 @@ def build_report(bridge, start: str, end: str, *, label: str = "",
         risk_now = {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     health = _health_change(account_db, start, end)
+    from paper_trading.strategy.attribution import (
+        attribution_by_strategy, symbol_strategy_map)
+
+    strategy_attr = attribution_by_strategy(
+        fills, positions, symbol_strategy_map(account_db))
     report = {
         "period": {"start": start, "end": end,
                    "label": label or ("daily" if start == end else "range"),
@@ -305,6 +310,7 @@ def build_report(bridge, start: str, end: str, *, label: str = "",
                               ("commission", "stamp_duty", "transfer_fee")), 2),
         } for f in fills],
         "attribution": _attribution(fills, positions),
+        "strategy_attribution": strategy_attr,
         "sector_attribution": _sector_attribution(positions),
         "positions": positions,
         "risk": {"current": risk_now, "events": risk_events},

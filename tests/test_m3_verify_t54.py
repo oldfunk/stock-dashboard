@@ -7,15 +7,25 @@
 工具的全部只读性也在这里钉住：任何检查不许写库。
 """
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from paper_trading.broker.paper_broker import PaperBroker
 from paper_trading.models import TradingConfig
 from paper_trading.utils import m3_verify as mv
+from paper_trading.utils.trading_calendar import is_trading_day
 
-TODAY = date.today().isoformat()
+
+def _trading_today() -> str:
+    """测试的“今天”必须是交易日；周末跑 CI 不能把收盘闸测成 skip。"""
+    d = date.today()
+    while not is_trading_day(d):
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
+TODAY = _trading_today()
 PAST = "2026-05-08"
 
 
@@ -77,6 +87,14 @@ def test_nav_after_close_window_missing_is_red(conn):
     add_nav(conn, PAST)
     r = mv.check_nav(conn, TODAY, now=at("21:30"))
     assert r["status"] == "red" and r["money"] is True
+
+
+def test_nav_missing_on_non_trading_day_is_skip(conn):
+    """周末/节假日没有 NAV 行是正常，不许报钱类红（2026-12-06 假 NO-GO）。"""
+    add_nav(conn, PAST)
+    r = mv.check_nav(conn, "2026-12-06", now=at("21:30"))
+    assert r["status"] == "skip", r
+    assert "非交易日" in r["detail"], r["detail"]
 
 
 def test_nav_missing_for_past_day_is_red_even_at_noon(conn):

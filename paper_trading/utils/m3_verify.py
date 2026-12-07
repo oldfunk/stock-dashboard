@@ -150,6 +150,17 @@ def check_nav(conn, today: str, now: Optional[datetime] = None,
                     on_red="回退")
     todays = [r for r in rows if _day(r["timestamp"]) == today]
     if len(todays) == 0:
+        # 周末/节假日没有收盘 NAV 是正常的：旧逻辑把它报成钱类红，
+        # 周末跑 release-gate 会假 NO-GO（2026-12-06 实测）。
+        try:
+            from paper_trading.utils.trading_calendar import is_trading_day
+
+            if not is_trading_day(date.fromisoformat(today)):
+                return item("nav", "NAV 收盘记录", "skip",
+                            f"{today} 非交易日，不要求 NAV 行",
+                            money=True, on_red="回退")
+        except Exception:                   # noqa: BLE001 - 日历不可用按旧逻辑
+            pass
         tn = now or datetime.now()
         not_due = (today == tn.date().isoformat()
                    and (tn.hour, tn.minute) < CLOSE_NAV_DUE)

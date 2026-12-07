@@ -60,7 +60,7 @@ def test_cap_boundary_third_rejected(monkeypatch, tmp_path):
     b = _bridge(str(tmp_path), _fresh_bars())
     t = AgentTrader(b, AgentConfig(max_orders_per_run=2, max_order_value=20000.0))
     res = t.run(["600519"])
-    assert any("超日内笔数上限" in d["status"] for d in res["decisions"])
+    assert any("笔数上限" in d["status"] for d in res["decisions"])
     assert b.broker.get_position("600519").total_volume == 200
 
 

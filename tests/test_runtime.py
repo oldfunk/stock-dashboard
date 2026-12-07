@@ -307,6 +307,18 @@ def test_tick_rejects_holiday_even_with_force(tmp_path, monkeypatch):
     clear_calendar_cache()
 
 
+def test_agent_backoff_minutes_env_override(monkeypatch):
+    """PAPER_AI_BACKOFF_MINUTES 可覆盖 30 分钟硬编码；脏值回退默认。"""
+    from paper_trading.agent import loop
+
+    monkeypatch.setenv("PAPER_AI_BACKOFF_MINUTES", "5")
+    assert loop._env_minutes("PAPER_AI_BACKOFF_MINUTES", 30) == 5
+    monkeypatch.setenv("PAPER_AI_BACKOFF_MINUTES", "oops")
+    assert loop._env_minutes("PAPER_AI_BACKOFF_MINUTES", 30) == 30
+    monkeypatch.setenv("PAPER_AI_BACKOFF_MINUTES", "0")
+    assert loop._env_minutes("PAPER_AI_BACKOFF_MINUTES", 30) == 1
+
+
 def test_agent_llm_backoff_roundtrip(tmp_path, monkeypatch):
     """429/1305 后 30 分钟内不再重试；成功/过期后自动失效。"""
     from paper_trading.agent import loop

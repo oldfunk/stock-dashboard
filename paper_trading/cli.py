@@ -290,6 +290,9 @@ class TradingBridge:
             enabled=bool(agent_kwargs.get("enabled", True)),
             max_orders_per_run=int(agent_kwargs.get("max_orders_per_run", 3)),
             max_order_value=float(agent_kwargs.get("max_order_value", 20000.0)),
+            sell_participation=float(agent_kwargs.get("sell_participation", 0.10)),
+            sell_slice_interval_min=max(1, int(
+                agent_kwargs.get("sell_slice_interval_min", 5))),
             daily_loss_halt_pct=float(agent_kwargs.get("daily_loss_halt_pct", 0.05)),
             llm_timeout=float(agent_kwargs.get("llm_timeout", 120.0)),
             llm_retries=int(agent_kwargs.get("llm_retries", 1)),
@@ -298,6 +301,8 @@ class TradingBridge:
             llm_thinking=str(agent_kwargs.get("llm_thinking", "disabled")),
             picks_enabled=bool(agent_kwargs.get("picks_enabled", True)),
             picks_max=max(1, min(10, int(agent_kwargs.get("picks_max", 5)))),
+            picks_max_tokens=max(256, int(agent_kwargs.get(
+                "picks_max_tokens", 8192))),
             conditions_enabled=bool(agent_kwargs.get("conditions_enabled", True)),
             max_conditions=max(1, min(10, int(agent_kwargs.get("max_conditions", 5)))),
             condition_max_days=max(1, min(30, int(agent_kwargs.get("condition_max_days", 3)))),
@@ -2117,6 +2122,15 @@ def main() -> None:
     history_parser.add_argument("--limit", type=int, default=20)
     history_parser.add_argument("--json", action="store_true", help="输出 JSON 格式")
 
+    # matching（G2-3a 影子统计；只读）
+    matching_parser = subparsers.add_parser(
+        "matching", help="撮合影子统计（只读：本应拒/按标的/来源/拒因）")
+    matching_sub = matching_parser.add_subparsers(dest="matching_command")
+    shadow_p = matching_sub.add_parser("shadow", help="影子统计汇总")
+    shadow_p.add_argument("--days", type=int, default=14, help="自然日窗口（1-90）")
+    shadow_p.add_argument("--today", default=None, help="YYYY-MM-DD，缺省今天")
+    shadow_p.add_argument("--json", action="store_true")
+
     # report（日/周报；只读）
     report_parser = subparsers.add_parser(
         "report", help="日/周报（持仓/成交/归因/风控/健康度；只读导出）")
@@ -2343,6 +2357,15 @@ def main() -> None:
                                    "allow_buy": s.allow_buy, "exits": s.exits_note}
                                   for s in ss.values()],
                       "mother": mother_strategies()})
+
+        elif args.command == "matching":
+            from paper_trading.utils.shadow_report import summarize
+
+            out = summarize(
+                bridge.account_db_path,
+                days=int(getattr(args, "days", 14) or 14),
+                today=getattr(args, "today", None))
+            emit(out)
 
         elif args.command == "report":
             from paper_trading.report import (
@@ -3336,11 +3359,6 @@ def main() -> None:
                 engine_name = str(cfg.get("backtest_engine") or "legacy")
                 bundle = (getattr(args, "bundle", None)
                           or str(Path.home() / ".rqalpha" / "bundle"))
-                if engine_name == "rqalpha" and args.grid in INTRADAY_GRIDS:
-                    emit(None, ok=False,
-                         error="rqalpha optimize/walkforward P3 只支持日线网格；"
-                               "日内网格请用 backtest_engine=legacy")
-                    sys.exit(2)
                 days_n = int(args.days)
                 syms = list(args.symbols or [])
                 for r0 in (cfg.get("rules") or []):
@@ -3388,7 +3406,8 @@ def main() -> None:
                         risk=risk_cfg, slippage_fixed=slip_fixed,
                         data_db=str(getattr(bridge.data_db, "db_path",
                                             "data.db")),
-                        bundle=bundle)
+                        bundle=bundle,
+                        minutes_by_day=grid_minutes or None)
                 elif args.engine_command == "walkforward":
                     out = walk_forward(cfg, bars_by_sym, grid_days, args.grid,
                                        syms, value=args.value, fee=fee,
@@ -3450,11 +3469,6 @@ def main() -> None:
                 minutes_by_day = load_minutes(bridge.data_db, syms, days)
             # 回测默认口径 = 实盘：固定滑点 + 同一组仓位上限（config.yaml）
             if engine_name == "rqalpha":
-                if minutes_by_day:
-                    emit(None, ok=False,
-                         error="rqalpha 回测当前只支持日线规则；"
-                               "日内规则请用 backtest_engine=legacy")
-                    sys.exit(2)
                 from paper_trading.engine.rq_client import run_backtest
 
                 res = run_backtest(
@@ -3464,7 +3478,8 @@ def main() -> None:
                     slippage_fixed=float(tcfg.slippage_fixed),
                     data_db=str(getattr(bridge.data_db, "db_path", "data.db")),
                     bundle=(getattr(args, "bundle", None)
-                            or str(Path.home() / ".rqalpha" / "bundle")))
+                            or str(Path.home() / ".rqalpha" / "bundle")),
+                    minutes_by_day=minutes_by_day or None)
             else:
                 res = Backtester(cfg, fee=fee,
                                  slippage_pct=args.slippage_pct,
@@ -3472,6 +3487,10 @@ def main() -> None:
                                  risk=risk_cfg,
                                  max_volume_participation=float(
                                      getattr(tcfg, "max_volume_participation", 0.0)
+                                     or 0.0),
+                                 max_volume_participation_shadow=float(
+                                     getattr(tcfg,
+                                             "max_volume_participation_shadow", 0.0)
                                      or 0.0)).run(
                                      bars_by_sym, days, initial_cash=args.cash,
                                      minutes_by_day=minutes_by_day)
@@ -3480,6 +3499,8 @@ def main() -> None:
             m["trades_detail"] = res.trades[-50:]
             m["per_rule"] = res.per_rule
             m["skipped_sample"] = res.skipped[:20]
+            if res.shadow:
+                m["shadow_sample"] = res.shadow[:20]
             m["intraday_days"] = res.intraday_days
             m["fingerprint"] = res.fingerprint   # M2 可复现：数据/参数哈希
             bench = buy_and_hold(bars_by_sym, days, args.cash, fee)

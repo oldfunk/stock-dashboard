@@ -4,7 +4,7 @@
 
 Local event-driven paper trading framework for A-share markets. Pure local operation, no third-party broker API required.
 
-**当前执行队列**：`docs/development-plan-20261128.md`（G0 观察 → G1 rqalpha 回测 parity → G2 撮合 → G3 归因/数据 → G4 运维 → G5 v0.13）；里程碑与进度真相源：`docs/ROADMAP.md`；交付证据：`docs/WORKER.md`；长线母库：`docs/TODO-p5-p7.md`；文档地图：`docs/README.md`。
+**当前执行队列**：`docs/development-plan-20261128.md`（引擎迁移已完成；G2-4 影子观察 → G3 归因/数据 → G4 运维安全 → G5 v0.13；下一阶段周路线见该文件 §8）；里程碑与进度真相源：`docs/ROADMAP.md`；交付证据：`docs/WORKER.md`；长线母库：`docs/TODO-p5-p7.md`；文档地图：`docs/README.md`。
 
 ## Hard Rules
 

@@ -132,3 +132,5 @@ class TradingConfig:
     holidays: tuple = ()              # 额外节假日 YYYY-MM-DD 列表（交易日历用）
     # 撮合细化 v1：单笔买入最多占当日成交量的比例；0=关闭（默认，行为不变）
     max_volume_participation: float = 0.0
+    # 影子统计：按该比例记录“本应拒”的买入，但不实际拒；0=关闭
+    max_volume_participation_shadow: float = 0.0

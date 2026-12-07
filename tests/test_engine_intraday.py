@@ -122,6 +122,9 @@ def test_intraday_backtest_executes_within_day():
     assert buys and buys[0]["day"] == "2026-03-02" and buys[0]["ts"].endswith("09:34")
     assert buys[0]["volume"] % 100 == 0
     assert res.per_rule["vw"]["trades"] >= 1
+    # 日内费用必须进 total_fees（旧实现只更新 per_rule，最终被日线费用覆盖成 0）
+    assert res.total_fees > 0
+    assert abs(res.total_fees - res.per_rule["vw"]["fees"]) < 0.011
 
 
 def test_intraday_without_minutes_is_reported():

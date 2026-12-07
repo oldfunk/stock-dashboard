@@ -2292,3 +2292,167 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     `[WARN] 非交易日，跳过`；交易日语义不变；
   - :8080/:8081 周末实测均 **PASS**（2 WARN）；发布 v0.12.20，作为
     母项目合并/验收目标。
+
+- [x] **T158 G2-3 撮合影子统计（不拒单）**（2026-12-05）：
+  - `matching.shadow_buy_volume()` 复用正式闸门口径；`validate_rate(name=)`
+    区分影子率报错；
+  - `PaperBroker.log_matching_shadow()` 落 `op_log[matching:shadow]`
+    （symbol/volume/ref_volume/rate/allowed/source + 拒因），失败只告警；
+  - 覆盖 legacy broker、回测日线路径（`BacktestResult.shadow` +
+    `shadow_count/shadow_counts/shadow_sample`），以及 rqalpha 意图入队前
+    （AI 计划/规则/条件单）——生产 :8080 的 live executor 是 rqalpha，
+    不在 broker 撮合，故必须在意图侧留痕；
+  - AI 计划订单补 `ref_volume/ref_close`（最近一根完整日线，盘中通常 T-1，
+    避免前视）；正式率仍默认 0，影子率生产 0.05；
+  - 新增 8 项测试；全量 **1179 passed / 13 skipped**；发布 v0.12.21；
+  - v0.12.22 修正：AI 计划影子参考量只取执行日**之前**的完整日线
+    （盘中通常 T-1），避免 `sync_data` 当日部分量造成误报；
+  - :8080 生产 smoke（临时库，不动真账本）：影子率 0.05 下
+    6000 股 / 参考量 100000 股 → 订单照常成交，同时落
+    `matching:shadow{allowed=5000}`，证明“只记录不拒单”。
+
+- [x] **T159 AI 退避 / picks 预算可配置（issue #13/#14）**（2026-12-05）：
+  - `AI_BACKOFF_MINUTES` 读 `PAPER_AI_BACKOFF_MINUTES`，默认 30；
+    脏值回退、0 夹到 1；
+  - `AgentConfig.picks_max_tokens=8192`，`_pick_extra` 取
+    `min(picks_max_tokens, llm_max_tokens)`；`config.yaml`/`cli.py` 接线；
+  - 母侧 hotfix（env=5、picks_enabled=true + 8192）vendor 后不会再被覆盖；
+  - 新增 3 项测试；发布 v0.12.23；
+  - :8080 已部署 v0.12.23：release-gate **GO**（1182 passed / 13 skipped），
+    verify-instance **PASS** + 2 条非交易日 WARN。
+
+- [x] **T160 引擎迁移补齐日内规则（rqalpha 1m）**（2026-12-06）：
+  - `RqBacktester` 支持 `minutes_by_day`：5 分钟源 bar 逐根判
+    vwap_dev/intraday_pullback/minute_ma_cross，日线规则收盘判定、次日
+    open_auction 执行，支持日线+日内混合；
+  - 估值按调用方日线盯市（legacy `px_last` 同口径），避免 qfq/raw 混用假差；
+  - 分钟 store 支持内存 override、`first_date`；data_source 支持 `day_store`；
+  - `minutes_by_day` 贯通 backtest/optimize/walkforward/worker；删除 CLI/
+    面板/研究/优化里“rqalpha 只支持日线”的 4 处 fail-closed；
+  - 修复 legacy 日内 `total_fees` 被覆盖为 0 的报告 bug；
+  - 生产库 parity：minute_ma 17/17、vwap 16/16、pullback 7/7、混合 13/13，
+    价格差 0、费用一致、NAV ≤0.01；日内网格 top5 完全一致；
+  - 新增 2 项离线测试；全量 **1184 passed / 13 skipped**；发布 v0.12.24。
+
+- [x] **T161 m3 非交易日不再假红 NAV**（2026-12-06）：
+  - v0.12.24 部署后周日 release-gate 报 `nav` 钱类红（今天无 NAV 行）；
+  - 非交易日本来不写收盘 NAV：`check_nav` 先判 `is_trading_day`，
+    非交易日返回 skip；交易日未到点 warn / 过点红语义不变；
+  - `test_m3_verify_t54` 的“今天”改为最近交易日 + 新增周末 skip 用例；
+  - 相关测试 87 passed / 2 skipped；发布 v0.12.25；
+  - :8080 已部署 v0.12.25：release-gate **GO**（1185 passed / 13 skipped），
+    verify-instance **PASS** + 2 条非交易日 WARN。
+
+- [x] **T162 开发文档整理 + 下一阶段路线**（2026-12-06）：
+  - `development-plan-20261128.md`：基线更新到 v0.12.25；G1/G0 标记完成；
+    补 G2-3a、G2-4 入口、G3-5；新增 §8“2026-12-07 起”周路线与门禁；
+  - `ROADMAP.md`：头部改为“引擎迁移已完成 / G2-4 观察 / G3 下一阶段”；
+    G1 架构补丁与 G2 撮合勾选；补 v0.12.21–25 进度记录；
+  - `TODO-longterm.md`：D0/D1 标完成；新增 D7（issue #3）、D8（母侧 #9）、
+    D9（分钟 ≥20 天真实 walkforward）；
+  - `docs/README.md`/`AGENTS.md`：当前队列、文档地图、发布记录同步；
+  - 纯文档，无代码/配置变更；测试基线仍 1185 passed / 13 skipped。
+
+- [x] **T163 盘前拦截：卖出清仓不受买入单笔上限**（2026-12-06）：
+  - 12-07 开盘前对 plan #37 在**生产账本副本**上 dry-run：
+    `sell 002192 600` 被 `拒绝：超单笔上限20000元`（600×41.64≈2.5 万）；
+  - 根因：`_execute_actions` 的 `max_order_value` 判断未区分买卖；该上限
+    本意是控制新增买入敞口，卖出清仓只应有可用持仓/风控/预算约束；
+  - 修：`act == "buy" and vol*px > max_order_value`；买入超额仍拒绝；
+  - 新增 `test_sell_liquidation_is_not_blocked_by_buy_order_value_cap`；
+    `tests/test_agent.py` 56 passed；
+  - 修复后 dry-run：三笔卖出（002192 600 / 300390 200 / 002709 400）
+    全部 `试运行通过（未下单）`；发布 v0.12.26；
+  - :8080 已部署 v0.12.26：release-gate **GO**（1186 passed / 13 skipped），
+    verify-instance **PASS**；
+  - 盘前把 plan #37 三笔卖出的 `price/price_source` 回填为 12-04 定稿收盘
+    （41.64/32.80/23.87，`op_log[plan:normalize]`），只补元数据，不改方向/数量；
+    回填后再次 dry-run，三笔仍全部通过；
+  - 生产账本**副本**全链路排练：`unfreeze_t1('2026-12-07')` 解冻 4 条 →
+    可用量 600/200/400；非 dry-run `_execute_actions` 把三笔 SELL 全部写入
+    `rq_intents`（queued），副本 `orders/fills` 未新增——证明 rqalpha 意图入队
+    路径与 T+1 解冻口径都正确。
+
+- [x] **T164 12-07 开盘前夜检查/整理**（2026-12-06）：
+  - 基线核对：v0.12.26；config `max_volume_participation=0` / shadow=0.05 /
+    picks=false / context=32k；calendar 覆盖 12-07；磁盘 21%；secrets 600；
+    备份 `backups/paper_account.20261206T232216.db`；
+  - 计划/持仓：plan #37 pending；三笔卖出数量与 12-07 解冻后的可用量
+    600/200/400 完全匹配；现金 12,216，无新买入；
+  - 数据：daily/raw/minute 最新 12-04；12-07 08:40 raw fetch、09:06 起分钟
+    采集 cron 已就位；
+  - 条件单：8 条 12-05/12-06 到期条件已 `expire_due(2026-12-07 09:00)`
+    置 expired，armed=0，避免开盘误触发；
+  - 历史计划：归档 #7/#15/#16/#17（9-10 月 pending），现仅 #37 pending；
+  - plan #37 三笔卖出补 `price/price_source`，并做 dry-run + 副本入队排练；
+  - 结论：开盘前无已知阻塞；剩余只观察 T+1 解冻、rq tick 成交、影子日志。
+
+- [x] **T165 清仓安全审计（同类阻塞排查）**（2026-12-06）：
+  - v0.12.26 的单笔金额 bug 追溯到 **2026-09-28 `5a64055`**（P2 AI 交易员），
+    非本次引入；当时测试只覆盖“买入超额拒”，没有“卖出超额过”；
+  - 全链路审计出同类潜在阻塞：单轮笔数 `max_orders_per_run/n_cap`、
+    账户回撤/日亏熔断、引擎日笔数/成交额上限、条件单共享预算、
+    `require_basis`；交易所约束/可用持仓/数据 fail-closed 属合理保留；
+  - 新增 `docs/liquidation-safety.md`（口径 + 矩阵 + 修复顺序 + 回归清单），
+    开发计划新增 **G2-5**；
+  - 12-07 plan #37 三笔卖出不受剩余闸门影响（笔数 3/3、回撤 9.3%<20%、
+    走 AI 路径不占引擎预算、到期条件已 expired）；
+  - 剩余修复安排在周一收盘后，避免盘中改风控策略。
+
+- [x] **T166 执行风控设计判断（资金规模/市场状态）**（2026-12-06）：
+  - 新增 `docs/risk-control-design.md`：把闸门分为账户真实性/交易所规则/
+    新增风险/活动量/亏损熔断/系统故障/数据完整性/审计八层；
+  - 结论：单笔金额、仓位、健康度、买入预算只约束买入；亏损熔断只停买入；
+    系统/数据故障才全停并保留人工清仓通道；固定金额退为护栏，
+    主约束改 NAV% + ADV；卖出需要执行质量（参与率/切片），不是硬拒；
+  - 新增 G2-6 风控预算规模化、G2-7 卖出执行/切片；路线 A2 执行风控
+    12-08~12-19，G2-5 优先；
+  - 纯设计文档，无代码/配置变更。
+
+- [x] **T167 清仓安全重构（卖出不被买入侧限额/熔断拦）**（2026-12-07）：
+  - Agent：单轮笔数只计买入；卖出不占 `n_cap`/单轮上限；熔断 sell-only；
+    `require_basis`/未知 basis 只校验买入；单笔金额仅买入；
+  - Engine：熔断继续执行卖出规则；日笔数/成交额/冷却只约束买入；
+  - Condition：熔断时买条件保持 armed，卖条件继续；卖条件不占买入预算；
+  - 新增 `tests/test_liquidation_safety.py` 6 项；全量 **1192 passed / 13 skipped**；
+  - 发布 v0.12.27；G2-5 标 done，G2-6/7 仍待做（NAV/ADV + 切片）。
+
+- [x] **T168 verify-instance 交易日开盘前不假红**（2026-12-07）：
+  - v0.12.27 部署后 00:10 验收：交易日 09:40 前 `minute_bars=0` /
+    `prices_ready=False` / 分时不可用被判 FAIL；
+  - 脚本加 `PREOPEN`（交易日 <09:40）：三项降 WARN；09:40 后恢复严格；
+  - 非交易日语义不变；纯验收脚本，无交易逻辑变更；发布 v0.12.28；
+  - :8080 部署 v0.12.28：release-gate **GO**（1192 passed / 13 skipped），
+    verify-instance **PASS** + 2 条开盘前 WARN；
+  - 盘前最终排练（副本）：`unfreeze_t1('2026-12-07')` 解冻 4 条，
+    三笔 SELL 全部入 `rq_intents(queued)`，副本 orders 仍 54（无新增）。
+
+- [x] **T169 G2-6 风控预算规模化 + G2-7 卖出切片**（2026-12-07）：
+  - `RiskManager` 支持 `max_single_order_pct_nav/floor/ceiling`；
+    `cap=min(ceiling,max(floor,NAV×pct))`，pct=0 回旧固定上限；
+    现网 10%/5k/500k，AI prompt 用 `_prompt_order_cap` 显示实际上限；
+  - 新增 `engine/sell_slicing.py`：ADV 参与率切片、子单不丢量、offset 递增；
+    `rq_intents` 支持 `detail.not_before`，`pending` 只返回到点子单；
+  - Agent/规则/条件单 rqalpha 卖出接入切片；`sell_participation=0` 关闭；
+  - 新增/扩展 `tests/test_liquidation_safety.py`（NAV% + 切片 + 队列 + 引擎）；
+  - 全量 **1197 passed / 13 skipped**；发布 v0.12.29；G2-6/7 标 done；
+  - :8080 部署 v0.12.29：release-gate **GO**（1197 passed / 13 skipped），
+    verify-instance **PASS**（开盘前 2 WARN）；
+  - 盘前副本最终排练：`cap@100k=10000`、`cap@1m=100000`；三笔 SELL
+    仍正常入队（ADV 远大于 10% 参与率，不触发切片），副本 orders 仍 54。
+
+- [x] **T170 G2-3a 影子观察日报（只读）**（2026-12-07）：
+  - 新增 `utils/shadow_report.py`：只读 `op_log[matching:shadow]`，
+    汇总总数/按日/按标的/按来源/按拒因/买入尝试近似占比；
+  - CLI `matching shadow --days 14 --json`；不写账本、不改 rate；
+  - 新增 `tests/test_shadow_report.py` 2 项；全量 **1199 passed / 13 skipped**；
+  - 发布 v0.12.30；G2-3a 标 done。
+
+- [x] **T171 G3-1a 策略归因 + G3-3 数据口径定稿**（2026-12-07）：
+  - 新增 `strategy/attribution.py`：标的→策略取 `strategy_alloc_pos`
+    最近买入归属；日/周报新增 `strategy_attribution`（现金/费用/持仓
+    浮盈/`unassigned`），明确“历史换手不追溯”；
+  - 新增 `docs/data-caliber.md`：双源保留 + `data qfq-check` 门禁 +
+    parity 同源/`--source raw` 隔离；不强制单一复权源；
+  - 新增 `tests/test_strategy_attribution.py`；全量 **1200 passed / 13 skipped**；
+  - 发布 v0.12.31；G3-1a/G3-3 标 done，G3-1b（历史精确）待做。

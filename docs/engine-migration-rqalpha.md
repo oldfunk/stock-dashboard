@@ -87,11 +87,11 @@ T+1 已由 G1-2 验证：`open_auction` 下单在 BAR 事件按 `open_auction=Tr
 |---|---|---|
 | P0 开关与骨架 | **done** | `engine.backtest_engine=legacy\|rqalpha`（v0.12.12 起默认 rqalpha，legacy 回滚）；CLI 路由；`paper_trading/engine/rq_backtest.py` |
 | P1 单标的 parity | **done** | 7 标的 raw/raw 全部通过（成交日期/方向/股数一致，费用一致，NAV 差在滑点容差内）。详见 `rqalpha-backtest-parity.md` 5.3 |
-| P2 组合 parity | **done（日线）** | 3 个月 10 标的：15/15 笔、价格差 0、费用 95.07=95.07、期末权益 102504.93=102504.93、NAV 差 0.01；6 个月：41/41 笔、价格差 0、费用 280.45=280.45、期末权益 105817.55=105817.55、NAV 差 0.02。v0.12.14 修掉复权 bars 上重复派发分红/拆股（原 256/931 元差异）；日内规则仍 fail-closed 到 legacy |
-| P3 优化/研究接线 | **done（日线）** | `grid_search(engine="rqalpha")` top5 排序/参数与 legacy 完全一致；日内网格仍 fail-closed 到 P2 |
+| P2 组合 parity | **done（日线+日内）** | 3 个月 10 标的：15/15 笔、价格差 0、费用 95.07=95.07、期末权益 102504.93=102504.93、NAV 差 0.01；6 个月：41/41 笔、价格差 0、费用 280.45=280.45、期末权益 105817.55=105817.55、NAV 差 0.02。v0.12.14 修掉复权 bars 上重复派发分红/拆股（原 256/931 元差异）。**v0.12.24 补齐日内规则**：minute_ma / vwap_dev / intraday_pullback 与日线+日内混合场景 parity 全通过（见 5.8） |
+| P3 优化/研究接线 | **done（日线+日内）** | `grid_search(engine="rqalpha")` top5 排序/参数与 legacy 完全一致；**v0.12.24 起 minute_ma / vwap_dev 日内网格 top5 也完全一致**（见 5.8） |
 | P4 生产影子 | **done** | 最终 qfq/override 代码重跑 5 个历史数据日（11-27/11-30/12-01/12-02/12-03），门禁 **5/5**，`only_legacy=0`、`only_rqalpha=0`、NAV 差 0.02 |
 | P5 默认切换 | **done** | `config.yaml` `engine.backtest_engine: rqalpha`；面板/CLI/研究/优化按开关路由；`legacy` 保留一键回滚 |
-| P6 清理 | **done（保留回滚）** | 自研 `Backtester` 不再默认，保留作 legacy 回滚/审计；P2 日内规则待后续 |
+| P6 清理 | **done（保留回滚）** | 自研 `Backtester` 不再默认，保留作 legacy 回滚/审计；日线/日内路径均已覆盖，无“待后续”项 |
 
 **P1 附带修复**：自研 `Backtester` 的 `day_orders/day_turnover` 原来只在
 外层初始化一次，阈值实际是“整个回测累计上限”，第 6 笔后静默不交易；

@@ -78,6 +78,13 @@ print("1" if is_trading_day(date.today()) else "0")
 ' 2>/dev/null || echo 1)
 fi
 
+# 交易日开盘前（09:40 前）：分钟线/实时价还没产生，验收不应判红。
+# 09:40 给 09:30 计划 + 09:36 首根 5 分钟 bar 留余量；之后仍按交易日严格判。
+PREOPEN=0
+if [ "$TRADING_DAY" = "1" ] && [ "$(date +%H%M)" -lt 0940 ]; then
+    PREOPEN=1
+fi
+
 # 3) cron（只匹配任务特征，不绑定具体路径）
 if command -v crontab >/dev/null 2>&1; then
     CRON=$(crontab -l 2>/dev/null || true)
@@ -122,6 +129,8 @@ PY
         ''|ERR|*[!0-9]*) bad "查询 minute_bars 失败：$MIN" ;;
         0) if [ "$TRADING_DAY" = "0" ]; then
                warn "今日 minute_bars=0（非交易日，跳过）"
+           elif [ "$PREOPEN" = "1" ]; then
+               warn "今日 minute_bars=0（开盘前，09:40 后再判）"
            else
                bad "今日 minute_bars=0（交易日说明采集未到）"
            fi ;;
@@ -167,6 +176,8 @@ if [ -n "$PORT" ]; then
             True|true|1) ok "/api/intraday available=$AV" ;;
             *) if [ "$IE" = "False" ] || [ "$IE" = "false" ]; then
                    warn "/api/intraday 未启用分时采集（不是故障）"
+               elif [ "$PREOPEN" = "1" ]; then
+                   warn "/api/intraday available=$AV（开盘前，暂无分时）"
                else
                    bad "/api/intraday available=$AV（已启用但无数据？）"
                fi ;;
@@ -183,6 +194,8 @@ if [ -n "$PORT" ]; then
             ok "/api/overview prices_ready=$PR today_pnl=$TP"
         elif [ "$TRADING_DAY" = "0" ]; then
             warn "/api/overview prices_ready=$PR today_pnl=$TP（非交易日，跳过）"
+        elif [ "$PREOPEN" = "1" ]; then
+            warn "/api/overview prices_ready=$PR today_pnl=$TP（开盘前，09:40 后再判）"
         else
             bad "/api/overview prices_ready=$PR today_pnl=$TP"
         fi

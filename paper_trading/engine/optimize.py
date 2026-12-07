@@ -6,6 +6,7 @@
 
 诚实边界：分钟线只覆盖最近几个交易日，所以日内网格（vwap_dev / minute_ma）
 的样本天然很小，排序结果只能当"待验证线索"，不能当结论。
+rqalpha 与 legacy 都支持日内网格（v0.12.24 起；rqalpha 用 1m 会话）。
 """
 from __future__ import annotations
 
@@ -105,20 +106,23 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
     trial["max_turnover_per_day"] = 0
     intraday = any(str(r.get("type") or "") in INTRADAY_TYPES for r in rules)
     if engine == "rqalpha":
-        if intraday:
-            raise ValueError("P3 rqalpha optimize/walkforward 只支持日线规则")
         from paper_trading.engine.rq_backtest import RqBacktester
 
         res = RqBacktester(
             trial, fee=fee, fee_cfg=fee_cfg,
             slippage_pct=slippage_pct, slippage_fixed=slippage_fixed,
             risk=risk, data_db=data_db, bundle=bundle).run(
-                bars_by_sym, days, initial_cash=initial_cash)
+                bars_by_sym, days, initial_cash=initial_cash,
+                minutes_by_day=minutes_by_day if intraday else None)
     else:
         res = Backtester(trial, fee=fee, slippage_pct=slippage_pct,
                          slippage_fixed=slippage_fixed, risk=risk,
                          max_volume_participation=float(
                              getattr(fee_cfg, "max_volume_participation", 0.0)
+                             or 0.0),
+                         max_volume_participation_shadow=float(
+                             getattr(fee_cfg,
+                                     "max_volume_participation_shadow", 0.0)
                              or 0.0)).run(
             bars_by_sym, days, initial_cash=initial_cash,
             minutes_by_day=minutes_by_day if intraday else None)
