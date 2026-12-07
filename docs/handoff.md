@@ -6,6 +6,7 @@
 
 ## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
+- **12-07 母流水线（15:40 只读检查）**：run `20261207_153013` **completed** 15:30:13→15:36:32（379s）；total 5527、screened 20、`daily_close` 12-07 覆盖 **5527/5527**；`pipeline_progress=screened`，AI 尚未开始（`ai_total=20/ai_done=0`，16:00 窗口跑）。纸盘 :8081 health healthy，minute_bars **48 根到 15:00**，三端口 200；未重启服务。
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
 - **纸盘 v0.12.32 已 vendored/部署（2026-12-07 上午）**：v0.12.31→v0.12.32（`m3 verify` 在 `engine.enabled=false` 时不再要求 engine 心跳，修 :8081 假红；engine 开启仍严格）；vendor gate **1202 passed**；生产 main `e131d4e`（vendor 提交 `b384be9`，与子项目在生产本地提交 `2d34195` 的 vendor tree **完全一致**，hash `d50269d`），已备份 `backup/prod-2d34195` 后 reset；重启 :8081 实测 `m3 verify red=0`、heartbeat warn 且注明“engine.enabled=false，engine 心跳不适用”、`ops check red=[]/warn=[]`、`verify-instance --expect 0.12.32` **PASS**（minute 24 根到 11:30、today_pnl +1.234）。issue #17 已回复并关闭。
