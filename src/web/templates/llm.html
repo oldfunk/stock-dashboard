@@ -111,9 +111,9 @@
                     <input type="number" id="maxTokensInput" class="short" value="6000" step="500" min="1">
                 </div>
                 <div class="row">
-                    <label>并发数量</label>
+                    <label>手动队列并发</label>
                     <input type="number" id="concInput" class="short" value="2" min="1" max="5">
-                    <span class="hint">同时分析几只（1~5，下个任务生效）</span>
+                    <span class="hint">面板任务同时分析几只（1~5，下个任务生效）</span>
                 </div>
             </details>
             <div class="row">
@@ -121,6 +121,30 @@
                 <button id="saveBtn" class="primary" onclick="saveCfg()">保存配置</button>
             </div>
             <div class="msg" id="cfgMsg"></div>
+        </div>
+
+        <div class="card">
+            <h2>每日批次限速</h2>
+            <p class="hint">写入 <span class="mono">config/local.yaml</span>，下一个 15:30 批次或手动触发生效，不用重启。上游账号的真实 RPM 仍以服务商为准；手动队列并发在上面“高级设置”。</p>
+            <div class="row">
+                <label>每日并发</label>
+                <input type="number" id="dailyConcInput" class="short" value="4" min="1" max="10">
+                <span class="hint">同时分析几只（1~10）</span>
+            </div>
+            <div class="row">
+                <label>下发间隔</label>
+                <input type="number" id="dailyIntervalInput" class="short" value="1" min="0" max="60">
+                <span class="hint">秒；0=不等待</span>
+            </div>
+            <div class="row">
+                <label>进程 RPM</label>
+                <input type="number" id="rpmLimitInput" class="short" value="0" min="0" max="600">
+                <span class="hint">0=不限；批次+手动合计</span>
+            </div>
+            <div class="row">
+                <button class="primary" onclick="saveDailyLimits()">保存批次限速</button>
+            </div>
+            <div class="msg" id="limitsMsg"></div>
         </div>
 
         <div class="card">
@@ -291,6 +315,26 @@ async function saveCfg() {
         setMsg('cfgMsg', '保存失败', false);
     }
 }
+async function loadDailyLimits() {
+    const d = await api('/api/ai/limits');
+    if (d.daily_concurrency != null) document.getElementById('dailyConcInput').value = d.daily_concurrency;
+    if (d.daily_interval_seconds != null) document.getElementById('dailyIntervalInput').value = d.daily_interval_seconds;
+    if (d.rpm_limit != null) document.getElementById('rpmLimitInput').value = d.rpm_limit;
+}
+async function saveDailyLimits() {
+    setMsg('limitsMsg', '保存中…');
+    const d = await api('/api/ai/limits', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            daily_concurrency: parseInt(document.getElementById('dailyConcInput').value, 10) || 4,
+            daily_interval_seconds: parseInt(document.getElementById('dailyIntervalInput').value, 10) || 0,
+            rpm_limit: parseInt(document.getElementById('rpmLimitInput').value, 10) || 0
+        })
+    });
+    if (d && d.detail) { setMsg('limitsMsg', '保存失败：' + d.detail, false); return; }
+    setMsg('limitsMsg', '已保存（并发 ' + d.daily_concurrency + ' / 间隔 ' +
+        d.daily_interval_seconds + 's / RPM ' + (d.rpm_limit || '不限') + '，下个批次生效）', true);
+}
 async function loadResearch() {
     const d = await api('/api/llm/research');
     document.getElementById('researchEnabled').checked = !!d.enabled;
@@ -372,7 +416,7 @@ document.getElementById('modelSel').onchange = function () {
     document.getElementById('modelInput').value = this.value;
 };
 window.onload = function () {
-    loadProviders().then(loadStatus).then(loadResearch).then(loadExperiments);
+    loadProviders().then(loadStatus).then(loadDailyLimits).then(loadResearch).then(loadExperiments);
 };
 </script>
 </body>

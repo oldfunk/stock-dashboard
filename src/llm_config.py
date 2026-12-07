@@ -329,6 +329,83 @@ def get_concurrency(local_path: Path = None) -> int:
     return min(5, max(1, n))
 
 
+# 每日批次限速（2026-12-07）：并发/下发间隔/RPM 三个键。
+# 手动队列并发仍是 ai.concurrency（set_concurrency），两者互不影响。
+_DAILY_KEYS = {
+    "daily_concurrency": (1, 10, 4),
+    "daily_interval_seconds": (0, 60, 1),
+    "rpm_limit": (0, 600, 0),
+}
+
+
+def get_daily_limits(local_path: Path = None, base_ai: dict = None) -> dict:
+    """读取每日批次生效值（主配置 + local.yaml 覆盖），越界值钳制。"""
+    lp = Path(local_path) if local_path else _default_local_path()
+    if base_ai is None:
+        from src.config import load_config
+        base_ai = (load_config() or {}).get("ai", {}) or {}
+    merged = dict(base_ai)
+    merged.update({k: v for k, v in _read_local_ai(lp).items()
+                   if k in _DAILY_KEYS})
+    out = {}
+    for key, (lo, hi, default) in _DAILY_KEYS.items():
+        try:
+            value = int(merged.get(key, default))
+        except (TypeError, ValueError):
+            value = default
+        out[key] = min(hi, max(lo, value))
+    return out
+
+
+def set_daily_limits(daily_concurrency: int = 4,
+                     daily_interval_seconds: int = 1,
+                     rpm_limit: int = 0,
+                     local_path: Path = None) -> dict:
+    """保存每日批次限速到 local.yaml ai 段；非法抛 LLMSetupError。
+
+    这三个键由调度器在每次流水线后 `load_config()` 读取，写盘后**下个批次**
+    生效，不需要重启服务；上游账号的真实 RPM 仍以服务商为准。
+    """
+    values = {
+        "daily_concurrency": daily_concurrency,
+        "daily_interval_seconds": daily_interval_seconds,
+        "rpm_limit": rpm_limit,
+    }
+    labels = {
+        "daily_concurrency": "每日并发",
+        "daily_interval_seconds": "下发间隔",
+        "rpm_limit": "进程 RPM 上限",
+    }
+    clean = {}
+    for key, value in values.items():
+        lo, hi, _ = _DAILY_KEYS[key]
+        try:
+            n = int(value)
+        except (TypeError, ValueError):
+            raise LLMSetupError(f"{labels[key]}必须是整数") from None
+        if not lo <= n <= hi:
+            raise LLMSetupError(f"{labels[key]}须在 {lo}~{hi} 之间")
+        clean[key] = n
+
+    lp = Path(local_path) if local_path else _default_local_path()
+    try:
+        with open(lp, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    except (OSError, yaml.YAMLError):
+        cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    ai = cfg.get("ai")
+    if not isinstance(ai, dict):
+        ai = {}
+    ai.update(clean)
+    cfg["ai"] = ai
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    with open(lp, "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+    return dict(clean)
+
+
 def set_concurrency(n: int, local_path: Path = None) -> int:
     """设置并发数（1~5），写 local.yaml；非法抛 LLMSetupError。"""
     try:

@@ -1127,6 +1127,12 @@ class LLMConcurrencyRequest(BaseModel):
     concurrency: int = 2
 
 
+class AILimitsRequest(BaseModel):
+    daily_concurrency: int = 4
+    daily_interval_seconds: int = 1
+    rpm_limit: int = 0
+
+
 class NewsIngestRequest(BaseModel):
     source: str = ""
     per_code: int = 8
@@ -1526,6 +1532,22 @@ async def llm_concurrency(req: LLMConcurrencyRequest):
     except llm_config.LLMSetupError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"concurrency": n}
+
+
+@app.get("/api/ai/limits")
+async def get_ai_limits():
+    """每日批次限速（并发/下发间隔/进程 RPM）；下个批次生效。"""
+    return llm_config.get_daily_limits()
+
+
+@app.post("/api/ai/limits")
+async def set_ai_limits(req: AILimitsRequest):
+    """保存每日批次限速到 local.yaml；不重启，下个批次生效。"""
+    try:
+        return llm_config.set_daily_limits(
+            req.daily_concurrency, req.daily_interval_seconds, req.rpm_limit)
+    except llm_config.LLMSetupError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/api/llm/usage")
