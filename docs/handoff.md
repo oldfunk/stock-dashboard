@@ -6,6 +6,7 @@
 
 ## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
+- **12-08 纸盘计划 #30（2026-12-07 17:46）**：`plan_date=2026-12-08`、**pending**、`asof=2026-12-07`、freshness **15/15 coverage=1.0**；15 个动作**全部 hold**；条件单 `002215 sell 100 @ price_below 6.0`（可用 100，合法），一条 `50 股 sell` 条件因非 100 股整数倍被拒。现金 96,541.35、持仓 002215 100、无未终态订单；今日无 429/1302/1305、无退避。**发现摘要/理由与事实不符**（声称“今日买入 002215 100@6.55”，实际只有卖 000848 200@7.51）→ 已提子项目 [paper-trading#15](https://github.com/oldfunk/paper-trading/issues/15)；执行侧按 actions 全 hold，未产生错误交易。母 AI 19/20，600211 失败但不在 Top15 池，未影响计划。
 - **12-07 母流水线（15:40 只读检查）**：run `20261207_153013` **completed** 15:30:13→15:36:32（379s）；total 5527、screened 20、`daily_close` 12-07 覆盖 **5527/5527**；`pipeline_progress=screened`，AI 尚未开始（`ai_total=20/ai_done=0`，16:00 窗口跑）。纸盘 :8081 health healthy，minute_bars **48 根到 15:00**，三端口 200；未重启服务。
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
@@ -156,9 +157,9 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **12-07 开市（已完成）**：plan #29 **09:31:12 done**，卖 000848 200 成交 7.51；盘中分钟线已恢复（09:36 写入 09:35 bar）。下一步 17:45 窗口生成 12-08 计划。
-2. **12-07 17:45 计划窗口**：看 12-08 计划是否生成；纸盘已同步 NIM Nemotron，`picks` 暂关（代码已支持 8192，未重开），30 分钟退避。
-3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
+1. **12-07 开市（已完成）**：plan #29 **09:31:12 done**，卖 000848 200 成交 7.51；盘中分钟线已恢复（09:36 写入 09:35 bar）。
+2. **12-08 计划已生成（12-07 17:46）**：plan **#30 pending**，`asof=2026-12-07`、freshness 15/15、15 个动作全 hold；条件单 002215 卖 100@<=6.0 合法；摘要与事实不符已提 paper-trading#15。12-08 09:30 自动执行（预期无成交），不人工下单。
+3. **Nemotron 观察**：母项目 12-07 AI **19/20**（600211 失败，不在 Top15 池，未影响纸盘计划）；12-04 20/20 + F1 12-04 已 ok；4 只数字抽检 1-2 处偏离保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
 6. **Q1 数据可信（已完成 2026-12-07）**：见 `docs/q1-acceptance-20261207.md`。A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、财务 5527/5527、BJ 行业 320/321、B3 PASS；13 无 K 线 + 4 stale 全在 17 只 allowlist，2026-10 已登记不重建。G1 PASS，Q2（12/08 起）可进入。
