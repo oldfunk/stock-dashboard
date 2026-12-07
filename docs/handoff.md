@@ -4,7 +4,7 @@
 > 文档分类（真相源 / 规程 / 设计 / 快照报告）见 `docs/README.md`——引用报告里的数字前先确认它是哪一类。
 > 每班收尾必须重写本文件（"最后状态"+"下一步方向"+"已知隐患"三段重写，"历史交接区"只追加不删），写完再 push + 简报。后一班只读它 + 账本当日条目就能接上。
 
-## 最后状态（2026-12-05：Q0 验收通过；v0.12.20 部署；Q1 数据基线）
+## 最后状态（2026-12-07：v0.12.31 部署；plan #29 已成交；盘中采集修复）
 
 - **12-04 母流水线**：run `20261204_153017` completed 15:30:17→15:37:40（443s）；screening 20；`daily_close` 12-04 覆盖 5527/5527。
 - **纸盘 :8081 模型同步（2026-12-05）**：provider `custom` + NIM `nvidia/nemotron-3.5-super-vl-120b-a12b`（与母同一 key）；`llm_max_tokens=16000`、`llm_timeout=240`、`ask_max_tokens=8192`、`picks_enabled=false`；`llm ask` 真实 12,432 prompt / 7,378 token 一次通过；`paper-trading-parent.service` 已重启，health healthy，三端口 200。`config.yaml`/`secrets.local.json` 是本地运行时配置，下次 vendor tag 可能覆盖；picks 预算代码已随 v0.12.16 进生产（`picks_max_tokens=8192`），`picks_enabled` 仍 false，重开归用户/子项目。`verify-instance` 周末 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；12-07 再看。
@@ -153,7 +153,7 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **12-07 开市**：plan #29 已生成（pending，asof 12-04），09:30 自动执行；唯一动作是卖 000848 200（母策略 AVOID）。17:45 窗口生成 12-08 计划。
+1. **12-07 开市（已完成）**：plan #29 **09:31:12 done**，卖 000848 200 成交 7.51；盘中分钟线已恢复（09:36 写入 09:35 bar）。下一步 17:45 窗口生成 12-08 计划。
 2. **12-07 17:45 计划窗口**：看 12-08 计划是否生成；纸盘已同步 NIM Nemotron，`picks` 暂关（代码已支持 8192，未重开），30 分钟退避。
 3. **Nemotron 观察**：母项目 `max_tokens` 已拉满 **98304**；12-04 20/20 + F1 12-04 已 ok；12-07 16:00 再看 20 只。已有 4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留在结果里未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条，补跑脚本下次要写日志。纸盘 `context_budget`/`llm_max_tokens` 归子项目和用户处理。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
@@ -175,7 +175,8 @@
 - **12-07 计划缺口已补（#29，2026-12-05）**：12-04 晚计划生成被 NIM 429/1302 打断，12-05 10:10 用 `agent run --plan-only --force` 补生成 12-07 计划（pending，asof 12-04，卖 000848 200）。周末补计划时子项目把 `freshness.required` 记成生成日 12-05，导致 coverage=0.0；Q0 已按 plan_date 前一交易日重算（PASS），子项目应修 `_plan` 的 required 日期与开盘前计划缺口自愈（用户已转交子项目）。
 - **:8080 独立实例仍 16-20**：子项目自己的 cron/同一 GLM key；母侧不代管，issue #16 已请子项目同步 17:45–20:30 或换 key。
 - **模型分工已落地**：母 NIM Nemotron，`max_tokens=98304`；纸盘 :8081 也已同步 NIM Nemotron（同一 key）；`llm ask` 真实 12k prompt 通过；纸盘 `llm_max_tokens=16000`/timeout 240/ask 8192/picks false（picks 8192 的代码 hotfix 在 paper-trading#14，子项目负责纸盘上下文）；config/secrets 为本地运行时，vendor tag 可能覆盖；`:8080` 仍 GLM。NIM trial-only/40 RPM/提示词记录。
-- **:8081 verify 周末两项 FAIL（2026-12-05）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型；health/version 均 OK。12-07 再看。
+- **:8081 verify 周末两项 FAIL（2026-12-05，12-07 已恢复）**：12-04 20:49 曾 `prices_ready=True/today_pnl=-34.01`；12-05 周末重启后 `prices_ready=False/today_pnl=None`、`minute_bars=0` 是休市/源缺，非模型。**12-07 开盘后已恢复**：09:37 `prices_ready=True`、`today_pnl=-4.77`、`/api/intraday` 日期 2026-12-07、health healthy。
+- **母侧分钟线采集多持仓 bug（2026-12-07 修复）**：`scripts/minute_sync_mother.sh` 用 `group_concat(symbol)`（逗号）传给 `--symbols`（`nargs="*"`），两只以上持仓会被当成一个伪代码 `"000848,002215"`，`symbols=1` 且永远写 0 根。**这解释了 12-04 全天无分钟线**（09:31 买入 002215 后变两仓）。已改为 `group_concat(symbol, char(32))`（空格分隔）；09:36 实测 `002215` 写入 1 根、`/api/intraday` 切到 12-07。12-04 缺口未回填（不影响当日运行，后续可 `minute pull` 补）。
 - **`sh000922` 基准已加腾讯兜底（2026-12-05）**：东财断连、新浪停在 11-30 时按 `daily_close` 最近交易日判断 stale，再取腾讯 `stock_zh_index_daily_tx`；收尾已刷新到 12-04（5432.61）。若三源都缺则保留旧行并告警，不插值；主策略/纸盘绩效仍用 `sh000300`。
 - **13 只无 `kline_daily` = 9 只退市 + 4 只停牌/无新 bar（000016 *ST康佳A / 601059 信达证券 / 601198 东兴证券 / 920305 *ST云创）**：`daily_close` 已覆盖 5527/5527；这 4 只价格为横盘/停牌，K 线缺失是源侧无新 bar，不用错源硬凑。
 - **北交所 920xxx 数据盲区（2026-12-05 基线）**：316 只无 30 日内 K 线、308 只无 `financial_summary`，全部 920xxx；腾讯 K 线明确不支持北交所，东财 `push2his` 近期持续断连。**K 线新浪兜底已上线并完成批量回填**（920xxx 320/321 到 12-04；stale >30 日仅剩 4 只非 BJ；920305 停牌无 K 线）；**财务 308 只已修复**（重建后 summary 5527/5527、缺 0；321 只 BJ 字段均非空）；688520 `roe_5y_avg` 为空（负 ROE/口径）保留缺失，THS 摘要作为未来补数备源。
