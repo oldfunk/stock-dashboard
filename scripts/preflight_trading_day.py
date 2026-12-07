@@ -200,7 +200,7 @@ def main(argv=None) -> int:
              "--check"], capture_output=True, text=True, timeout=20)
         report["cron_ok"] = cron.returncode == 0
         if not report["cron_ok"]:
-            failures.append("cron 不是 15 条齐全")
+            failures.append("cron 不是 16 条齐全")
     except Exception as e:
         failures.append(f"cron 检查失败: {e}")
 

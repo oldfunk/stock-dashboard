@@ -7,7 +7,7 @@ Q0（11/29-12/05）的完成定义是“流水线、AI、F1、A2、B1 都能在�
 - 近 5 个交易日：run_log completed、screening 20、AI 策略、daily_close 5527、
   F1 笔记/运行状态、sh000300 基准、market_state_daily；
 - A2：最近 3 个 plan 的 freshness coverage >= 0.8 且持仓不 stale；
-- B1：母站/纸盘服务、三端口、母侧 15 条 cron、F1 事实指数别名；
+- B1：母站/纸盘服务、三端口、母侧 16 条 cron、F1 事实指数别名；
 - 数据：sector NULL、financial_summary 缺口、kline_daily 缺口、sh000922 stale；
 - 纸盘：持仓/NAV、最新 plan、下一交易日 plan 是否已生成、:8081 health。
 
@@ -227,7 +227,7 @@ def main(argv=None) -> int:
             ["bash", str(ROOT / "scripts" / "install_mother_agent_cron.sh"),
              "--check"], capture_output=True, text=True, timeout=20)
         if cron.returncode != 0:
-            failures.append("母侧 cron 不是 15 条齐全")
+            failures.append("母侧 cron 不是 16 条齐全")
     except Exception as e:
         warnings.append(f"cron 检查失败: {e}")
 

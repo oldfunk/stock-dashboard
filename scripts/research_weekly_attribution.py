@@ -57,9 +57,15 @@ def next_period(last_end: str | None, days: list[str],
         return None
     latest = days[-1]
     if last_end:
-        start = (date.fromisoformat(last_end) + timedelta(days=1)).isoformat()
+        try:
+            start = (date.fromisoformat(last_end)
+                     + timedelta(days=1)).isoformat()
+        except ValueError:
+            return None
     else:
         start = deployment_start
+    if not start:
+        return None
     if latest < start:
         return None
     if sum(1 for d in days if start <= d <= latest) < 2:
