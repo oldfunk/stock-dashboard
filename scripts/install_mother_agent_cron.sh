@@ -48,6 +48,7 @@ OPS_CANARY_CMD="cd $ROOT && $PY scripts/ops_board_canary.py --json >> logs/ops_c
 OPS_PROBE_CMD="cd $ROOT && $PY scripts/ops_source_probe.py --json >> logs/ops_probe.log 2>&1"
 PREFLIGHT_CMD="cd $ROOT && $PY scripts/preflight_trading_day.py --strict >> logs/preflight.log 2>&1"
 BACKUP_CMD="cd $ROOT && $PY scripts/backup_mother_db.py >> logs/backup_mother.log 2>&1"
+ATTRIB_CMD="cd $ROOT && $PY scripts/research_weekly_attribution.py --json >> logs/research_attrib.log 2>&1"
 LINES=(
     "30,35,40,45,50,55 9 * * 1-5 $TICK_CMD"
     "45,50,55 17 * * 1-5 $TICK_CMD"
@@ -64,6 +65,7 @@ LINES=(
     "20 8 * * 1-5 $PREFLIGHT_CMD"
     "30 8 * * 6 $OPS_PROBE_CMD"
     "15 21 * * * $BACKUP_CMD"
+    "30 21 * * 5 $ATTRIB_CMD"
 )
 # 识别键：只认能唯一定位该任务的片段，避免脚本路径变化后重复安装。
 # 顺序必须与 LINES 一一对应（2026-12-07 曾有 ops 三行错位，导致 probe 重复、
@@ -75,7 +77,7 @@ KEYS=("30,35,40,45,50,55 9 * * 1-5 cd $PT" "45,50,55 17 * * 1-5 cd $PT" "*/5 18-
       "5 17 * * 1-5 cd" "35 17 * * 1-5 cd"
       "minute_sync_mother.sh"
       "ops_board_canary.py" "preflight_trading_day.py" "ops_source_probe.py"
-      "backup_mother_db.py")
+      "backup_mother_db.py" "research_weekly_attribution.py")
 if [ "${#LINES[@]}" -ne "${#KEYS[@]}" ]; then
     echo "!! LINES/KEYS 数量不一致：${#LINES[@]} vs ${#KEYS[@]}"
     exit 2
@@ -90,11 +92,11 @@ for i in "${!LINES[@]}"; do
 done
 
 if [ "${#missing[@]}" -eq 0 ]; then
-    echo "✓ 母侧 AI 交易员 cron 15 条齐全"
+    echo "✓ 母侧 AI 交易员 cron 16 条齐全"
     exit 0
 fi
 if [ "$CHECK" = "1" ]; then
-    echo "!! 缺少 ${#missing[@]} 条（共 15 条）"
+    echo "!! 缺少 ${#missing[@]} 条（共 16 条）"
     printf '   %s\n' ${missing[@]+"${missing[@]}"}
     exit 1
 fi
