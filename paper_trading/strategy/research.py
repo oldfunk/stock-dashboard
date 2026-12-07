@@ -61,6 +61,22 @@ def classify(out: dict, *, min_oos_trades: int = 5) -> dict:
     }
 
 
+def intraday_days(day_list: list[str], minutes: dict,
+                  min_days: int = 20) -> tuple[list[str], Optional[str]]:
+    """日内网格的窗口必须落在有分钟线的交易日上。
+
+    2026-12-08 首次真实研究踩到：日线窗口 250 天、分钟线只有最后 25 天，
+    按日线窗口切 60/40 会让样本内（2025-11~2026-07）完全没有分钟数据，
+    排名为空、结果只能 reject。这里把窗口收窄到分钟覆盖日再切分。
+    """
+    have = {str(d) for (_s, d) in (minutes or {})}
+    days = [d for d in (day_list or []) if str(d) in have]
+    if len(days) < int(min_days):
+        return days, (f"分钟线仅覆盖 {len(days)} 个交易日（要求 ≥{min_days}）；"
+                      f"先积累/补齐分钟历史，不硬凑样本")
+    return days, None
+
+
 def run_research(bridge, *, grid: str = "ma_cross",
                  symbols: Optional[list[str]] = None,
                  days: int = 250, cash: float = 100000.0,
@@ -101,6 +117,10 @@ def run_research(bridge, *, grid: str = "ma_cross",
         from paper_trading.engine.backtest import load_minutes
 
         minutes = load_minutes(bridge.data_db, syms, day_list)
+        day_list, _mwhy = intraday_days(day_list, minutes)
+        if _mwhy:
+            return {"ok": False, "error": _mwhy, "grid": grid,
+                    "days_covered": len(day_list)}
     if engine_name == "rqalpha":
         from paper_trading.engine.rq_client import run_optimize
 

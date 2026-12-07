@@ -5,7 +5,8 @@ from pathlib import Path
 
 import paper_trading.cli as hb
 from paper_trading.models import Bar
-from paper_trading.strategy.research import classify, run_research
+from paper_trading.strategy.research import (classify, intraday_days,
+                                             run_research)
 
 
 def _bridge(tmp_path):
@@ -54,3 +55,16 @@ def test_run_research_unknown_grid(tmp_path):
     b = _bridge(tmp_path)
     out = run_research(b, grid="nope", symbols=["600519"])
     assert out["ok"] is False and "未知网格" in out["error"]
+
+
+def test_intraday_window_uses_minute_days():
+    """日内研究窗口只看有分钟线的交易日；不足 20 天显式报错，不硬凑。"""
+    days = [f"2026-11-{d:02d}" for d in range(1, 31)]
+    minutes = {("600519", d): [] for d in days[-25:]}
+    kept, why = intraday_days(days, minutes)
+    assert why is None and len(kept) == 25
+    assert kept == days[-25:]
+    kept2, why2 = intraday_days(days, {("600519", d): [] for d in days[:10]})
+    assert len(kept2) == 10 and "要求 ≥20" in why2
+    kept3, why3 = intraday_days(days, {})
+    assert kept3 == [] and why3

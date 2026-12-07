@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.38**（2026-12-08；买入条件挂单按单笔上限预裁） |
-| 测试 | **1217 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.38（部署后补 verify），release-gate GO |
+| 版本 | **v0.12.39**（2026-12-08；日内研究窗口按分钟覆盖日收窄） |
+| 测试 | **1218 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.39（部署后补 verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -82,7 +82,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | G2-2 | done | legacy 路径接线 | `PaperBroker` 买入量/一字板闸、`Backtester` 日线买入量闸；**默认 `max_volume_participation=0`**；卖出豁免；v0.12.17 |
 | G2-3 | done | 影子统计 | v0.12.21/22：`max_volume_participation_shadow=0.05`；legacy broker/回测 + rqalpha 意图入队前落 `op_log[matching:shadow]`，不拒单；参考量取执行日前完整日线；观察 1–2 周 |
 | G2-3a | done | 影子观察日报 | v0.12.30：`matching shadow --days N` 只读汇总 `matching:shadow`（标的/来源/拒因/占比/按日），不碰交易代码、不自动改 rate |
-| G2-4 | pending | 显式启用/回滚 | **入口**：影子数据 ≥5 个交易日（建议 1–2 周）+ 书面结论；用户显式配置才启用；回滚=0；不改账本 |
+| G2-4 | pending | 显式启用/回滚 | **入口**：影子数据 ≥5 个交易日（建议 1–2 周）+ 书面结论；用户显式配置才启用；回滚=0；不改账本。**2026-12-08 汇总**见 `docs/shadow-observation-20261208.md`：30 天 21 笔买入、单笔最大 17,896 元、影子本应拒 0 笔；建议保持 0，等大单样本再拍板 |
 | G2-5 | done | **清仓安全专项** | v0.12.27：单轮/单日笔数、成交额、条件单预算、冷却、熔断均分买卖侧；亏损熔断 sell-only；`require_basis` 只校验买入；见 `docs/liquidation-safety.md`；6 项回归 |
 | G2-6 | done | **风控预算规模化** | v0.12.29：单笔买入 `min(ceiling, max(floor, NAV×pct))`；现网 pct=10%/floor=5k/ceiling=500k；AI prompt 显示实际生效上限；`pct=0` 回旧口径 |
 | G2-7 | done | **卖出执行/切片** | v0.12.29：`sell_slicing` 按 ADV 参与率拆子单，`rq_intents.detail.not_before` 跨 tick；Agent/规则/条件单 rqalpha 卖出接入；`sell_participation=0` 关闭 |
