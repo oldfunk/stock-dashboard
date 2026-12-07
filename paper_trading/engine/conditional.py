@@ -219,10 +219,25 @@ class ConditionalOrders:
         return [dict(r) for r in rows]
 
     def cancel(self, oid: int, why: str = "人工撤销") -> bool:
+        """撤销条件单；保留原始 detail，追加 cancel_why/cancelled_at（审计）。"""
         with self._connect() as conn:
+            row = conn.execute(
+                "SELECT detail FROM conditional_orders"
+                " WHERE id=? AND status='armed'", (int(oid),)).fetchone()
+            if not row:
+                return False
+            detail: dict
+            try:
+                parsed = json.loads(row["detail"] or "{}")
+                detail = parsed if isinstance(parsed, dict) else {"raw": parsed}
+            except (TypeError, ValueError):
+                detail = {"raw_detail": row["detail"]}
+            detail["cancel_why"] = str(why)
+            detail["cancelled_at"] = datetime.now().isoformat(timespec="seconds")
             cur = conn.execute(
-                "UPDATE conditional_orders SET status='cancelled',"
-                " detail=? WHERE id=? AND status='armed'", (why, int(oid)))
+                "UPDATE conditional_orders SET status='cancelled', detail=?"
+                " WHERE id=? AND status='armed'",
+                (json.dumps(detail, ensure_ascii=False), int(oid)))
             return bool(cur.rowcount)
 
 

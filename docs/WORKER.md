@@ -2547,3 +2547,15 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     audit :8080 0 fail/1 warn、:8081 0 fail/2 warn（已知）；
   - 生产不在夜间强制轮换（会打断用户浏览器口令），演练用 /tmp 副本；
   - 新增 2 项测试；全量 **1216 passed / 13 skipped**；发布 v0.12.36。
+  - :8080 部署 v0.12.36：release-gate **GO**、verify **PASS**；
+  - 轮换演练（/tmp 副本）：`rotated=True`、新口径文件一致、旧口令 `_admin_ok=False`、
+    新口令 `True`、provider Key 保留、副本权限 0600；
+  - :8081 vendor v0.12.36（母本地 commit `454a0ae`）：m3 red=0、verify **PASS**。
+
+- [x] **T179 撤销条件单保留原 detail + 夜间复核 179–182/186**（2026-12-08）：
+  - `ConditionalOrders.cancel` 旧实现把 `detail` 整列覆盖成一句原因，丢原始
+    raw/note；改为读出 JSON、追加 `cancel_why/cancelled_at` 再写回；
+  - 5 条买入条件 179/180/181/182/186 触发金额 15k/20k > NAV10% 上限
+    （约 9.3k），且与计划 #38“不新建仓位”冲突；已撤销并写明原因；
+  - 保留卖出 183/184/185（持仓 900/400/800 股均有可用）；
+  - 新增断言；全量 **1216 passed / 13 skipped**；发布 v0.12.37。

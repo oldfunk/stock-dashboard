@@ -86,8 +86,14 @@ def test_cond_lifecycle(tmp_path):
     ok3, _, oid3 = co.create({"symbol": "600036", "side": "buy",
                               "cond_type": "pct_below", "cond_value": 3,
                               "value": 6000})
-    assert co.cancel(oid3)
+    assert co.cancel(oid3, "测试撤销")
     assert not co.cancel(oid3)
+    # 撤销保留原始 detail 并追加原因（审计；旧实现会把整列覆盖成一句话）
+    import json as _json
+    row = co.list_all(10, "cancelled")[0]
+    d = _json.loads(row["detail"])
+    assert d["raw"]["symbol"] == "600036"
+    assert d["cancel_why"] == "测试撤销" and d["cancelled_at"]
 
 
 def test_triggered_pure():
