@@ -184,7 +184,12 @@ CREATE TABLE IF NOT EXISTS screening_result (
     score_detail TEXT,                -- 评分拆解 JSON（五维子分+一致性加分，透明化）
     strategy_tags TEXT,               -- 命中策略 JSON 数组（如 ["growth","dividend"]，多策略模式）
     ai_failed INTEGER DEFAULT 0,      -- 本轮 AI 分析是否失败（1=失败，0=成功/未触发）
-    ai_failure_reason TEXT            -- AI 分析失败原因（模型耗尽/解析失败/超时等）
+    ai_failure_reason TEXT,           -- AI 分析失败原因（模型耗尽/解析失败/超时等）
+    -- 2026-12-07 筛选漏斗台账：7 门通过者全量落库，TopN 才进 AI
+    rank INTEGER,                     -- 本轮按 score 的排名（1=最高）
+    selected_for_ai INTEGER DEFAULT 1,-- 1=进入 AI 分析池；0=通过 7 门但被 TopN 截断
+    excluded_stage TEXT,              -- 空=选中；top_n=被 TopN 截断
+    excluded_reason TEXT              -- 未选中的可读原因
 );
 
 -- AI 分析日志
@@ -708,6 +713,13 @@ def init_database():
         _add_column_if_not_exists(conn, 'research_experiment', 'notes', 'TEXT')
         # 批18-b/Q1：CI 判据预注册字段（老库补列；缺省 'none' 在 INSERT 侧给）
         _add_column_if_not_exists(conn, 'research_hypothesis', 'ci_rule', 'TEXT')
+        # 2026-12-07 筛选漏斗台账：老库补列；selected_for_ai 默认 1 保证历史 20 行
+        # 仍被 AI/首页当作“已选中”（非选中行由新 run 显式写 0）。
+        _add_column_if_not_exists(conn, 'screening_result', 'rank', 'INTEGER')
+        _add_column_if_not_exists(conn, 'screening_result', 'selected_for_ai',
+                                  'INTEGER DEFAULT 1')
+        _add_column_if_not_exists(conn, 'screening_result', 'excluded_stage', 'TEXT')
+        _add_column_if_not_exists(conn, 'screening_result', 'excluded_reason', 'TEXT')
         # 注：2026-09-15 的 M4a 纸盘列守卫已随路线调整删除（表不再建，守卫会 crash 新库）。
     print(f"[DB] 数据库初始化完成: {get_db_path()}")
 
@@ -986,8 +998,9 @@ class ScreeningResultDAO:
                      gross_margin, net_margin, ocf_per_share,
                      revenue_growth, profit_growth, debt_ratio, market_cap,
                      dividend_yield, payout_ratio, dividend_year, reason,
-                     score_detail, strategy_tags)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     score_detail, strategy_tags, rank, selected_for_ai,
+                     excluded_stage, excluded_reason)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (r['run_id'], r['run_date'], r['code'], r['name'],
                       r.get('score'), r.get('pe'), r.get('pb'), r.get('roe'),
                       r.get('gross_margin'), r.get('net_margin'), r.get('ocf_per_share'),
@@ -995,7 +1008,9 @@ class ScreeningResultDAO:
                       r.get('debt_ratio'), r.get('market_cap'),
                       r.get('dividend_yield'), r.get('payout_ratio'),
                       r.get('dividend_year'), r.get('reason'),
-                      r.get('score_detail'), r.get('strategy_tags')))
+                      r.get('score_detail'), r.get('strategy_tags'),
+                      r.get('rank'), r.get('selected_for_ai', 1),
+                      r.get('excluded_stage'), r.get('excluded_reason')))
 
     def update_ai_analysis(self, run_id: str, code: str, analysis: str, strategy: str, trade_strategy: str):
         with db_conn() as conn:
@@ -1015,13 +1030,15 @@ class ScreeningResultDAO:
                 WHERE run_id = ? AND code = ?
             """, (reason or 'unknown', run_id, code))
 
-    def get_latest_results(self, limit: int = 50) -> list[dict]:
+    def get_latest_results(self, limit: int = 50,
+                           selected_only: bool = True) -> list[dict]:
+        sql = ("SELECT sr.* FROM screening_result sr "
+               "WHERE sr.run_id = (SELECT MAX(run_id) FROM screening_result)")
+        if selected_only:
+            sql += " AND COALESCE(sr.selected_for_ai, 1) = 1"
+        sql += " ORDER BY sr.score DESC LIMIT ?"
         with db_conn() as conn:
-            rows = conn.execute("""
-                SELECT sr.* FROM screening_result sr
-                WHERE sr.run_id = (SELECT MAX(run_id) FROM screening_result)
-                ORDER BY sr.score DESC LIMIT ?
-            """, (limit,)).fetchall()
+            rows = conn.execute(sql, (limit,)).fetchall()
         return [dict(r) for r in rows]
 
     def get_history(self, code: str, limit: int = 10) -> list[dict]:
@@ -1050,12 +1067,14 @@ class ScreeningResultDAO:
             ).fetchone()
         return row['rid'] if row and row['rid'] else None
 
-    def get_results_for_run(self, run_id: str) -> list[dict]:
+    def get_results_for_run(self, run_id: str,
+                            selected_only: bool = True) -> list[dict]:
+        sql = "SELECT * FROM screening_result WHERE run_id = ?"
+        if selected_only:
+            sql += " AND COALESCE(selected_for_ai, 1) = 1"
+        sql += " ORDER BY score DESC"
         with db_conn() as conn:
-            rows = conn.execute(
-                "SELECT * FROM screening_result WHERE run_id = ? ORDER BY score DESC",
-                (run_id,)
-            ).fetchall()
+            rows = conn.execute(sql, (run_id,)).fetchall()
         return [dict(r) for r in rows]
 
 

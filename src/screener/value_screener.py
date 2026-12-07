@@ -608,14 +608,16 @@ class ValueScreener:
     def score_candidates(self, candidates: list[dict],
                          run_id: str, run_date: str,
                          multi_strategy: bool = False,
-                         strategies: dict | None = None) -> list[dict] | dict[str, list[dict]]:
-        """过滤+评分+排序，返回 Top N（不写库）。
+                         strategies: dict | None = None,
+                         return_all: bool = False) -> list[dict] | dict[str, list[dict]]:
+        """过滤+评分+排序，默认返回 Top N（不写库）。
 
         自动从 financial_summary 加载 5年历史均值嵌入每个 stock。
         multi_strategy=False（默认）：原有单策略行为，返回 list。
         multi_strategy=True：对 strategies.yaml 每个策略单独跑一遍 7 门 +
             策略阈值 + 评分，返回 {策略名: TopN}；每行 strategy_tags 为该股
             命中的全量策略 JSON 数组。
+        return_all=True：不截断，返回全部 7 门通过者（供 run_screener 落台账）。
         """
         self._embed_history(candidates)
 
@@ -632,7 +634,7 @@ class ValueScreener:
             # “820 -> 20” 会把 21+ 的通过者藏起来（无台账问题的第一层）。
             logger.info(
                 f"[筛选] 7门通过 {len(scored)} 只，取 Top{self._max_n()} 保存/分析")
-            return scored[:self._max_n()]
+            return scored if return_all else scored[:self._max_n()]
 
         if strategies is None:
             strategies = load_strategies()
@@ -659,7 +661,7 @@ class ValueScreener:
             pool.sort(key=lambda x: x['score'], reverse=True)
             logger.info(
                 f"[筛选] 策略{name} 通过 {len(pool)} 只，取 Top{self._max_n()}")
-            pool = pool[:self._max_n()]
+            pool = pool if return_all else pool[:self._max_n()]
             pools[name] = pool
             for row in pool:
                 tags_by_code.setdefault(row['code'], set()).add(name)
@@ -690,24 +692,41 @@ def run_screener(config: dict, candidates: list[dict],
         run_date = now_cn().strftime("%Y-%m-%d")
 
     scored = screener.score_candidates(candidates, run_id, run_date,
-                                        multi_strategy=multi_strategy)
+                                        multi_strategy=multi_strategy,
+                                        return_all=True)
     if multi_strategy:
-        # 三策略池并集：去重保留最高分（同分保留首见），返回 list 保持调用方兼容
+        # 三策略池并集：去重保留最高分（同分保留首见），再统一按 score 排名。
         merged: dict[str, dict] = {}
         for pool in scored.values():
             for row in pool:
                 prev = merged.get(row['code'])
                 if prev is None or row['score'] > prev['score']:
                     merged[row['code']] = row
-        top_n = sorted(merged.values(), key=lambda x: x['score'], reverse=True)
-        logger.info(f"[筛选] 多策略并集 {len(top_n)} 只（当前未做最终截断）")
+        all_rows = sorted(merged.values(), key=lambda x: x['score'], reverse=True)
     else:
-        top_n = scored
+        all_rows = list(scored)
 
+    # 2026-12-07 漏斗台账：7 门通过者全量落库，TopN 才进 AI。
+    # rank 为全量通过者中的评分排名；selected_for_ai=0 的行保留可审计。
+    max_n = screener._max_n()
+    for idx, row in enumerate(all_rows, start=1):
+        row['rank'] = idx
+        row['selected_for_ai'] = 1 if idx <= max_n else 0
+        if idx <= max_n:
+            row['excluded_stage'] = None
+            row['excluded_reason'] = None
+        else:
+            row['excluded_stage'] = 'top_n'
+            row['excluded_reason'] = (
+                f'7门通过，评分排名第 {idx}，未进入 Top{max_n} AI 分析池')
+
+    selected = all_rows[:max_n]
     result_dao = ScreeningResultDAO()
-    if top_n:
-        result_dao.save_batch(top_n)
-        RunLogDAO().update_screened_count(run_id, len(top_n))
+    if all_rows:
+        result_dao.save_batch(all_rows)
+        RunLogDAO().update_screened_count(run_id, len(selected))
 
-    logger.info(f"[筛选] 候选 {len(candidates)} 只 → 通过评分 {len(top_n)} 只")
-    return top_n
+    logger.info(
+        f"[筛选] 候选 {len(candidates)} 只 → 7门通过 {len(all_rows)} 只，"
+        f"保存 {len(all_rows)} 只，选中 Top{len(selected)}")
+    return selected
