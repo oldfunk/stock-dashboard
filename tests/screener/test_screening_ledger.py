@@ -11,6 +11,14 @@ def _rows(n=5):
     } for i in range(n)]
 
 
+def test_max_n_reads_nested_screener_config():
+    # 2026-12-07：config.yaml 的 max_candidates 在 screener 段下，旧实现读顶层
+    # 导致配置永远不生效；这里锁死嵌套读取。
+    assert vs.ValueScreener(
+        {'screener': {'max_candidates': 7}})._max_n() == 7
+    assert vs.ValueScreener({})._max_n() == 20
+
+
 def test_run_screener_persists_all_and_marks_top_n(tmp_path, monkeypatch):
     db_path = str(tmp_path / "test.db")
     monkeypatch.setattr(db_mod, "get_db_path", lambda: db_path)

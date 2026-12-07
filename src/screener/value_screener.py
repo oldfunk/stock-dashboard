@@ -560,8 +560,20 @@ class ValueScreener:
                     c[k] = summary.get(k)
 
     def _max_n(self) -> int:
-        max_n = self.cfg.get('max_candidates', 20) if isinstance(self.cfg, dict) else 20
-        return max_n
+        # config.yaml 把 max_candidates 放在 screener 段下；旧实现只读顶层，
+        # 导致配置里的 20 一直没生效、实际永远走代码默认 20（2026-12-07 发现）。
+        if not isinstance(self.cfg, dict):
+            return 20
+        screen = self.cfg.get('screener')
+        if isinstance(screen, dict) and 'max_candidates' in screen:
+            try:
+                return max(1, int(screen['max_candidates']))
+            except (TypeError, ValueError):
+                return 20
+        try:
+            return max(1, int(self.cfg.get('max_candidates', 20)))
+        except (TypeError, ValueError):
+            return 20
 
     def _build_row(self, c: dict, run_id: str, run_date: str,
                    reasons: list[str], score: float,
