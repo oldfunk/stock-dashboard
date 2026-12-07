@@ -73,6 +73,8 @@ python -m paper_trading.cli ops check --json
 
 # B3：安全复核（只读）
 python -m paper_trading.cli security audit --json
+# G4-3：轮换面板写口令（旧口令立即失效；新口令只在本机显示一次）
+python -m paper_trading.cli security rotate-token --json
 
 # 行情质量守卫（M2）：缺日/重复/异常涨跌幅/停牌停滞/无数据；有发现会落 op_log[data:quality]
 python -m paper_trading.cli data quality --json
