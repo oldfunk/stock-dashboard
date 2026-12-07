@@ -24,7 +24,7 @@
 | 位置 | 作用 |
 |---|---|
 | `config/config.yaml:28` | `max_candidates: 20`（硬上限） |
-| `src/screener/value_screener.py:562-564` | `_max_n()` 读取 `max_candidates`，默认 20 |
+| `src/screener/value_screener.py:562-564` | `_max_n()` 读取 `max_candidates`；**2026-12-08 修复前只读顶层，`screener.max_candidates` 实际未生效、永远走代码默认 20** |
 | `src/screener/value_screener.py:622-631` | 单策略：7 门通过 → 评分 → 排序 → `[:max_n]` |
 | `src/screener/value_screener.py:633-666` | 多策略：每个策略池各自截 20，返回 union |
 | `src/screener/value_screener.py:688-703` | 多策略 union **没有再次截断**，然后直接 `save_batch` |
@@ -158,3 +158,11 @@ analysis_date=2026-12-07  run_id=20261207_153013  20 条（当日候选）
 1. AI 分析预算：先维持 20（推荐），还是直接试 30？
 2. 行业分散：是否加“同行业最多 N 只”的硬约束？
 3. 历史分析保留：全部保留、按 code 保留最新 K 条，还是只保留最近 N 个交易日？
+
+## 8. 落地进度（2026-12-08）
+
+- **第 1 步已落地**：`screening_result` 新增 `rank / selected_for_ai / excluded_stage / excluded_reason`；`run_screener` 用 `score_candidates(return_all=True)` 把全部 7 门通过者落库，TopN 标记 `selected_for_ai=1`，其余 `excluded_stage=top_n` 并写可读原因；返回给编排层/AI 的仍是 TopN。
+- `get_latest_results` / `get_results_for_run` 默认 `selected_only=True`，AI/首页仍只看到 TopN；审计用 `selected_only=False` 可取全量。
+- **顺带修复**：`_max_n()` 之前只读 `cfg['max_candidates']`，而 config.yaml 在 `screener.max_candidates`，导致配置一直没生效、永远 20；现已读嵌套段并加回归。
+- 多策略 union 也走同一台账：union 全量落库，按统一 TopN 标记 selected。
+- 待做：漏斗报告脚本/页面、`run_date`/首页当前与历史分区、`prefilter_count` 落库（当前只有日志）。
