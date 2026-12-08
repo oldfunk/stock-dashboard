@@ -6,6 +6,7 @@
 
 ## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
+- **12-08 收盘核对（20:55）**：纸盘 NAV 12-08 **97,223.35203**（20:50 写入），cash 96,541.35203 + 002215 100×6.82=682 = total，**一致**；plan #30 done、#31（12-09）pending。母 AI 12-08 **20/20、0 failed**（16:00-16:50，3 并发/2s），F1 `news_review_run=ok`（30 条/0 源失败/366s），`ai_journal close_review` **published 1266 字**（16:12:28）。母库备份 21:15 未到；最近 `20261207T211501` 3.6G、integrity ok，磁盘 346G。
 - **12-09 纸盘计划 #31（12-08 17:46）**：`plan_date=2026-12-09`、**pending**、`asof=2026-12-08`、freshness **15/15 coverage=1.0**；15 个动作**全部 hold**，`actions_rejected=[]`、`conditions=[]`、`conditions_rejected=[]`；`summary_meta.source=llm`、`issues=[]`，摘要“仅持有 002215 100 股不动…”，不再出现“摘要称买入但 actions 无买入”。现金 96,541.35、持仓 002215 100（可用 100），无未终态订单；今日 429/1302/1305 计数 **0**，无 `ai_backoff.json`。12-09 09:30 自动执行，预期无成交。
 - **12-08 收盘流水线（15:40 复核）**：run `20261208_153008` **completed** 15:30:08→15:35:51（343s）；total 5527、`daily_close` 12-08 **5527/5527**；`screening_result` 首次跑出新台账：**7门通过/保存 28 只，selected 20，未选中 8 只**（rank 21-28：603998/600398/000833/603379/603986/600160/688155/920239，原因均写 `top_n`）；`run_log.screened_count=20`（选中口径）。`pipeline_progress=screened`，AI `ai_total=20/ai_done=0`（16:00 窗口）。纸盘 :8081 health healthy，`minute_bars` **48 根到 15:00**，三端口 200；未重启。
 - **12-08 plan #30 执行（09:30）**：**09:30:37 done**，15 个动作全部按计划执行（`mode=live`），**0 orders / 0 fills**（全 hold，预期无成交）；持仓仍 002215 100（可用 100），现金 96,541.35；`/api/health healthy`；09:41 `minute_bars` 已写入 09:35 bar，`prices_ready=True`、`today_pnl=+14.0`、live 97,210.352。未手工下单。
