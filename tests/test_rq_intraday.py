@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from paper_trading.engine.rq_backtest import RqBacktester  # noqa: E402
-from paper_trading.engine.rq_client import _minutes_json  # noqa: E402
+from paper_trading.engine.rq_client import _minutes_json, _worker_timeout  # noqa: E402
 from paper_trading.engine.rq_worker import _minutes  # noqa: E402
 
 
@@ -48,3 +48,14 @@ def test_minutes_json_roundtrip_preserves_window():
     assert _minutes(_minutes_json(minutes)) == minutes
     assert _minutes(None) == {}
     assert _minutes([{"bad": 1}]) == {}
+
+
+def test_worker_timeout_env_override(monkeypatch):
+    monkeypatch.delenv("PT_RQ_WORKER_TIMEOUT", raising=False)
+    assert _worker_timeout() == 600.0
+    monkeypatch.setenv("PT_RQ_WORKER_TIMEOUT", "1800")
+    assert _worker_timeout() == 1800.0
+    monkeypatch.setenv("PT_RQ_WORKER_TIMEOUT", "1")     # 下限 30
+    assert _worker_timeout() == 30.0
+    monkeypatch.setenv("PT_RQ_WORKER_TIMEOUT", "bad")
+    assert _worker_timeout() == 600.0
