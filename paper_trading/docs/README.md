@@ -77,6 +77,8 @@
 | `release-v0.12.37.md` | v0.12.37 撤销条件单保留原始 detail |
 | `release-v0.12.38.md` | v0.12.38 买入条件挂单按单笔上限预裁 |
 | `release-v0.12.39.md` | v0.12.39 日内研究窗口按分钟覆盖日收窄 |
+| `release-v0.12.40.md` | v0.12.40 rq worker 超时可配 |
+| `research-intraday-20261208.md` | G3-5 真实分钟样本外研究（minute_ma/vwap_dev 均 reject） |
 | `shadow-observation-20261208.md` | 影子参与率 30 天观察（G2-4 决策材料，只读） |
 | `incident-2026-12-03-rq-fingerprint.md` | 12-02/12-03 rq tick 指纹漂移停摆复盘 |
 | `panel-information-architecture.md` | 面板信息架构与取舍（重要/可删/后置） |

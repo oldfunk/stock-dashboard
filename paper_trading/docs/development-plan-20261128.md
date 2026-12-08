@@ -13,9 +13,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.39**（2026-12-08；日内研究窗口按分钟覆盖日收窄） |
-| 测试 | **1218 passed / 13 skipped** |
-| 独立版 | `:8080` active，v0.12.39（部署后补 verify），release-gate GO |
+| 版本 | **v0.12.40**（2026-12-08；rq worker 超时可配） |
+| 测试 | **1219 passed / 13 skipped** |
+| 独立版 | `:8080` active，v0.12.40（部署后补 verify），release-gate GO |
 | 母项目 | `:8081` vendor v0.12.19；v0.12.20+ 由母项目负责 vendor |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
@@ -99,7 +99,7 @@ G2-4 未观察/未拍板不改默认成交行为；G3 未拍板不动数据口�
 | G3-2 | done | 基准/行业/风格扩展 | v0.12.35：`benchmarks` 三基准（300/500/红利）；`style_exposure` 规模+估值分桶（`stock_snapshot.market_cap/pe`）；行业沿用 `sector_attribution`；缺失显式 `unavailable`/未知，不填 0；动量待母库稳定字段 |
 | G3-3 | done | qfq 一致性策略 | v0.12.31 定稿 `docs/data-caliber.md`：**保留双源 + 门禁 + parity 隔离**；`data qfq-check` 进发布/研究前置；不强制单一源 |
 | G3-4 | pending | 母库历史 NAV 缺口（C5） | 跟母侧 issue #7；子项目只记录、不插值、不编造；若提供 `daily_close` 接口只做只读适配 |
-| G3-5 | pending | 分钟历史 ≥20 天后的真实 walkforward | 当前生产分钟库存 15 天；积累到 20 天后用真实数据补跑 `strategy research` 日内样本外，替换“合成快照”证据 |
+| G3-5 | done | 分钟历史 ≥20 天后的真实 walkforward | **2026-12-08 已完成**：生产分钟库 25 天（11-03~12-07）；`minute_ma`/`vwap_dev` 真实样本外均 **reject**（IS +3.4%/+2.9% → OOS -1.7%/-2.9%，0/5 变体正超额）；见 `docs/research-intraday-20261208.md`；不写生产，继续积累后重跑 |
 | G3-6 | done | AI 计划摘要一致性 | v0.12.34：摘要声称买/卖的 6 位代码必须在 actions 中有同方向动作；不一致降级确定性摘要并写 `summary_meta`；不改交易 |
 
 ### G4 — 运维与安全收尾（P1/P2）

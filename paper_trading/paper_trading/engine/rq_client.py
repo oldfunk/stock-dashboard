@@ -53,13 +53,23 @@ def _minutes_json(minutes_by_day: Optional[dict]) -> list:
     return out
 
 
+def _worker_timeout() -> float:
+    """rq worker 超时（秒）。研究类重负载可用 PT_RQ_WORKER_TIMEOUT 放大；
+    交易 tick 不应依赖放大值。默认 600s。"""
+    try:
+        return max(30.0, float(os.environ.get("PT_RQ_WORKER_TIMEOUT") or 600))
+    except (TypeError, ValueError):
+        return 600.0
+
+
 def _worker(req: dict) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     p = subprocess.run(
         [_rq_python(), "-m", "paper_trading.engine.rq_worker"],
         input=json.dumps(req, ensure_ascii=False),
-        text=True, capture_output=True, env=env, timeout=600)
+        text=True, capture_output=True, env=env,
+        timeout=_worker_timeout())
     if p.returncode != 0:
         raise RuntimeError(
             f"rq worker 失败（rc={p.returncode}）："
