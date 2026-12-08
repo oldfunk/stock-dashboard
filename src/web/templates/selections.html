@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>历史选股</title>
+    <style>
+        :root {
+            --bg-primary: #f8f9fa;
+            --bg-secondary: #ffffff;
+            --text-primary: #1a1c1e;
+            --text-secondary: #5f6368;
+            --text-tertiary: #80868b;
+            --accent: #1a73e8;
+            --divider: #e0e3e7;
+            --green: #137333;
+            --red: #c5221f;
+            --gold: #b06000;
+            --radius: 8px;
+            --font-sans: 'Noto Sans SC', -apple-system, 'Segoe UI', sans-serif;
+            --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+        }
+        [data-theme="dark"] {
+            --bg-primary: #1a1c1e;
+            --bg-secondary: #202124;
+            --text-primary: #e8eaed;
+            --text-secondary: #9aa0a6;
+            --text-tertiary: #80868b;
+            --accent: #8ab4f8;
+            --divider: #3c4043;
+            --green: #81c995;
+            --red: #f28b82;
+            --gold: #fdd663;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-sans); }
+        .header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; background: var(--bg-secondary); border-bottom: 1px solid var(--divider); }
+        .header h1 { font-size: 18px; margin: 0; }
+        .nav-link { color: var(--accent); text-decoration: none; font-size: 14px; margin-left: 16px; }
+        .wrap { max-width: 1280px; margin: 0 auto; padding: 20px; }
+        .card { background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: var(--radius); padding: 18px; margin-bottom: 16px; }
+        .card h2 { font-size: 16px; margin: 0 0 12px 0; }
+        .hint { font-size: 13px; color: var(--text-secondary); }
+        .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+        select { font-size: 14px; padding: 7px 10px; border: 1px solid var(--divider); border-radius: var(--radius); background: var(--bg-secondary); color: var(--text-primary); min-width: 260px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--divider); vertical-align: top; }
+        th { color: var(--text-secondary); font-weight: 500; white-space: nowrap; }
+        td.num { text-align: right; font-variant-numeric: tabular-nums; }
+        td.code { font-family: var(--font-mono); }
+        a.code-link { color: var(--accent); text-decoration: none; }
+        .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; background: var(--bg-primary); color: var(--text-secondary); }
+        .badge.sel { color: var(--green); }
+        .badge.ex { color: var(--gold); }
+        .reason { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+        .empty { padding: 30px; text-align: center; color: var(--text-tertiary); }
+        .summary { font-size: 14px; margin-bottom: 12px; }
+        .summary b { color: var(--text-primary); }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>历史选股</h1>
+        <div>
+            <a href="/" class="nav-link">首页</a>
+            <a href="/research" class="nav-link">研究</a>
+            <a href="/llm" class="nav-link">模型设置</a>
+        </div>
+    </header>
+    <div class="wrap">
+        {% if runs %}
+        <div class="card">
+            <div class="row">
+                <label class="hint">选择轮次</label>
+                <select onchange="if(this.value) location.href='/selections?run_id='+encodeURIComponent(this.value)">
+                    {% for r in runs %}
+                    <option value="{{ r.run_id }}" {{ 'selected' if r.run_id == run_id else '' }}>
+                        {{ r.run_date }} · 通过 {{ r.saved }} / 选中 {{ r.selected }} / 未选 {{ r.excluded }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if run_info %}
+            <div class="summary">
+                run <b>{{ run_id }}</b> · {{ run_info.run_date }} ·
+                7 门通过/保存 <b>{{ run_info.saved }}</b> 只 ·
+                选中 <b>{{ run_info.selected }}</b> 只 ·
+                未选中 <b>{{ run_info.excluded }}</b> 只
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>进入 AI 分析（TopN）</h2>
+            {% if selected %}
+            <table>
+                <thead><tr><th>排名</th><th>代码</th><th>名称</th><th>评分</th><th>PE</th><th>ROE%</th><th>信号</th><th>入选依据</th></tr></thead>
+                <tbody>
+                {% for s in selected %}
+                <tr>
+                    <td class="num">{{ s.get('rank') or '-' }}</td>
+                    <td class="code"><a class="code-link" href="/stock/{{ s.code }}">{{ s.code }}</a></td>
+                    <td>{{ s.name }}</td>
+                    <td class="num">{{ "%.1f"|format(s.get('score')) if s.get('score') is not none else '--' }}</td>
+                    <td class="num">{{ "%.2f"|format(s.get('pe')) if s.get('pe') is not none else '--' }}</td>
+                    <td class="num">{{ "%.2f"|format(s.get('roe')) if s.get('roe') is not none else '--' }}</td>
+                    <td>{% if s.get('signal') %}<span class="badge sel">{{ s.get('signal') }}</span>{% else %}<span class="hint">--</span>{% endif %}</td>
+                    <td class="reason">{{ s.get('reason') or '' }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty">本轮没有选中记录</div>
+            {% endif %}
+        </div>
+
+        <div class="card">
+            <h2>7 门通过但被 TopN 截断</h2>
+            <p class="hint">这些股票通过了全部硬规则，只是评分排名在 TopN 之外；记录保留，便于以后回看和调整分析池。</p>
+            {% if excluded %}
+            <table>
+                <thead><tr><th>排名</th><th>代码</th><th>名称</th><th>评分</th><th>PE</th><th>ROE%</th><th>未选原因</th></tr></thead>
+                <tbody>
+                {% for s in excluded %}
+                <tr>
+                    <td class="num">{{ s.get('rank') or '-' }}</td>
+                    <td class="code"><a class="code-link" href="/stock/{{ s.code }}">{{ s.code }}</a></td>
+                    <td>{{ s.name }}</td>
+                    <td class="num">{{ "%.1f"|format(s.get('score')) if s.get('score') is not none else '--' }}</td>
+                    <td class="num">{{ "%.2f"|format(s.get('pe')) if s.get('pe') is not none else '--' }}</td>
+                    <td class="num">{{ "%.2f"|format(s.get('roe')) if s.get('roe') is not none else '--' }}</td>
+                    <td class="reason">{{ s.get('excluded_reason') or '未进入 TopN' }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty">本轮没有未选中记录</div>
+            {% endif %}
+        </div>
+        {% else %}
+        <div class="card"><div class="empty">暂无历史选股记录</div></div>
+        {% endif %}
+    </div>
+</body>
+</html>

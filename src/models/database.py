@@ -1067,6 +1067,23 @@ class ScreeningResultDAO:
             ).fetchone()
         return row['rid'] if row and row['rid'] else None
 
+    def list_runs(self, limit: int = 80) -> list[dict]:
+        """历史选股轮次摘要（只读，供 /selections 页）。"""
+        with db_conn() as conn:
+            rows = conn.execute("""
+                SELECT run_id, run_date,
+                       COUNT(*) AS saved,
+                       SUM(COALESCE(selected_for_ai, 1)) AS selected,
+                       SUM(CASE WHEN COALESCE(selected_for_ai, 1) = 0
+                                THEN 1 ELSE 0 END) AS excluded,
+                       MIN(score) AS min_score, MAX(score) AS max_score
+                FROM screening_result
+                GROUP BY run_id, run_date
+                ORDER BY run_id DESC
+                LIMIT ?
+            """, (int(limit),)).fetchall()
+        return [dict(r) for r in rows]
+
     def get_results_for_run(self, run_id: str,
                             selected_only: bool = True) -> list[dict]:
         sql = "SELECT * FROM screening_result WHERE run_id = ?"
