@@ -6,6 +6,7 @@
 
 ## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
+- **历史选股页 + 历史卡片修复（2026-12-09）**：新增 `/selections` 只读页（轮次下拉、选中 TopN、被截断 7 门通过者、排名/评分/PE/ROE/原因），导航加入口；首页历史卡片不再用空 `name/pe/roe` 硬塞，改为回填最新 `screening_result` + `stock_snapshot`（名称/现价/财务），无任何数据的退市标的从主列表移除（历史页仍可查）；主列表当前批次在前、历史在后，并带“历史 日期”徽标。gate 母 **1695** / vendor **1219**；待部署。
 - **12-08 收盘核对（20:55）**：纸盘 NAV 12-08 **97,223.35203**（20:50 写入），cash 96,541.35203 + 002215 100×6.82=682 = total，**一致**；plan #30 done、#31（12-09）pending。母 AI 12-08 **20/20、0 failed**（16:00-16:50，3 并发/2s），F1 `news_review_run=ok`（30 条/0 源失败/366s），`ai_journal close_review` **published 1266 字**（16:12:28）。母库备份 **21:15 已执行**：`stock_dashboard.20261208T211501.db` **3.858G**，日志 404 字节（`integrity: ok, removed: 0`），磁盘 343G；21:20 首次读日志仍 12-07 内容是进程还在 `integrity_check`，21:21 已写入 12-08 记录，不是失败。plan #31 仍 pending。
 - **12-09 纸盘计划 #31（12-08 17:46）**：`plan_date=2026-12-09`、**pending**、`asof=2026-12-08`、freshness **15/15 coverage=1.0**；15 个动作**全部 hold**，`actions_rejected=[]`、`conditions=[]`、`conditions_rejected=[]`；`summary_meta.source=llm`、`issues=[]`，摘要“仅持有 002215 100 股不动…”，不再出现“摘要称买入但 actions 无买入”。现金 96,541.35、持仓 002215 100（可用 100），无未终态订单；今日 429/1302/1305 计数 **0**，无 `ai_backoff.json`。12-09 09:30 自动执行，预期无成交。
 - **12-08 收盘流水线（15:40 复核）**：run `20261208_153008` **completed** 15:30:08→15:35:51（343s）；total 5527、`daily_close` 12-08 **5527/5527**；`screening_result` 首次跑出新台账：**7门通过/保存 28 只，selected 20，未选中 8 只**（rank 21-28：603998/600398/000833/603379/603986/600160/688155/920239，原因均写 `top_n`）；`run_log.screened_count=20`（选中口径）。`pipeline_progress=screened`，AI `ai_total=20/ai_done=0`（16:00 窗口）。纸盘 :8081 health healthy，`minute_bars` **48 根到 15:00**，三端口 200；未重启。
@@ -45,7 +46,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1692** / vendor **1219**（代码 `f2eabc1`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/Web 设置 + 筛选漏斗台账/报告 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1695** / vendor **1219**（代码 `3894d8c`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/Web 设置 + 筛选漏斗台账/报告 + 历史选股页 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
