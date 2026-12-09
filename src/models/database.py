@@ -1084,6 +1084,50 @@ class ScreeningResultDAO:
             """, (int(limit),)).fetchall()
         return [dict(r) for r in rows]
 
+    def list_history_codes(self, limit: int = 200) -> list[dict]:
+        """历史股票池：每只股票的首次/最近出现、观察天数、轮次、最近状态。"""
+        with db_conn() as conn:
+            rows = [dict(r) for r in conn.execute("""
+                SELECT run_id, run_date, code, name, score, rank,
+                       COALESCE(selected_for_ai, 1) AS selected_for_ai,
+                       excluded_reason
+                FROM screening_result
+                ORDER BY run_date ASC, id ASC
+            """)]
+        agg: dict[str, dict] = {}
+        for r in rows:
+            code = r["code"]
+            e = agg.setdefault(code, {
+                "code": code, "first_seen": r["run_date"],
+                "last_seen": r["run_date"], "runs": set(),
+                "latest": r,
+            })
+            if r["run_date"] < e["first_seen"]:
+                e["first_seen"] = r["run_date"]
+            if r["run_date"] >= e["last_seen"]:
+                e["last_seen"] = r["run_date"]
+                e["latest"] = r
+            e["runs"].add(r["run_id"])
+        out = []
+        for e in agg.values():
+            latest = e["latest"]
+            try:
+                from datetime import date
+                days = (date.fromisoformat(e["last_seen"][:10])
+                        - date.fromisoformat(e["first_seen"][:10])).days
+            except (TypeError, ValueError):
+                days = None
+            out.append({
+                "code": e["code"], "name": latest.get("name"),
+                "score": latest.get("score"), "rank": latest.get("rank"),
+                "selected": latest.get("selected_for_ai") == 1,
+                "excluded_reason": latest.get("excluded_reason"),
+                "first_seen": e["first_seen"], "last_seen": e["last_seen"],
+                "observed_days": days, "observed_runs": len(e["runs"]),
+            })
+        out.sort(key=lambda x: (x["last_seen"], x["code"]), reverse=True)
+        return out[:int(limit)]
+
     def get_results_for_run(self, run_id: str,
                             selected_only: bool = True) -> list[dict]:
         sql = "SELECT * FROM screening_result WHERE run_id = ?"

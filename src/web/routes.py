@@ -378,49 +378,46 @@ async def index(request: Request):
     stocks = result_dao.get_latest_results()
     codes_in_results = {s['code'] for s in stocks}
 
-    # 历史分析过但不在最新筛选结果里的股票（补充进列表）
-    # 2026-12-09：历史表只有 code，没有 name/财务字段；旧实现直接塞空行，
-    # 页面就只剩代码。这里回填最新 screening_result + stock_snapshot，
-    # 都找不到的（退市/改名且无快照）不再塞进主列表，历史页仍可查。
-    hist_dao = StockAnalysisHistoryDAO()
-    history_latest = hist_dao.get_all_latest()
-    _hist_fields = (
+    # 主列表 = 当前批次 TopN + 用户钉选（钉选不受每日换池影响）。
+    # 2026-12-09：不再把 stock_analysis_history 的全部历史股票混进主列表；
+    # 历史选股统一放 /selections，主列表只保留“当前 + 钉选”，避免 40+ 和空卡片。
+    _pin_fields = (
         'pe', 'pb', 'roe', 'debt_ratio', 'market_cap', 'revenue_growth',
         'profit_growth', 'gross_margin', 'net_margin', 'ocf_per_share',
         'dividend_yield', 'dividend_year', 'payout_ratio', 'reason',
         'score_detail',
     )
-    for h in history_latest:
-        code = h['stock_code']
+    for w in WatchlistDAO().list_all():
+        code = w['code']
         if code in codes_in_results:
             continue
         sr = result_dao.get_latest_for_code(code)
         snap = snap_dao.get_by_code(code)
-        name = ((sr or {}).get('name') or (snap or {}).get('name') or '').strip()
-        if not name and not sr:
-            continue
+        name = (w.get('name') or (sr or {}).get('name')
+                or (snap or {}).get('name') or '').strip()
         row = {
             'code': code,
             'name': name or '未知名称',
-            'score': h.get('score') or (sr or {}).get('score') or 0,
-            'ai_analysis': h.get('ai_analysis') or (sr or {}).get('ai_analysis') or '',
-            'ai_trade_strategy': (h.get('ai_trade_strategy')
-                                  or (sr or {}).get('ai_trade_strategy') or ''),
-            'history_only': True,
-            'history_date': (h.get('analysis_date')
-                             or (sr or {}).get('run_date') or '')[:10],
+            'score': (sr or {}).get('score') or 0,
+            'ai_analysis': (sr or {}).get('ai_analysis') or '',
+            'ai_trade_strategy': (sr or {}).get('ai_trade_strategy') or '',
+            'pinned_only': True,
+            'added_at': w.get('added_at') or '',
         }
-        for key in _hist_fields:
-            value = (sr or {}).get(key)
+        for key in _pin_fields:
+            value = (w or {}).get(key)
+            if value is None:
+                value = (sr or {}).get(key)
             if value is None:
                 value = (snap or {}).get(key)
             row[key] = value
-        row['current_price'] = (snap or {}).get('current_price')
+        row['current_price'] = (w.get('snapshot_price')
+                                or (snap or {}).get('current_price'))
         stocks.append(row)
 
     # 注入 active codes 到调度器（只在首次加载时）
     latest_candidate_count = len(codes_in_results)
-    history_candidate_count = len(stocks) - latest_candidate_count
+    pinned_candidate_count = len(stocks) - latest_candidate_count
     codes = [s['code'] for s in stocks]
     set_active_codes(codes)
 
@@ -450,8 +447,8 @@ async def index(request: Request):
     for s in stocks:
         s['sector'] = sector_map.get(s['code'])
 
-    # 排序：当前批次候选在前，历史分析在后；同组 score 降序，score 相同按 code 升序
-    stocks.sort(key=lambda s: (1 if s.get('history_only') else 0,
+    # 排序：当前批次候选在前，钉选在后；同组 score 降序，score 相同按 code 升序
+    stocks.sort(key=lambda s: (1 if s.get('pinned_only') else 0,
                                -(s.get('score') or 0), s['code']))
 
     # 获取 AI 观察池 + 合并实时行情 + 指标（只展示数据；AI 分析由外部 AI 通过 API 消费，2026-09-21 方向）
@@ -581,7 +578,7 @@ async def index(request: Request):
         "indices": indices,
         "stocks": stocks,
         "latest_candidate_count": latest_candidate_count,
-        "history_candidate_count": history_candidate_count,
+        "pinned_candidate_count": pinned_candidate_count,
         "run_log": run_log,
         "refresh_interval": refresh,
         "ai_watchlist": ai_watchlist,
@@ -618,6 +615,7 @@ async def selections(request: Request, run_id: str = ""):
                 pass
     selected = [r for r in rows if (r.get("selected_for_ai") or 0) == 1]
     excluded = [r for r in rows if (r.get("selected_for_ai") or 0) != 1]
+    history_codes = dao.list_history_codes(limit=200)
 
     return templates.TemplateResponse(request, "selections.html", {
         "request": request,
@@ -627,6 +625,7 @@ async def selections(request: Request, run_id: str = ""):
         "run_info": run_info,
         "selected": selected,
         "excluded": excluded,
+        "history_codes": history_codes,
         "saved": len(rows),
         "now": now_cn().strftime("%Y-%m-%d %H:%M:%S"),
     })

@@ -928,6 +928,62 @@ class MarketScheduler:
             self._review_in_progress = False
 
     @staticmethod
+    def _append_watchlist_stocks(stocks: list[dict], run_id: str) -> list[dict]:
+        """把钉选 + AI 观察池里不在当前 TopN 的股票追加到分析批次。
+
+        2026-12-09：每日批次过去只分析 screening_result 的 TopN，钉选/观察池
+        只有面板手动按钮或周复盘，实际等于长期没有单股 AI 分析。这里补上，
+        数据优先取最近 screening_result / stock_snapshot / financial_summary。
+        """
+        from src.models.ai_watchlist import AiWatchlistDAO
+        from src.models.database import (
+            FinancialSummaryDAO, ScreeningResultDAO, StockSnapshotDAO,
+            WatchlistDAO,
+        )
+        seen = {s.get('code') for s in stocks}
+        sources = list(WatchlistDAO().list_all()) + list(AiWatchlistDAO().get_all())
+        extras = []
+        sr_dao = ScreeningResultDAO()
+        snap_dao = StockSnapshotDAO()
+        fs_dao = FinancialSummaryDAO()
+        fields = (
+            'pe', 'pb', 'roe', 'debt_ratio', 'market_cap', 'revenue_growth',
+            'profit_growth', 'gross_margin', 'net_margin', 'ocf_per_share',
+            'dividend_yield', 'dividend_year', 'payout_ratio', 'score_detail',
+        )
+        for row in sources:
+            code = str(row.get('code') or '').strip()
+            if not code or code in seen:
+                continue
+            sr = sr_dao.get_latest_for_code(code) or {}
+            snap = snap_dao.get_by_code(code) or {}
+            fs = fs_dao.get(code) or {}
+            name = (row.get('name') or sr.get('name')
+                    or snap.get('name') or '').strip()
+            if not name:
+                continue
+            base = {'code': code, 'name': name, 'run_id': run_id,
+                    'run_date': run_id[:4] + '-' + run_id[4:6] + '-'
+                    + run_id[6:8] if len(run_id) >= 8 else '',
+                    'analysis_source': 'watchlist'}
+            for key in fields:
+                value = row.get(key)
+                if value is None:
+                    value = sr.get(key)
+                if value is None:
+                    value = snap.get(key)
+                if value is None:
+                    value = fs.get(key)
+                base[key] = value
+            base['score'] = sr.get('score') or 0
+            base['reason'] = sr.get('reason')
+            base['current_price'] = (row.get('snapshot_price')
+                                     or snap.get('current_price'))
+            extras.append(base)
+            seen.add(code)
+        return list(stocks) + extras
+
+    @staticmethod
     def _ai_daily_params(config: dict) -> tuple[int, int]:
         """每日自动分析的 ``(并发, 下发间隔秒)``；config 缺省 = 4 / 10s。
 
@@ -963,10 +1019,18 @@ class MarketScheduler:
                     return
                 
                 stocks = ScreeningResultDAO().get_results_for_run(run_id)
+                top_n_count = len(stocks)
+                stocks = self._append_watchlist_stocks(stocks, run_id)
                 if not stocks:
                     logger.warning("[AI分析] 无筛选结果，跳过")
                     return
-                
+                if len(stocks) > top_n_count:
+                    PipelineProgressDAO().update(
+                        run_id, ai_total=len(stocks),
+                        stage_label=f'AI分析 {len(stocks)} 只（含钉选/观察池）')
+                    logger.info(
+                        f"[AI分析] 追加钉选/观察池 {len(stocks) - top_n_count} 只")
+
                 # 富集财务历史数据（同 run_ai_analysis.py）
                 from src.models.database import FinancialSummaryDAO
                 fs_dao = FinancialSummaryDAO()

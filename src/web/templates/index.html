@@ -934,7 +934,6 @@
             <span class="last-updated" id="lastUpdated">{{ now }}</span>
             <a href="/outcomes" class="nav-link">信号验证</a>
             <a href="/performance" class="nav-link">绩效</a>
-            <a href="/selections" class="nav-link">历史选股</a>
             <a href="/research" class="nav-link">研究</a>
             <a href="/journal" class="nav-link">投资笔记</a>
             <a href="/news" class="nav-link">新闻检阅</a>
@@ -1061,9 +1060,10 @@
     <!-- Stock Results -->
     <div class="section-header">
         <div class="view-tabs">
-            <button class="view-tab active" onclick="switchView('candidates', event)" title="当前批次候选 {{ latest_candidate_count }} 只 + 历史分析 {{ history_candidate_count }} 只">候选股总览 <span style="font-size:12px;color:var(--text-tertiary);">(当前 {{ latest_candidate_count }} / 历史 {{ history_candidate_count }})</span></button>
+            <button class="view-tab active" onclick="switchView('candidates', event)" title="当前批次候选 {{ latest_candidate_count }} 只{% if pinned_candidate_count %} + 钉选 {{ pinned_candidate_count }} 只{% endif %}">候选股总览 <span style="font-size:12px;color:var(--text-tertiary);">(当前 {{ latest_candidate_count }}{% if pinned_candidate_count %} / 钉选 {{ pinned_candidate_count }}{% endif %})</span></button>
             <button class="view-tab" onclick="switchView('watchlist-ai', event)">AI 观察池 <span style="font-size:12px;color:var(--text-tertiary);">({{ ai_watchlist|length if ai_watchlist else 0 }})</span></button>
             <button class="view-tab" onclick="switchView('watchlist', event)">钉选股票 <span id="watchCount"></span></button>
+            <a class="view-tab" href="/selections" style="text-decoration:none;" title="查看历史轮次、观察时长与排除原因">历史选股 →</a>
         </div>
         <div class="search-box">
             <input type="text" id="searchInput" placeholder="搜索代码/名称..." />

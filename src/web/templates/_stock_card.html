@@ -9,8 +9,8 @@
         <div class="stock-info">
             <div class="stock-code">{{ stock.code }}</div>
             <div class="stock-name">{{ stock.name }}</div>
-            {% if stock.get('history_only') %}
-            <span class="stock-badge">历史 {{ stock.get('history_date') or '' }}</span>
+            {% if stock.get('pinned_only') %}
+            <span class="stock-badge">钉选</span>
             {% endif %}
             {% if stock.get('score') is not none %}
             <span class="stock-score">{{ "%.1f"|format(stock.get('score')) if stock.get('score') is number else stock.get('score') }}</span>

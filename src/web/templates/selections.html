@@ -91,6 +91,33 @@
         </div>
 
         <div class="card">
+            <h2>历史股票池（按最近出现）</h2>
+            <p class="hint">观察天数 = 最近一次出现 - 首次出现；轮次 = 出现在多少个筛选批次；原因来自最近一次状态。</p>
+            {% if history_codes %}
+            <table>
+                <thead><tr><th>代码</th><th>名称</th><th>首次</th><th>最近</th><th>观察天数</th><th>轮次</th><th>最近排名</th><th>最近状态</th><th>最近原因</th></tr></thead>
+                <tbody>
+                {% for h in history_codes %}
+                <tr>
+                    <td class="code"><a class="code-link" href="/stock/{{ h.code }}">{{ h.code }}</a></td>
+                    <td>{{ h.name or '--' }}</td>
+                    <td>{{ h.first_seen }}</td>
+                    <td>{{ h.last_seen }}</td>
+                    <td class="num">{{ h.observed_days if h.observed_days is not none else '--' }}</td>
+                    <td class="num">{{ h.observed_runs }}</td>
+                    <td class="num">{{ h.rank or '-' }}</td>
+                    <td>{% if h.selected %}<span class="badge sel">选中</span>{% else %}<span class="badge ex">未选中</span>{% endif %}</td>
+                    <td class="reason">{{ h.excluded_reason or ('当前选中' if h.selected else '--') }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty">暂无历史股票</div>
+            {% endif %}
+        </div>
+
+        <div class="card">
             <h2>进入 AI 分析（TopN）</h2>
             {% if selected %}
             <table>
