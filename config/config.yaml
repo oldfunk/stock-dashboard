@@ -25,7 +25,8 @@ screener:
   # 额外过滤
   exclude_st: true          # 排除 ST/*ST 股票
   exclude_new_stocks: 60    # 上市不足 N 天的次新股排除
-  max_candidates: 20        # 最大候选股票数量
+  max_candidates: 20        # 最大候选股票数量（进入 AI 的 TopN）
+  reserve_candidates: 4     # 主分析失败时从 rank 21-24 补位（2026-12-12）
 
   # ── 新增：毛利率与现金流阈值（对应东财指标 XSMLL / MGJYXJJE）──
   # 毛利率下限：低于此值且ROE<20%时排除（允许薄利多销）

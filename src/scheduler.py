@@ -984,6 +984,28 @@ class MarketScheduler:
         return list(stocks) + extras
 
     @staticmethod
+    def _reserve_stocks(run_id: str, limit: int) -> list[dict]:
+        """取本轮未选中的 7 门通过者（rank 21+）作为 AI 失败候补。"""
+        from src.models.database import ScreeningResultDAO
+        if limit <= 0:
+            return []
+        rows = ScreeningResultDAO().get_results_for_run(
+            run_id, selected_only=False)
+        reserve = [dict(r) for r in rows
+                   if not (r.get('selected_for_ai') or 0)]
+        reserve.sort(key=lambda r: (
+            r.get('rank') if r.get('rank') is not None else 10 ** 9,
+            -(r.get('score') or 0)))
+        out = reserve[:int(limit)]
+        for r in out:
+            r['run_id'] = run_id
+            r['run_date'] = (r.get('run_date')
+                             or (run_id[:4] + '-' + run_id[4:6] + '-'
+                                 + run_id[6:8] if len(run_id) >= 8 else ''))
+            r['analysis_source'] = 'reserve'
+        return out
+
+    @staticmethod
     def _ai_daily_params(config: dict) -> tuple[int, int]:
         """每日自动分析的 ``(并发, 下发间隔秒)``；config 缺省 = 4 / 10s。
 
@@ -1061,7 +1083,35 @@ class MarketScheduler:
                     max_workers=workers, on_progress=on_progress
                 )
                 logger.info(f"[调度器] AI 分析完成: 成功 {analyzed_ok}/{len(stocks)}（失败 {analyzed_failed}）")
-                
+
+                # 2026-12-12：选中股失败时从 rank 21+ 候补补位。
+                # 只补 source=topn 的失败；钉选/观察池失败不占候补名额。
+                from src.models.database import AiAnalysisAttemptDAO
+                attempts = AiAnalysisAttemptDAO().list_by_run(run_id)
+                failed_topn = sum(
+                    1 for a in attempts
+                    if a.get('status') == 'failed'
+                    and (a.get('source') or 'topn') == 'topn')
+                if not attempts:
+                    failed_topn = analyzed_failed
+                reserve_limit = int(
+                    ((config.get('screener') or {}).get('reserve_candidates', 4))
+                    or 4)
+                reserve = self._reserve_stocks(
+                    run_id, min(failed_topn, reserve_limit))
+                if reserve:
+                    logger.info(
+                        f"[调度器] 选中股失败 {failed_topn} 只，"
+                        f"候补补位 {len(reserve)} 只...")
+                    r_ok, r_fail = analyze_batch_parallel(
+                        reserve, run_id, interval_seconds=interval,
+                        max_workers=workers, on_progress=None)
+                    analyzed_ok += r_ok
+                    analyzed_failed += r_fail
+                    logger.info(
+                        f"[调度器] 候补补位完成: 成功 {r_ok}/{len(reserve)}"
+                        f"（失败 {r_fail}）")
+
                 # 发送Discord通知（如果配置了webhook）
                 if analyzed_failed > 0:
                     from src.notifications.discord_notifier import get_discord_notifier
@@ -1069,7 +1119,7 @@ class MarketScheduler:
                     if notifier:
                         # 获取失败原因
                         from src.models.database import ScreeningResultDAO
-                        failed_stocks = ScreeningResultDAO().get_results_for_run(run_id, limit=100)
+                        failed_stocks = ScreeningResultDAO().get_results_for_run(run_id)
                         failed_reasons = []
                         for stock in failed_stocks:
                             if stock.get('ai_failed'):

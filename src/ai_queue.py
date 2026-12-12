@@ -26,15 +26,19 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
     from src.config import load_config
     from src.analyzer.ai_analyzer import (
         AiAnalyzer, _save_analysis, _save_failure, _attach_batch_context)
-    from src.models.database import AiAnalysisLogDAO
+    from src.models.database import AiAnalysisAttemptDAO, AiAnalysisLogDAO
     total = len(stocks)
     if total == 0:
         return 0, 0
+    attempt_dao = AiAnalysisAttemptDAO()
     cfg = load_config().get('ai', {})
     if not AiAnalyzer(cfg).configured:
         logger.error("[AI分析] 无 API Key，跳过全部")
         for s in stocks:
             _save_failure(s, run_id, '未配置 API Key')
+            attempt_dao.log(run_id, s.get('code'), 'failed',
+                            reason='未配置 API Key',
+                            source=s.get('analysis_source') or 'topn')
         return 0, total
     workers = max(1, int(max_workers or 1))
     interval = min(600, max(0, int(interval_seconds or 0)))
@@ -57,32 +61,55 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
     def _one(s):
         # 上游持续 429/1305 时，3 只连续失败就停整批，避免把一次拥塞放大成
         # 18 只 × 5 次重试的请求风暴；剩余股票记为失败，下一批人工/定时重跑。
+        source = s.get('analysis_source') or 'topn'
+        t0 = time.monotonic()
+
+        def _att(status, **kw):
+            try:
+                attempt_dao.log(run_id, s.get('code'), status, **kw)
+            except Exception as e:  # noqa: BLE001 - 台账失败不影响主流程
+                logger.debug("[AI分析] 写 attempt 台账失败: %s", e)
+
         if stop_event.is_set():
-            _save_failure(s, run_id, '批次熔断：连续 3 只失败，剩余股票待下一批')
+            reason = '批次熔断：连续 3 只失败，剩余股票待下一批'
+            _save_failure(s, run_id, reason)
+            _att('failed', reason=reason, source=source)
             with lock:
                 counts['failed'] += 1
                 if on_progress:
                     on_progress(counts['ok'], counts['failed'],
                                 counts['ok'] + counts['failed'])
             return
+        analyzer = None
         try:
             analyzer = AiAnalyzer(cfg)
             result = analyzer.analyze_stock(s, extra_instruction)
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
             with lock:
                 if result:
                     _save_analysis(s, result, run_id)
+                    usage = getattr(analyzer, '_last_usage', None) or {}
                     try:
-                        usage = getattr(analyzer, '_last_usage', None) or {}
                         log_dao.log(run_id, s.get('code'),
                                     usage.get('model', analyzer.model),
                                     usage.get('prompt_tokens', 0),
                                     usage.get('completion_tokens', 0), 0.0)
                     except Exception as e:
                         logger.debug(f"[AI分析] 写 ai_analysis_log 失败（不影响主流程）: {e}")
+                    _att('ok',
+                         model=usage.get('model', analyzer.model),
+                         elapsed_ms=elapsed_ms, source=source,
+                         prompt_tokens=usage.get('prompt_tokens', 0),
+                         completion_tokens=usage.get('completion_tokens', 0))
                     counts['ok'] += 1
                     state['consecutive_failures'] = 0
                 else:
-                    _save_failure(s, run_id, getattr(analyzer, '_last_error', None) or '分析失败')
+                    reason = (getattr(analyzer, '_last_error', None)
+                              or '分析失败')
+                    _save_failure(s, run_id, reason)
+                    _att('failed',
+                         model=getattr(analyzer, 'model', None),
+                         reason=reason, elapsed_ms=elapsed_ms, source=source)
                     counts['failed'] += 1
                     _mark_streak_failure_locked()
                 if on_progress:
@@ -90,6 +117,11 @@ def analyze_batch_parallel(stocks, run_id, interval_seconds=60, max_workers=2,
                                 counts['ok'] + counts['failed'])
         except Exception as e:
             logger.warning("[AI分析] %s 并发任务异常: %s", s.get('code'), e)
+            _att('failed',
+                 model=getattr(analyzer, 'model', None),
+                 reason=f'{type(e).__name__}: {e}',
+                 elapsed_ms=int((time.monotonic() - t0) * 1000),
+                 source=source)
             with lock:
                 counts['failed'] += 1
                 _mark_streak_failure_locked()

@@ -204,6 +204,21 @@ CREATE TABLE IF NOT EXISTS ai_analysis_log (
     created_at TEXT NOT NULL
 );
 
+-- AI 分析尝试台账（2026-12-12）：成功/失败都留痕，含钉选/观察池/候补。
+CREATE TABLE IF NOT EXISTS ai_analysis_attempt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    model TEXT,
+    status TEXT NOT NULL,             -- ok / failed
+    reason TEXT,
+    elapsed_ms INTEGER DEFAULT 0,
+    source TEXT DEFAULT 'topn',       -- topn / watchlist / reserve
+    prompt_tokens INTEGER DEFAULT 0,
+    completion_tokens INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 -- 每日运行日志
 CREATE TABLE IF NOT EXISTS run_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -220,6 +235,8 @@ CREATE TABLE IF NOT EXISTS run_log (
 -- 关键索引
 CREATE INDEX IF NOT EXISTS idx_screening_run_date ON screening_result(run_date);
 CREATE INDEX IF NOT EXISTS idx_screening_code ON screening_result(code);
+CREATE INDEX IF NOT EXISTS idx_ai_attempt_run ON ai_analysis_attempt(run_id);
+CREATE INDEX IF NOT EXISTS idx_ai_attempt_code ON ai_analysis_attempt(code);
 CREATE INDEX IF NOT EXISTS idx_market_index_date ON market_index(date);
 CREATE INDEX IF NOT EXISTS idx_stock_snapshot_sector ON stock_snapshot(sector);
 
@@ -1158,6 +1175,32 @@ class AiAnalysisLogDAO:
                 " created_at FROM ai_analysis_log WHERE run_id = ? ORDER BY id",
                 (run_id,)
             ).fetchall()
+        return [dict(r) for r in rows]
+
+
+class AiAnalysisAttemptDAO:
+    """AI 单股尝试台账：成功/失败都留痕，含钉选/观察池/候补来源。"""
+
+    def log(self, run_id: str, code: str, status: str, *,
+            model: str = None, reason: str = None, elapsed_ms: int = 0,
+            source: str = 'topn', prompt_tokens: int = 0,
+            completion_tokens: int = 0):
+        with db_conn() as conn:
+            conn.execute("""
+                INSERT INTO ai_analysis_attempt
+                (run_id, code, model, status, reason, elapsed_ms, source,
+                 prompt_tokens, completion_tokens, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (run_id, code, model, status, (reason or '')[:300],
+                  int(elapsed_ms or 0), source or 'topn',
+                  int(prompt_tokens or 0), int(completion_tokens or 0),
+                  now_cn().isoformat()))
+
+    def list_by_run(self, run_id: str) -> list[dict]:
+        with db_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM ai_analysis_attempt WHERE run_id = ? "
+                "ORDER BY id", (run_id,)).fetchall()
         return [dict(r) for r in rows]
 
 
