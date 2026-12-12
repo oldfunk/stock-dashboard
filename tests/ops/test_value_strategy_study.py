@@ -2,6 +2,8 @@
 import sqlite3
 from datetime import date, timedelta
 
+import pytest
+
 from scripts import value_strategy_study as s
 
 
@@ -86,6 +88,39 @@ def test_industry_neutral_beta_uses_sector_and_cap(tmp_path):
     # 单一 run_date 不做聚类 bootstrap；date FE 也没有组内变化
     assert nt["score_ci95"] is None
     assert rep["neutralized_date_fe"][20]["score_beta_per_sd"] is None
+
+
+def test_solve_ols_recovers_coefficients():
+    y = [2 * a - 1 * b for a, b in ((1, 2), (2, 1), (3, 4), (4, 3))]
+    cols = [[1, 2, 3, 4], [2, 1, 4, 3]]
+    beta = s._solve_ols(y, cols)
+    assert beta[0] == pytest.approx(2.0)
+    assert beta[1] == pytest.approx(-1.0)
+
+
+def test_neutral_buckets_recovers_effects():
+    import math
+    import statistics
+
+    effects = {"<70": 0.0, "70-80": 0.01, "80-90": -0.05, ">=90": 0.02}
+    scores = {"<70": 60, "70-80": 75, "80-90": 85, ">=90": 95}
+    rows = []
+    for di, day in enumerate(("2026-01-05", "2026-02-02", "2026-03-02")):
+        for si, sector in enumerate(("A", "B")):
+            for bi, (label, effect) in enumerate(effects.items()):
+                for j in range(2):
+                    cap = 100 + 10 * ((bi * 7 + di * 3 + si * 5 + j) % 11)
+                    y = effect + 0.01 * di + 0.02 * si \
+                        + 0.001 * ((bi + j) % 3)
+                    rows.append({"run_date": day, "sector": sector,
+                                 "score": scores[label],
+                                 "market_cap": cap, "excess_20": y})
+    cap_sd = statistics.pstdev(
+        [math.log(r["market_cap"]) for r in rows])
+    fit = s._neutral_buckets(rows, 20, cap_sd, date_fe=True)
+    assert fit["labels"] == ["70-80", "80-90", ">=90"]
+    assert fit["coef"]["80-90"] == pytest.approx(-0.05, abs=0.005)
+    assert fit["coef"]["70-80"] == pytest.approx(0.01, abs=0.005)
 
 
 def test_date_fixed_effect_uses_within_run_variation():

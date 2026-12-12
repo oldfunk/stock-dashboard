@@ -27,6 +27,7 @@ SCORE_BUCKETS = (("<70", -1e9, 70), ("70-80", 70, 80),
 CAP_BUCKETS = (("<100", 0, 100), ("100-300", 100, 300),
                ("300-500", 300, 500), ("500-1000", 500, 1000),
                (">=1000", 1000, 1e9))
+BUCKET_LABELS = tuple(x[0] for x in SCORE_BUCKETS if x[0] != "<70")
 
 
 def _bucket(value, buckets):
@@ -64,6 +65,31 @@ def _ols2(y, x1, x2):
         return None, None
     return ((s1y * s22 - s2y * s12) / det,
             (s2y * s11 - s1y * s12) / det)
+
+
+def _solve_ols(y, cols):
+    """正规方程 OLS（无截距；输入已去均值）。返回系数列表或 None。"""
+    k = len(cols)
+    if k == 0 or len(y) < k + 2:
+        return None
+    A = [[sum(a * b for a, b in zip(cols[i], cols[j]))
+          for j in range(k)] for i in range(k)]
+    b = [sum(a * v for a, v in zip(cols[i], y)) for i in range(k)]
+    M = [A[i] + [b[i]] for i in range(k)]
+    for c in range(k):
+        p = max(range(c, k), key=lambda r: abs(M[r][c]))
+        if abs(M[p][c]) < 1e-12:
+            return None
+        M[c], M[p] = M[p], M[c]
+        piv = M[c][c]
+        for j in range(c, k + 1):
+            M[c][j] /= piv
+        for r in range(k):
+            if r != c and abs(M[r][c]) > 1e-15:
+                fac = M[r][c]
+                for j in range(c, k + 1):
+                    M[r][j] -= fac * M[c][j]
+    return [M[i][k] for i in range(k)]
 
 
 def _neutral_beta(rows, horizon, score_sd, cap_sd, *,
@@ -148,6 +174,93 @@ def _neutral_bootstrap(rows, horizon, score_sd, cap_sd, *,
     betas.sort()
     return [round(betas[int(0.025 * len(betas))], 4),
             round(betas[int(0.975 * len(betas)) - 1], 4)]
+
+
+def _neutral_buckets(rows, horizon, cap_sd, *, date_fe=True,
+                     date_key="run_date"):
+    """分桶 score 系数（<70 为基准），控制行业/市值/日期。"""
+    recs = []
+    for r in rows:
+        v = r.get(f"excess_{horizon}")
+        label = _bucket(r.get("score"), SCORE_BUCKETS)
+        sector = r.get("sector")
+        day = r.get(date_key)
+        if v is None or label not in BUCKET_LABELS + ("<70",) \
+                or not sector or not day:
+            continue
+        if (r.get("market_cap") or 0) <= 0:
+            continue
+        recs.append({"sector": sector, "run_date": day,
+                     "label": label, "y": float(v),
+                     "cap": math.log(float(r["market_cap"])) / cap_sd})
+    if not recs:
+        return None
+    labels = [lab for lab in BUCKET_LABELS
+              if sum(1 for r in recs if r["label"] == lab) >= 3]
+    if not labels or not any(r["label"] == "<70" for r in recs):
+        return None
+    for lab in labels:
+        for r in recs:
+            r[f"d_{lab}"] = 1.0 if r["label"] == lab else 0.0
+    keys = ("run_date", "sector") if date_fe else ("sector",)
+    for key in keys:
+        if len({r[key] for r in recs}) < 2:
+            return None
+    fields = ["y", "cap"] + [f"d_{lab}" for lab in labels]
+    for _ in range(20):
+        changed = 0.0
+        for key in keys:
+            groups = defaultdict(list)
+            for r in recs:
+                groups[r[key]].append(r)
+            for group in groups.values():
+                for f in fields:
+                    m = statistics.mean(x[f] for x in group)
+                    for x in group:
+                        x[f] -= m
+                    changed = max(changed, abs(m))
+        if changed < 1e-10:
+            break
+    beta = _solve_ols([r["y"] for r in recs],
+                      [[r["cap"] for r in recs]]
+                      + [[r[f"d_{lab}"] for r in recs] for lab in labels])
+    if beta is None:
+        return None
+    return {"n": len(recs), "labels": labels,
+            "coef": {lab: beta[1 + i] for i, lab in enumerate(labels)}}
+
+
+def _bucket_bootstrap(rows, horizon, cap_sd, *, n_boot=200, seed=42):
+    by_date = defaultdict(list)
+    for r in rows:
+        if r.get(f"excess_{horizon}") is not None:
+            by_date[r["run_date"]].append(r)
+    dates = sorted(by_date)
+    if len(dates) < 3:
+        return {}
+    rnd = random.Random(seed)
+    out = defaultdict(list)
+    for draw in range(int(n_boot)):
+        sample = []
+        for k in range(len(dates)):
+            d = rnd.choice(dates)
+            for r in by_date[d]:
+                rr = dict(r)
+                rr["_boot_date"] = f"{d}#{draw}-{k}"
+                sample.append(rr)
+        fit = _neutral_buckets(sample, horizon, cap_sd, date_fe=True,
+                               date_key="_boot_date")
+        if fit:
+            for lab, coef in fit["coef"].items():
+                out[lab].append(coef)
+    cis = {}
+    for lab, vals in out.items():
+        if len(vals) < n_boot * 0.5:
+            continue
+        vals.sort()
+        cis[lab] = [round(vals[int(0.025 * len(vals))], 4),
+                    round(vals[int(0.975 * len(vals)) - 1], 4)]
+    return cis
 
 
 def _chunks(values, size=500):
@@ -298,10 +411,13 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
            "price_end": str(price_end)[:10] if price_end else None,
            "score_buckets": {}, "cap_buckets": {},
            "leader_rel": {}, "leader_abs": {}, "correlations": {},
-           "neutralized": {}, "neutralized_date_fe": {}}
+           "neutralized": {}, "neutralized_date_fe": {},
+           "bucket_neutral": {}}
 
     for h in horizons:
         out["score_buckets"][h] = {}
+        out["bucket_neutral"][h] = {"n": 0, "labels": [],
+                                    "coef": {}, "ci95": {}}
         for label, _, _ in SCORE_BUCKETS:
             vals = [r[f"excess_{h}"] for r in rows
                     if r["score_bucket"] == label and r.get(f"excess_{h}") is not None]
@@ -364,6 +480,12 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
                 "score_beta_per_sd": round(beta, 4) if beta is not None else None,
                 "score_ci95": _neutral_bootstrap(
                     rows, h, score_sd, cap_sd, date_fe=use_date_fe)}
+        fit = _neutral_buckets(rows, h, cap_sd)
+        if fit:
+            out["bucket_neutral"][h] = {
+                "n": fit["n"], "labels": fit["labels"],
+                "coef": {lab: round(v, 4) for lab, v in fit["coef"].items()},
+                "ci95": _bucket_bootstrap(rows, h, cap_sd)}
 
     out["leader_rel_ci_60"] = _bootstrap_diff(
         rows, True, False, 60, key="leader_rel")
@@ -408,6 +530,8 @@ def main(argv=None) -> int:
             nf = rep["neutralized_date_fe"][h]
             print(f"neutral+dateFE beta/sd={nf['score_beta_per_sd']} "
                   f"ci95={nf['score_ci95']} (n={nf['n']}, dates={nf['dates']})")
+            bn = rep["bucket_neutral"][h]
+            print(f"buckets n={bn['n']} coef={bn['coef']} ci95={bn['ci95']}")
         print("corr", rep["correlations"])
     return 0
 

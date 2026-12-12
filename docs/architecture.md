@@ -331,6 +331,7 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 - `/api/paper/status|nav|fills`（母站读纸盘账本，E1；块级降级）
 - 母站页面/设置：`/selections` 历史选股（只读）；`GET/POST /api/ai/limits` 每日批次限速（写 `config/local.yaml`，下一批次生效）。
 - 原则：只读、稳定 JSON 契约、缺失不抛错（子项目可静默回退）。
+- `coverage` 性能：15.4M 行 `kline_daily` 依赖 `idx_kline_code` + 部分索引 `idx_kline_null_adj`；2026-12-13 实测 30s 超时→**1.3s**（无索引会拖住 worker）。
 
 ### 9.7 母侧实例（:8081）的运行契约（2026-11-19 补；2026-12-12 扩为 16 条）
 
