@@ -38,3 +38,50 @@ def test_run_returns_buckets_and_excess(tmp_path):
     assert rep["score_buckets"][20][">=90"]["n"] == 1
     assert rep["cap_buckets"][20][">=1000"]["n"] == 1
     assert rep["leader_rel"][20]["leader_n"] == 1
+    # 无 stock_snapshot 表时行业中性 fail-closed，不抛错
+    assert rep["neutralized"][20]["n"] == 0
+    assert rep["neutralized"][20]["score_beta_per_sd"] is None
+
+
+def test_industry_neutral_beta_uses_sector_and_cap(tmp_path):
+    db = tmp_path / "study_sector.db"
+    c = sqlite3.connect(db)
+    c.execute("create table screening_result (run_id text, run_date text, "
+              "code text, name text, score real, market_cap real, "
+              "selected_for_ai integer)")
+    c.execute("create table stock_snapshot (code text, sector text)")
+    c.execute("create table kline_daily (code text, trade_date text, "
+              "close_adj real, close real)")
+    c.execute("create table benchmark_daily (code text, trade_date text, close real)")
+    rows = [
+        ("000001", "A", 90, 1000, 0.10),
+        ("000002", "A", 80, 400, 0.07),
+        ("000003", "A", 70, 200, 0.04),
+        ("000004", "B", 85, 800, 0.09),
+        ("000005", "B", 75, 300, 0.06),
+        ("000006", "B", 65, 150, 0.03),
+    ]
+    d0 = date(2026, 1, 1)
+    for code, sector, score, cap, rate in rows:
+        c.execute("insert into screening_result values "
+                  "('r1','2026-01-05',?,'x',?,?,1)", (code, score, cap))
+        c.execute("insert into stock_snapshot values (?,?)", (code, sector))
+        for i in range(40):
+            d = (d0 + timedelta(days=i)).isoformat()
+            c.execute("insert into kline_daily values (?,?,?,?)",
+                      (code, d, 10.0 * (1 + rate) ** i, 10.0 * (1 + rate) ** i))
+    for i in range(40):
+        d = (d0 + timedelta(days=i)).isoformat()
+        c.execute("insert into benchmark_daily values ('sh000300',?,?)",
+                  (d, 100.0 + i * 0.01))
+    c.commit()
+    c.close()
+
+    rep = s.run(db, horizons=(20,))
+    nt = rep["neutralized"][20]
+    assert nt["n"] == 6
+    assert nt["sectors"] == 2
+    assert nt["score_beta_per_sd"] is not None
+    assert rep["price_end"] == "2026-02-09"
+    # 单一 run_date 不做聚类 bootstrap
+    assert nt["score_ci95"] is None

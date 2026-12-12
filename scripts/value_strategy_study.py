@@ -52,6 +52,76 @@ def _pearson(xs, ys):
     return round(cov / (vx * vy), 4) if vx and vy else None
 
 
+def _ols2(y, x1, x2):
+    """无截距二元 OLS（输入已按行业去均值）。返回 (b1, b2) 或 (None, None)。"""
+    s11 = sum(a * a for a in x1)
+    s22 = sum(b * b for b in x2)
+    s12 = sum(a * b for a, b in zip(x1, x2))
+    s1y = sum(a * b for a, b in zip(x1, y))
+    s2y = sum(a * b for a, b in zip(x2, y))
+    det = s11 * s22 - s12 * s12
+    if abs(det) < 1e-12:
+        return None, None
+    return ((s1y * s22 - s2y * s12) / det,
+            (s2y * s11 - s1y * s12) / det)
+
+
+def _neutral_beta(rows, horizon, score_sd, cap_sd, sector_key="sector"):
+    """行业固定效应 + log(市值) 控制后的 score 系数（每 1 个 score 标准差）。"""
+    groups = defaultdict(list)
+    for r in rows:
+        v = r.get(f"excess_{horizon}")
+        sector = r.get(sector_key)
+        if v is None or r.get("score") is None or r.get("market_cap") is None:
+            continue
+        if not sector or (r.get("market_cap") or 0) <= 0:
+            continue
+        groups[sector].append((
+            float(r["score"]) / score_sd,
+            math.log(float(r["market_cap"])) / cap_sd,
+            float(v),
+        ))
+    groups = {k: v for k, v in groups.items() if len(v) >= 2}
+    if len(groups) < 2:
+        return None, 0, len(groups)
+    ys, x1s, x2s = [], [], []
+    for vals in groups.values():
+        my = statistics.mean(v[2] for v in vals)
+        m1 = statistics.mean(v[0] for v in vals)
+        m2 = statistics.mean(v[1] for v in vals)
+        for s, c, y in vals:
+            ys.append(y - my)
+            x1s.append(s - m1)
+            x2s.append(c - m2)
+    beta, _ = _ols2(ys, x1s, x2s)
+    return beta, len(ys), len(groups)
+
+
+def _neutral_bootstrap(rows, horizon, score_sd, cap_sd, *,
+                       n_boot=400, seed=42):
+    by_date = defaultdict(list)
+    for r in rows:
+        if r.get(f"excess_{horizon}") is not None:
+            by_date[r["run_date"]].append(r)
+    dates = sorted(by_date)
+    if len(dates) < 3:
+        return None
+    rnd = random.Random(seed)
+    betas = []
+    for _ in range(int(n_boot)):
+        sample = []
+        for _ in dates:
+            sample.extend(by_date[rnd.choice(dates)])
+        beta, n, _ = _neutral_beta(sample, horizon, score_sd, cap_sd)
+        if beta is not None and n >= 6:
+            betas.append(beta)
+    if len(betas) < int(n_boot * 0.5):
+        return None
+    betas.sort()
+    return [round(betas[int(0.025 * len(betas))], 4),
+            round(betas[int(0.975 * len(betas)) - 1], 4)]
+
+
 def _chunks(values, size=500):
     for i in range(0, len(values), size):
         yield values[i:i + size]
@@ -149,11 +219,21 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
+        has_snapshot = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='stock_snapshot'").fetchone() is not None
+        sector_expr = "k.sector" if has_snapshot else "NULL"
+        join = ("LEFT JOIN stock_snapshot k ON s.code = k.code"
+                if has_snapshot else "")
         screening = [dict(r) for r in conn.execute(
-            "SELECT run_id, run_date, code, name, score, market_cap, "
-            "COALESCE(selected_for_ai,1) AS selected_for_ai "
-            "FROM screening_result WHERE run_date BETWEEN ? AND ? "
-            "ORDER BY run_date, code", (start, end))]
+            f"SELECT s.run_id, s.run_date, s.code, s.name, s.score, "
+            f"s.market_cap, COALESCE(s.selected_for_ai,1) AS selected_for_ai, "
+            f"{sector_expr} AS sector "
+            f"FROM screening_result s {join} "
+            f"WHERE s.run_date BETWEEN ? AND ? "
+            f"ORDER BY s.run_date, s.code", (start, end))]
+        price_end = conn.execute(
+            "SELECT MAX(trade_date) FROM kline_daily").fetchone()[0]
         prices, benches = _load_prices(
             conn, [r["code"] for r in screening])
     finally:
@@ -185,8 +265,12 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
 
     out = {"db": str(db_path), "start": start, "end": end,
            "n_screening": len(rows), "horizons": list(horizons),
+           "first_run": min(r["run_date"] for r in rows) if rows else None,
+           "last_run": max(r["run_date"] for r in rows) if rows else None,
+           "price_end": str(price_end)[:10] if price_end else None,
            "score_buckets": {}, "cap_buckets": {},
-           "leader_rel": {}, "leader_abs": {}, "correlations": {}}
+           "leader_rel": {}, "leader_abs": {}, "correlations": {},
+           "neutralized": {}}
 
     for h in horizons:
         out["score_buckets"][h] = {}
@@ -223,6 +307,30 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
             out["correlations"][f"cap_excess_{h}"] = _pearson(
                 [p[0] for p in pc], [p[1] for p in pc])
 
+        valid = [r for r in rows
+                 if r.get(f"excess_{h}") is not None
+                 and r.get("score") is not None
+                 and (r.get("market_cap") or 0) > 0 and r.get("sector")]
+        if not valid:
+            out["neutralized"][h] = {
+                "n": 0, "sectors": 0, "score_beta_per_sd": None,
+                "score_ci95": None}
+            continue
+        score_sd = statistics.pstdev(
+            [float(r["score"]) for r in valid]) or None
+        cap_sd = statistics.pstdev(
+            [math.log(float(r["market_cap"])) for r in valid]) or None
+        if not score_sd or not cap_sd:
+            out["neutralized"][h] = {
+                "n": 0, "sectors": 0, "score_beta_per_sd": None,
+                "score_ci95": None}
+            continue
+        beta, n, n_sectors = _neutral_beta(rows, h, score_sd, cap_sd)
+        out["neutralized"][h] = {
+            "n": n, "sectors": n_sectors,
+            "score_beta_per_sd": round(beta, 4) if beta is not None else None,
+            "score_ci95": _neutral_bootstrap(rows, h, score_sd, cap_sd)}
+
     out["leader_rel_ci_60"] = _bootstrap_diff(
         rows, True, False, 60, key="leader_rel")
     out["leader_abs_ci_60"] = _bootstrap_diff(
@@ -230,8 +338,9 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
     out["caveats"] = [
         "market_cap/score 来自 screening_result（PIT 近似）",
         "价格用 kline_daily.close_adj（最新复权，可能含未来公司行动影响，H-003 需 PIT 复核）",
-        "未做行业/市值中性化；未处理退市/停牌缺失",
-        "样本为历史候选池，不是全市场；结论仅作 H-003 线索",
+        "行业中性用 stock_snapshot.sector 的当前快照（非 PIT），且行业内样本少的行业被丢弃",
+        "120/250 日无样本：候选 run_date 最早 2026-07-08，前瞻窗口需到 2027 年",
+        "未处理退市/停牌缺失；样本为历史候选池，不是全市场；结论仅作 H-003 线索",
     ]
     return out
 
@@ -258,6 +367,9 @@ def main(argv=None) -> int:
                 print(f"cap   {label:>7} n={v['n']:>4} mean={v['mean_excess']}")
             lr = rep["leader_rel"][h]
             print(f"leader_rel diff={lr['diff']} (n={lr['leader_n']}/{lr['other_n']})")
+            nt = rep["neutralized"][h]
+            print(f"neutral beta/sd={nt['score_beta_per_sd']} "
+                  f"ci95={nt['score_ci95']} (n={nt['n']}, sectors={nt['sectors']})")
         print("corr", rep["correlations"])
     return 0
 
