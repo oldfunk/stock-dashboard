@@ -33,7 +33,11 @@ _ALLOW = {".env.example"}
 
 
 def forbidden_reason(path: str) -> str | None:
-    p = path.replace("\\", "/").lstrip("./")
+    # 只去掉 ./ 前缀，不能 lstrip("./")：那会把 .env 变成 env。
+    p = path.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    p = p.lstrip("/")
     name = p.rsplit("/", 1)[-1]
     if p in _ALLOW or name in _ALLOW:
         return None
