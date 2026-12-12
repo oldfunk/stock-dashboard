@@ -83,5 +83,27 @@ def test_industry_neutral_beta_uses_sector_and_cap(tmp_path):
     assert nt["sectors"] == 2
     assert nt["score_beta_per_sd"] is not None
     assert rep["price_end"] == "2026-02-09"
-    # 单一 run_date 不做聚类 bootstrap
+    # 单一 run_date 不做聚类 bootstrap；date FE 也没有组内变化
     assert nt["score_ci95"] is None
+    assert rep["neutralized_date_fe"][20]["score_beta_per_sd"] is None
+
+
+def test_date_fixed_effect_uses_within_run_variation():
+    import math
+    import statistics
+
+    rows = []
+    for d, base in (("2026-01-05", 0.0), ("2026-02-02", 0.1),
+                    ("2026-03-02", -0.1)):
+        for sector in ("A", "B"):
+            for score, cap, y in ((90, 1000, 0.02), (80, 400, 0.03),
+                                  (70, 200, 0.01), (60, 100, 0.04)):
+                rows.append({"run_date": d, "sector": sector, "score": score,
+                             "market_cap": cap, "excess_20": base + y})
+    score_sd = statistics.pstdev([r["score"] for r in rows])
+    cap_sd = statistics.pstdev(
+        [math.log(r["market_cap"]) for r in rows])
+    beta, n, sectors, dates = s._neutral_beta(
+        rows, 20, score_sd, cap_sd, date_fe=True)
+    assert (n, sectors, dates) == (24, 2, 3)
+    assert beta is not None

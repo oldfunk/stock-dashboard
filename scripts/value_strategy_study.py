@@ -66,39 +66,61 @@ def _ols2(y, x1, x2):
             (s2y * s11 - s1y * s12) / det)
 
 
-def _neutral_beta(rows, horizon, score_sd, cap_sd, sector_key="sector"):
-    """行业固定效应 + log(市值) 控制后的 score 系数（每 1 个 score 标准差）。"""
-    groups = defaultdict(list)
+def _neutral_beta(rows, horizon, score_sd, cap_sd, *,
+                  date_fe=False, date_key="run_date"):
+    """行业/市值中性后的 score 系数（每 1 个 score 标准差）。
+
+    date_fe=True 时再加 run_date 固定效应，只比较同一轮内的候选，
+    避免把不同月份的行情差异误当成评分效应。
+    """
+    by_sector = defaultdict(list)
     for r in rows:
         v = r.get(f"excess_{horizon}")
-        sector = r.get(sector_key)
+        sector = r.get("sector")
+        day = r.get(date_key)
         if v is None or r.get("score") is None or r.get("market_cap") is None:
             continue
-        if not sector or (r.get("market_cap") or 0) <= 0:
+        if not sector or not day or (r.get("market_cap") or 0) <= 0:
             continue
-        groups[sector].append((
-            float(r["score"]) / score_sd,
-            math.log(float(r["market_cap"])) / cap_sd,
-            float(v),
-        ))
-    groups = {k: v for k, v in groups.items() if len(v) >= 2}
-    if len(groups) < 2:
-        return None, 0, len(groups)
-    ys, x1s, x2s = [], [], []
-    for vals in groups.values():
-        my = statistics.mean(v[2] for v in vals)
-        m1 = statistics.mean(v[0] for v in vals)
-        m2 = statistics.mean(v[1] for v in vals)
-        for s, c, y in vals:
-            ys.append(y - my)
-            x1s.append(s - m1)
-            x2s.append(c - m2)
-    beta, _ = _ols2(ys, x1s, x2s)
-    return beta, len(ys), len(groups)
+        by_sector[sector].append({
+            "sector": sector,
+            "run_date": day,
+            "y": float(v),
+            "x1": float(r["score"]) / score_sd,
+            "x2": math.log(float(r["market_cap"])) / cap_sd,
+        })
+    by_sector = {k: v for k, v in by_sector.items() if len(v) >= 2}
+    recs = [x for vals in by_sector.values() for x in vals]
+    if not recs:
+        return None, 0, 0, 0
+    keys = ("run_date", "sector") if date_fe else ("sector",)
+    for key in keys:
+        if len({r[key] for r in recs}) < 2:
+            return None, 0, len(by_sector), 0
+    # 交替投影求双向固定效应残差
+    for _ in range(20):
+        changed = 0.0
+        for key in keys:
+            groups = defaultdict(list)
+            for r in recs:
+                groups[r[key]].append(r)
+            for group in groups.values():
+                for f in ("y", "x1", "x2"):
+                    m = statistics.mean(x[f] for x in group)
+                    for x in group:
+                        x[f] -= m
+                    changed = max(changed, abs(m))
+        if changed < 1e-10:
+            break
+    beta, _ = _ols2([r["y"] for r in recs],
+                    [r["x1"] for r in recs],
+                    [r["x2"] for r in recs])
+    return (beta, len(recs), len(by_sector),
+            len({r["run_date"] for r in recs}))
 
 
 def _neutral_bootstrap(rows, horizon, score_sd, cap_sd, *,
-                       n_boot=400, seed=42):
+                       date_fe=False, n_boot=300, seed=42):
     by_date = defaultdict(list)
     for r in rows:
         if r.get(f"excess_{horizon}") is not None:
@@ -108,11 +130,17 @@ def _neutral_bootstrap(rows, horizon, score_sd, cap_sd, *,
         return None
     rnd = random.Random(seed)
     betas = []
-    for _ in range(int(n_boot)):
+    for draw in range(int(n_boot)):
         sample = []
-        for _ in dates:
-            sample.extend(by_date[rnd.choice(dates)])
-        beta, n, _ = _neutral_beta(sample, horizon, score_sd, cap_sd)
+        for k in range(len(dates)):
+            d = rnd.choice(dates)
+            for r in by_date[d]:
+                rr = dict(r)
+                rr["_boot_date"] = f"{d}#{draw}-{k}"
+                sample.append(rr)
+        beta, n, _, _ = _neutral_beta(
+            sample, horizon, score_sd, cap_sd,
+            date_fe=date_fe, date_key="_boot_date")
         if beta is not None and n >= 6:
             betas.append(beta)
     if len(betas) < int(n_boot * 0.5):
@@ -270,7 +298,7 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
            "price_end": str(price_end)[:10] if price_end else None,
            "score_buckets": {}, "cap_buckets": {},
            "leader_rel": {}, "leader_abs": {}, "correlations": {},
-           "neutralized": {}}
+           "neutralized": {}, "neutralized_date_fe": {}}
 
     for h in horizons:
         out["score_buckets"][h] = {}
@@ -312,24 +340,30 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
                  and r.get("score") is not None
                  and (r.get("market_cap") or 0) > 0 and r.get("sector")]
         if not valid:
-            out["neutralized"][h] = {
-                "n": 0, "sectors": 0, "score_beta_per_sd": None,
-                "score_ci95": None}
+            empty = {"n": 0, "sectors": 0, "dates": 0,
+                     "score_beta_per_sd": None, "score_ci95": None}
+            out["neutralized"][h] = dict(empty)
+            out["neutralized_date_fe"][h] = dict(empty)
             continue
         score_sd = statistics.pstdev(
             [float(r["score"]) for r in valid]) or None
         cap_sd = statistics.pstdev(
             [math.log(float(r["market_cap"])) for r in valid]) or None
+        empty = {"n": 0, "sectors": 0, "dates": 0,
+                 "score_beta_per_sd": None, "score_ci95": None}
         if not score_sd or not cap_sd:
-            out["neutralized"][h] = {
-                "n": 0, "sectors": 0, "score_beta_per_sd": None,
-                "score_ci95": None}
+            out["neutralized"][h] = dict(empty)
+            out["neutralized_date_fe"][h] = dict(empty)
             continue
-        beta, n, n_sectors = _neutral_beta(rows, h, score_sd, cap_sd)
-        out["neutralized"][h] = {
-            "n": n, "sectors": n_sectors,
-            "score_beta_per_sd": round(beta, 4) if beta is not None else None,
-            "score_ci95": _neutral_bootstrap(rows, h, score_sd, cap_sd)}
+        for key, use_date_fe in (("neutralized", False),
+                                 ("neutralized_date_fe", True)):
+            beta, n, n_sectors, n_dates = _neutral_beta(
+                rows, h, score_sd, cap_sd, date_fe=use_date_fe)
+            out[key][h] = {
+                "n": n, "sectors": n_sectors, "dates": n_dates,
+                "score_beta_per_sd": round(beta, 4) if beta is not None else None,
+                "score_ci95": _neutral_bootstrap(
+                    rows, h, score_sd, cap_sd, date_fe=use_date_fe)}
 
     out["leader_rel_ci_60"] = _bootstrap_diff(
         rows, True, False, 60, key="leader_rel")
@@ -339,6 +373,7 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
         "market_cap/score 来自 screening_result（PIT 近似）",
         "价格用 kline_daily.close_adj（最新复权，可能含未来公司行动影响，H-003 需 PIT 复核）",
         "行业中性用 stock_snapshot.sector 的当前快照（非 PIT），且行业内样本少的行业被丢弃",
+        "neutralized 会把不同月份的行情差异混入评分效应；neutralized_date_fe 加 run_date 固定效应，只做同一轮内比较，应优先看它",
         "120/250 日无样本：候选 run_date 最早 2026-07-08，前瞻窗口需到 2027 年",
         "未处理退市/停牌缺失；样本为历史候选池，不是全市场；结论仅作 H-003 线索",
     ]
@@ -370,6 +405,9 @@ def main(argv=None) -> int:
             nt = rep["neutralized"][h]
             print(f"neutral beta/sd={nt['score_beta_per_sd']} "
                   f"ci95={nt['score_ci95']} (n={nt['n']}, sectors={nt['sectors']})")
+            nf = rep["neutralized_date_fe"][h]
+            print(f"neutral+dateFE beta/sd={nf['score_beta_per_sd']} "
+                  f"ci95={nf['score_ci95']} (n={nf['n']}, dates={nf['dates']})")
         print("corr", rep["correlations"])
     return 0
 
