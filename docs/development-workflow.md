@@ -29,9 +29,17 @@
 
 ## 发布清单（每周或功能完成时）
 
+- [ ] `python scripts/precommit_check.py --all-tracked` 通过（密钥/本地配置/DB/备份/大文件）
+- [ ] 涉及策略/因子/仓位/卖出规则：先有 `docs/strategy-research-protocol.md` 的研究备忘录
 - [ ] 生产 gate 全绿（母项目权威 + vendor 记录，基线只升不降）
 - [ ] `bash scripts/deploy.sh`（生产门禁 → 合 main → 同步 → 健康检查）
 - [ ] 更新 handoff / iteration-log
+
+## 提交前卫生（2026-12-12 起）
+
+- 远端只放：源码、测试、脚本、文档、示例配置（`.env.example`）。
+- 本地只留：`.env`、`secrets.local.json`、`config/local.yaml`、`deploy.local.md`、DB、`backups/`、`logs/`、`var/`、`.venv`。
+- 机器闸：`scripts/precommit_check.py` 已接入 `gate.sh`，staged/全 tracked 都检查；发现真实密钥先轮换再谈历史重写。
 
 ## 已知取舍
 

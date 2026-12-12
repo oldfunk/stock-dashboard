@@ -142,9 +142,10 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 
 | 表 | 写者 | 读者 | 说明 |
 |---|---|---|---|
-| `screening_result` | 筛选 | 候选页/池 | 每轮 Top + AI 分析回写 + 策略标签/股息字段 |
-| `stock_analysis_history` | 自带 Key 分析 + 外部写回兼容 | 时间线/复盘 | 每次 AI 分析快照 |
-| `ai_analysis_log` | 自带 Key 分析（用量记账） + 外部写回兼容 | 成本统计 | token 用量 |
+| `screening_result` | 筛选 | 候选页/池/历史页 | 每轮 7 门通过者全量（含未选中）+ `rank/selected_for_ai/excluded_reason` + AI 回写 + 策略标签/股息字段 |
+| `stock_analysis_history` | 自带 Key 分析 + 外部写回兼容 | 时间线/复盘 | 每次 AI 分析快照（生成日口径） |
+| `ai_analysis_log` | 自带 Key 分析（用量记账） + 外部写回兼容 | 成本统计 | token 用量（成功调用） |
+| `ai_analysis_attempt` | 自带 Key 分析 | 失败归因/运维 | 每次单股尝试：成功/失败/超时/熔断/无 Key；source topn/watchlist/reserve |
 | `ai_watchlist` | 周复盘 | 首页 | 当前观察池 |
 | `ai_watchlist_history` | 周复盘 | 变更追踪 | 每次调仓记录 |
 | `ai_journal` | 周复盘 | 笔记页 | 复盘纪要 |
@@ -328,27 +329,33 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 - `/api/data/benchmark` `/benchmark/{code}` `/calendar` `/coverage`
 - `/api/data/research/hypotheses|experiments|decisions|market_states`
 - `/api/paper/status|nav|fills`（母站读纸盘账本，E1；块级降级）
+- 母站页面/设置：`/selections` 历史选股（只读）；`GET/POST /api/ai/limits` 每日批次限速（写 `config/local.yaml`，下一批次生效）。
 - 原则：只读、稳定 JSON 契约、缺失不抛错（子项目可静默回退）。
 
-### 9.7 母侧实例（:8081）的运行契约（2026-11-19 补；2026-12-01 扩为 10 条）
+### 9.7 母侧实例（:8081）的运行契约（2026-11-19 补；2026-12-12 扩为 16 条）
 
-母树里的 `paper_trading/` 不是"只有面板"：AI 交易员靠 **三条交易 cron + 两条 raw 拉取 + 两条收盘兜底 + 两条 K 线二次拉取** 驱动，
+母树里的 `paper_trading/` 不是"只有面板"：AI 交易员靠 **交易 cron + raw/NAV/基准/ K 线 + 分钟线 + 运维** 驱动，
 缺一条就会静默停摆（2026-10-23→11-19 实证：面板 200，`agent_plans` 停在 10-26
 pending、三周零流水）。任务、命令与路径的真相源是
-`scripts/install_mother_agent_cron.sh`（幂等安装 + `--check` 核对）：
+`scripts/install_mother_agent_cron.sh`（幂等安装 + `--check` 核对，当前 **16 条**）：
 
 | 时间 | 任务 | 作用 |
 |---|---|---|
-| 工作日 09:30–10:00 每 5 分 | `agent tick` | 只执行当天 pending 计划；无计划静默，不临时问模型 |
-| 工作日 16:30–18:30 每 5 分 | `agent tick` | 数据定稿到今天后做**下一交易日**计划，成功后幂等停止 |
+| 工作日 09:30–09:55 每 5 分 | `agent tick` | 只执行当天 pending 计划；无计划静默，不临时问模型 |
+| 工作日 17:45–17:55 + 18:00–20:30 每 5 分 | `agent tick` | 数据定稿后做**下一交易日**计划；失败重试，成功后幂等停止 |
 | 周六 10:00 | `calendar sync` | 交易日历（母库 `trading_calendar` 优先），未覆盖的日期 fail-closed |
-| 工作日 15:50 | `scripts/fetch_mother_raw.sh` | 拉当日 **raw 收盘**（持仓），供 16:30 计划窗口写 NAV |
-| 工作日 20:40 | 同上 | 源晚发布时兜底（NAV 只认 raw，见 issue paper-trading#7） |
-| 工作日 20:45 | `scripts/refresh_benchmarks.py` | 指数日线兜底：16:00 首刷常遇东财断连/新浪未发布（2026-11-23 实测） |
-| 工作日 20:50 | `scripts/nav_close_mother.py` | 16:30 因 raw 未入库跳过时，用 20:40 的 raw 补写当日 NAV（幂等） |
-| 工作日 17:05 | `scripts/refresh_kline_pool.py` | 二次拉取持仓+候选 Top20 的完整 OHLC，保 T96 计划窗口当日覆盖 |
-| 工作日 17:35 | 同上 | 源晚发布时兜底（16:30–18:30 窗口内后续 tick 可用） |
-| 工作日 09:00–15:55 每 5 分 | `scripts/minute_sync_mother.sh` | 持仓分钟线入库，供 `/api/intraday` 与盘中实时估值；无持仓静默 |
+| 工作日 15:50 | `scripts/fetch_mother_raw.sh` | 拉当日 **raw 收盘**（持仓），供计划窗口写 NAV |
+| 工作日 20:40 | 同上 | 源晚发布时兜底（NAV 只认 raw） |
+| 工作日 20:45 | `scripts/refresh_benchmarks.py` | 指数日线兜底：东财断连/新浪未发布时用腾讯 |
+| 工作日 20:50 | `scripts/nav_close_mother.py` | raw 未入库时用 20:40 的 raw 补写当日 NAV（幂等） |
+| 工作日 17:05 | `scripts/refresh_kline_pool.py` | 二次拉取持仓+候选 TopN 的完整 OHLC，保计划窗口当日覆盖 |
+| 工作日 17:35 | 同上 | 源晚发布时兜底 |
+| 工作日 09:00–11:30 / 13:00–15:00 每 5 分 | `scripts/minute_sync_mother.sh` | 持仓分钟线入库，供 `/api/intraday` 与实时估值；无持仓静默 |
+| 工作日 08:10 | `scripts/ops_board_canary.py` | 每板块数据金丝雀 |
+| 工作日 08:20 | `scripts/preflight_trading_day.py --strict` | 开盘前计划/持仓/服务/cron 预检 |
+| 周六 08:30 | `scripts/ops_source_probe.py` | 数据源能力矩阵 |
+| 每日 21:15 | `scripts/backup_mother_db.py` | 母库备份 + integrity + 保留 14 份 |
+| 周五 21:30 | `scripts/research_weekly_attribution.py` | 周归因 + 漂移检测 |
 
 - 命令固定 `--scheme mother --pool-from screening --pool-limit 15`，CWD 必须是
   `paper_trading/`（相对路径 `data.db`/`paper_account.db`/`var/`/`logs/` 都相对 CWD）。
