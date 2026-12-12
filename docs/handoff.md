@@ -6,7 +6,7 @@
 
 ## 最后状态（2026-12-07：v0.12.32 部署；plan #29 已成交；盘中采集修复）
 
-- **AI 尝试台账 + 候补补位（2026-12-12）**：新增 `ai_analysis_attempt`（run_id/code/model/status/reason/elapsed_ms/source/tokens），`analyze_batch_parallel` 成功/失败/熔断/无 Key 全部留痕；`screener.reserve_candidates=4`，主批次 `source=topn` 失败时从 rank 21-24 补位（`source=reserve`），补位结果仍写同一 run，主 `pipeline_progress` 不被伪造成 20/20。gate 母 **1701** / vendor 1219（周六 T+1 flake）；待部署验证。
+- **AI 尝试台账 + 候补补位（2026-12-12）**：新增 `ai_analysis_attempt`（run_id/code/model/status/reason/elapsed_ms/source/tokens），`analyze_batch_parallel` 成功/失败/熔断/无 Key 全部留痕；`screener.reserve_candidates=4`，主批次 `source=topn` 失败时从 rank 21-24 补位（`source=reserve`），补位结果仍写同一 run，主 `pipeline_progress` 不被伪造成 20/20。gate 母 **1701** / vendor 1219（周六 T+1 flake）；已部署：`ai_analysis_attempt` 表已建，`_reserve_stocks` 对 12-11 返回 rank 21-24（600398/000833/603379/603986，source=reserve），limits 2/3/300/40/4，Q0 **PASS**。实际补位等下一个 16:00 批次验证。
 - **AI 参数调整 + 子项目边界（2026-12-12）**：`llm_timeout` 240→**300s**、`daily_concurrency` 3→**2**、`daily_interval_seconds` 2→**3s**；保留 `rpm_limit=40`/`max_retries=4`，`/llm` 可调；生产已生效 **2 / 3 / 300 / 40 / 4**（手动队列并发仍 1）。分析池建议 **20 主分析 + 4 候补（rank 21-24）**，reserve 补位作为下一步 P0，不直接全量 30。`:8081` 子项目的策略调试/代码/测试归子项目，母侧只维护 vendor tag、只读桥契约、verify/health 接口。
 - **周末运行报告（2026-12-12）**：Q0 **PASS**（修复台账计数口径：按 `selected_for_ai=1`，不再拿 28 行判失败）；12-08→11 流水线全 completed、daily_close 每天 5527；AI 12-11 19/23（选中 18/20）、12-10 21/23，失败主因 **240s 超时**，追加钉选/观察池失败缺完整记录；纸盘 0 成交、NAV 97,222.35、99.3% 现金；F1/备份/周归因正常；vendor 1215/4 失败为**周六 T+1 测试 flake**（周二同版本 1219）。详见 `docs/weekend-report-20261212.md`。
 - **主列表动态化 + 历史页（2026-12-09）**：主列表只保留**当前批次 TopN + 用户钉选**，不再混入全部历史分析股票；tab 改为“当前 X / 钉选 Y”，钉选单独徽标，彻底解决 41 张混排和空卡片。历史统一到 `/selections`（小入口，不放顶部大导航）：新增“历史股票池”（首次/最近、观察天数、轮次、最近排名/状态/排除原因）+ 轮次内的选中/未选中表。每日 AI 批次现在会追加钉选 + AI 观察池中不在 TopN 的股票（取最近 screening/snapshot/财务），不再只分析筛选 20 只。gate 母 **1696** / vendor **1219**；已部署：tab 显示“当前 20 / 钉选 2”，主列表 **22** 张卡（20 当前 + 2 钉选，钉选徽标 2），历史不再混入；`/selections` 200，含“历史股票池/观察天数/排除原因”；AI 追加 dry-run：TopN 20 + 钉选/观察池 **3**（600418/000504/002582），下个 16:00 批次生效。
@@ -49,7 +49,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1701** / vendor **1219**（代码 `13a046d`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1701** / vendor **1219**（代码 `4b14cf3`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
