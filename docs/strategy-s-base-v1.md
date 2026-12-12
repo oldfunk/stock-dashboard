@@ -76,6 +76,8 @@
 
 ## 7. AI 输出契约
 
+> 2026-12-13：`ANALYSIS_PROMPT` 已接入 `strategy_id / fair_value / position_size_pct / holding_period_days / kill_criteria`，规则 15 约束；生产待部署。
+
 AI 只输出结构化判断，不直接下单：
 
 ```json

@@ -1,2 +1,2 @@
-1706
-# 2026-12-13 生产 worktree gate 实测 1706（1704 -> 1706；R6-lite 快照/H-003 研究 2 用例；vendor 1219）
+1707
+# 2026-12-13 生产 worktree gate 实测 1707（1706 -> 1707；S-BASE-v1 prompt schema 1 用例；vendor 1219）
