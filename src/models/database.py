@@ -666,6 +666,17 @@ def init_database():
             'CREATE INDEX IF NOT EXISTS idx_kline_code_date '
             'ON kline_daily(code, trade_date)'
         )
+        # 2026-12-13：/api/data/coverage 在 15.4M 行上 COUNT(DISTINCT code)
+        # 11s、close_adj IS NULL 全表扫 20s，子项目会超时；单列索引把前者
+        # 降到 ~1.3s，部分索引把后者降到 ~5ms（只有 184 行 NULL）。
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_kline_code '
+            'ON kline_daily(code)'
+        )
+        conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_kline_null_adj '
+            'ON kline_daily(code) WHERE close_adj IS NULL'
+        )
         # 2026-10-27：市场状态快照按 trade_date 取近窗口（广度/波动率），
         # 无此索引会全表扫描 215 万行/次 → 快照极慢。
         conn.execute(

@@ -87,6 +87,16 @@ def test_kline_trade_date_index(db):
     assert "idx_kline_trade_date" in idx
 
 
+def test_coverage_indexes(db):
+    """summary 的 /api/data/coverage 在 15.4M 行上要秒回，依赖两个索引。"""
+    with db_mod.db_conn() as conn:
+        idx = {r["name"] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' "
+            "AND tbl_name='kline_daily'")}
+    assert "idx_kline_code" in idx
+    assert "idx_kline_null_adj" in idx
+
+
 def test_compute_vector_pit_per_code_latest_snapshot(db):
     """审计 F6：PIT 按 code 取 ≤ trade_date 的最新行（样本=全量可用行），
     不再只取全局 MAX 单日桶（旧语义：历史日只剩残余桶十几行）。"""
