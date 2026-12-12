@@ -26,6 +26,8 @@
 |---|---|
 | `subproject-protocol.md` | 与 paper-trading 的单向 tag 流、bug 分诊、vendor 门禁、hotfix 例外 |
 | `development-workflow.md` | 开发期怎么验证：生产 worktree gate / 合成环境 / 发布才走 deploy |
+| `strategy-research-protocol.md` | 投资策略迭代前置调研：证据分级、研究备忘录模板、A 股适配、评审规则 |
+| `repo-hygiene.md` | 提交卫生：什么进远端、什么留本地；已提交内容审计与整理原则 |
 | `agent-api.md` | 外部程序怎么调这个系统（只读数据 API + 触发） |
 | `value-investing-methodology.md` | 价值投资方法论的完整方案（P0-1…P0-10 的目标/数据源/验收） |
 | `tasklist.md` | 上述方案的进度勾选（含 Research OS 的 R0–R6 状态） |
@@ -45,6 +47,7 @@
 | `close-review-design.md` | **收盘检阅与投资笔记融合（v2）**：AI 自主发布（无人工闸）、新闻不进交易、纸盘只读转接口、周频交易、盘中仅 P0/P1 重大事件；F0–F2 与验收 |
 | `research-os.md` | 研究 OS 的分层与判据链设计（预注册 → CI → Bonferroni → 敏感性） |
 | `strategy-s-base-v1.md` | **S-BASE-v1 价值策略规格（草案）**：原则→规则、买入/卖出、仓位、AI 输出契约、验收 |
+| `investment-research-library.md` | 投资研究资料库：价值/质量/应计/A 股因子/书籍/行业来源与证据分级 |
 | `value-strategy-research-plan-20261212.md` | 价值策略规格、龙头偏好/H-003 研究、原则→规则→证据映射与加速路线（2026-12-12） |
 | `research-os-tasklist.md` | 研究 OS 任务清单；**未勾选 ≠ 未实现**，勾选前按验收命令复核 |
 | `ai-model-glm47-flash.md` | 当前模型通道的参数与实测（thinking / json_mode / max_tokens） |

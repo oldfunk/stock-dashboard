@@ -28,6 +28,9 @@ Python 3.10+ · FastAPI + Jinja2 · SQLite (WAL) · AKShare + 腾讯行情 · AI
 - 开发与测试分离：本机只做编辑、commit、文本扫描，不跑 pytest；全仓验证一律在生产服务器 `gate.sh` 执行
 - 禁删 S1–S10 适配函数（除非替代 + 单测同 commit）
 - 提交信息中文，写清「改了什么 + 为什么」
+- 投资策略/因子/仓位/卖出规则改动前必须有研究备忘录（`docs/strategy-research-protocol.md`）：至少 2 篇 A/B 级研究 + 可测量代理 + PIT/回测计划；C/D 级（书籍/名言/媒体）只能提假设，不能直接进自动交易。策略版本变更（如 `S-BASE-v1`）必须留证据。
+- 提交前必须运行 `python scripts/precommit_check.py`。真实密钥/`.env`/`secrets.local.json`/`config/local.yaml`/`deploy.local.md`/DB/备份/日志/`var/` 一律不得进远端；发现已 tracked 先 `git rm --cached` + 加 `.gitignore`，真实密钥先轮换，历史重写需用户明确同意。
+- 子项目边界：母项目拥有价值策略、分析、报告；子项目按契约做 `:8081` 执行/适配；母侧不代调子项目策略、不追每个 tag，只维护 vendor tag/只读桥/verify 接口。
 - 验证声明必须精确：手动分步验证 ≠ live 验证通过。任何"验证通过"必须附带实际执行的命令和输出作为证据，不能夸大验证范围。主动验证所有风险点，而非选择性验证。
 - 任务颗粒度必须细化到"单一可验证步骤"：复合任务必须拆分为独立子任务，每个子任务有明确的完成标准和验证命令。
 - 所有任务完成后必须自动执行收尾流程（无需用户提醒）：1) 推送 nightly 分支；2) 生产 worktree 跑 `bash scripts/gate.sh` 全绿（母项目权威 + vendor 记录）；3) 更新 handoff.md；4) 更新迭代日志。**发布期**（每周一次，或一个功能完成时）才执行 `bash scripts/deploy.sh`（推 nightly → 生产 worktree 门禁，绿了才合 main → 生产同步 + 按需重启 + 健康检查；部署目标读本地 `deploy.local.md` 的 KEY=VALUE 块）。见 `docs/development-workflow.md`。

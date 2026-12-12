@@ -38,6 +38,13 @@ if [ -z "$PYBIN" ]; then
     else PYBIN="python"; fi
 fi
 
+# 提交卫生（2026-12-12）：密钥/本地配置/运行库/备份/超大文件不得进 tracked。
+# 这是“提交前分析什么该进远端”的机器闸；失败直接阻断，不靠人记得。
+if ! "$PYBIN" scripts/precommit_check.py --all-tracked; then
+    echo "=== Gate FAILED：提交卫生检查未通过 ==="
+    exit 1
+fi
+
 # 超时保护（2026-10-24）：挂死用例从“无限阻塞”变为“限时失败”（fail-closed）。
 # 背景：v0.6.7 曾有 vendor 用例打真实网络挂死，无超时会卡死整条部署；
 # 2026-10-24 母套件也出现过一次偶发挂起（akshare 真实调用），故母套件 900s 上限

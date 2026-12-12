@@ -61,3 +61,11 @@ data/
 # 密钥与运行时产物绝不入库（子项目 secrets_path 默认落仓根，lock 默认落 CWD）
 /secrets.local.json
 /paper_trading.lock
+
+# 运行时备份/本地配置备份（2026-12-12 补齐；生产常见但绝不应入库）
+/backups/
+/paper_trading/backups/
+/config/*.bak-*
+/paper_trading/config.yaml.bak-*
+/paper_trading/secrets.local.json.bak-*
+/data.db
