@@ -126,9 +126,13 @@ def main(argv=None) -> int:
             if int(run["total_stocks"] or 0) != 5527:
                 warnings.append(f"{d}: total_stocks {run['total_stocks']} != 5527")
 
-        n_scr = one(db, "select count(*) from screening_result where run_id=?",
+        # 2026-12-12：筛选台账现在保存全部 7 门通过者（如 28），但 Q0 只看
+        # “进入 AI 的 TopN”。用 selected_for_ai=1 计数，不能拿总行数判失败。
+        n_scr = one(db, "select count(*) from screening_result where run_id=? "
+                        "and coalesce(selected_for_ai,1)=1",
                     (day["run"],)) if day["run"] else 0
         n_ai = one(db, "select count(*) from screening_result where run_id=? "
+                       "and coalesce(selected_for_ai,1)=1 "
                        "and length(coalesce(ai_trade_strategy,''))>2",
                    (day["run"],)) if day["run"] else 0
         day["screening"] = n_scr
@@ -137,11 +141,12 @@ def main(argv=None) -> int:
             failures.append(f"{d}: screening_result {n_scr} != 20")
         if n_ai != 20:
             warnings.append(f"{d}: AI 策略 {n_ai}/20")
-        if run and int(run["analyzed_count"] or 0) != n_ai:
-            # 11-30/12-02 的 run_log.analyzed_count 是旧口径（1/19），以
-            # screening_result 实际策略数为准；只告警，不误判 Q0 失败。
+        # analyzed_count 含钉选/观察池追加分析，可以大于 TopN 策略数（21>20）；
+        # 只有“少于”才说明选中股漏分析。11-30/12-02 的旧口径仍只告警。
+        analyzed = int(run["analyzed_count"] or 0) if run else 0
+        if run and analyzed < n_ai:
             warnings.append(f"{d}: run_log analyzed_count "
-                            f"{run['analyzed_count']} != AI {n_ai}")
+                            f"{analyzed} < AI {n_ai}")
 
         n_close = one(db, "select count(*) from daily_close where trade_date=?",
                       (d,)) or 0
