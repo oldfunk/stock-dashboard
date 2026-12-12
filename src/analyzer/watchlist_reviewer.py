@@ -596,7 +596,8 @@ journal.content_md 用 Markdown，按周报深度版结构写（小白可读：�
                 'max_tokens': ai_cfg.get('max_tokens', 6000),
             }
             try:
-                with httpx.Client(timeout=240.0) as client:
+                timeout = float((self.cfg.get('ai') or {}).get('llm_timeout', 300) or 300)
+                with httpx.Client(timeout=timeout) as client:
                     resp = client.post(url, headers=headers, json=payload)
 
                 if resp.status_code == 200:

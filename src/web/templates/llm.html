@@ -128,13 +128,18 @@
             <p class="hint">写入 <span class="mono">config/local.yaml</span>，下一个 15:30 批次或手动触发生效，不用重启。上游账号的真实 RPM 仍以服务商为准；手动队列并发在上面“高级设置”。</p>
             <div class="row">
                 <label>每日并发</label>
-                <input type="number" id="dailyConcInput" class="short" value="3" min="1" max="10">
-                <span class="hint">同时分析几只（1~10，默认 3）</span>
+                <input type="number" id="dailyConcInput" class="short" value="2" min="1" max="10">
+                <span class="hint">同时分析几只（1~10，默认 2）</span>
             </div>
             <div class="row">
                 <label>下发间隔</label>
-                <input type="number" id="dailyIntervalInput" class="short" value="2" min="0" max="60">
-                <span class="hint">秒；0=不等待（默认 2）</span>
+                <input type="number" id="dailyIntervalInput" class="short" value="3" min="0" max="60">
+                <span class="hint">秒；0=不等待（默认 3）</span>
+            </div>
+            <div class="row">
+                <label>单次超时</label>
+                <input type="number" id="llmTimeoutInput" class="short" value="300" min="30" max="600">
+                <span class="hint">秒；NIM 慢响应时放宽（默认 300）</span>
             </div>
             <div class="row">
                 <label>进程 RPM</label>
@@ -324,6 +329,7 @@ async function loadDailyLimits() {
     const d = await api('/api/ai/limits');
     if (d.daily_concurrency != null) document.getElementById('dailyConcInput').value = d.daily_concurrency;
     if (d.daily_interval_seconds != null) document.getElementById('dailyIntervalInput').value = d.daily_interval_seconds;
+    if (d.llm_timeout != null) document.getElementById('llmTimeoutInput').value = d.llm_timeout;
     if (d.rpm_limit != null) document.getElementById('rpmLimitInput').value = d.rpm_limit;
     if (d.max_retries != null) document.getElementById('maxRetriesInput').value = d.max_retries;
 }
@@ -332,16 +338,17 @@ async function saveDailyLimits() {
     const d = await api('/api/ai/limits', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-            daily_concurrency: parseInt(document.getElementById('dailyConcInput').value, 10) || 3,
+            daily_concurrency: parseInt(document.getElementById('dailyConcInput').value, 10) || 2,
             daily_interval_seconds: parseInt(document.getElementById('dailyIntervalInput').value, 10) || 0,
+            llm_timeout: parseInt(document.getElementById('llmTimeoutInput').value, 10) || 300,
             rpm_limit: parseInt(document.getElementById('rpmLimitInput').value, 10) || 0,
             max_retries: parseInt(document.getElementById('maxRetriesInput').value, 10) || 4
         })
     });
     if (d && d.detail) { setMsg('limitsMsg', '保存失败：' + d.detail, false); return; }
     setMsg('limitsMsg', '已保存（并发 ' + d.daily_concurrency + ' / 间隔 ' +
-        d.daily_interval_seconds + 's / RPM ' + (d.rpm_limit || '不限') +
-        ' / 重试 ' + d.max_retries + '，下个批次生效）', true);
+        d.daily_interval_seconds + 's / 超时 ' + d.llm_timeout + 's / RPM ' +
+        (d.rpm_limit || '不限') + ' / 重试 ' + d.max_retries + '，下个批次生效）', true);
 }
 async function loadResearch() {
     const d = await api('/api/llm/research');

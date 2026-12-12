@@ -10,6 +10,7 @@ def test_default_backoff_schedule_is_moderate():
 def test_default_max_retries_is_four():
     an = m.AiAnalyzer({})
     assert an.max_retries == 4
+    assert an.timeout == 300.0
 
 
 def test_max_retries_capped_by_schedule_length():

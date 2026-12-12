@@ -56,9 +56,12 @@ ai:
   # 1 并发/5 秒快，又不把 20 只一次性打满。面板手动队列的并发是另一个键
   # ai.concurrency（/api/llm/concurrency 设置），别混淆：那个不影响每日批次，
   # 这个不影响面板。
-  daily_concurrency: 3
-  daily_interval_seconds: 2
-  # 上游 RPM 安全阀（0=不限）。3 并发 + 思考模型的单次耗时本身远低于 40 RPM，
+  daily_concurrency: 2
+  daily_interval_seconds: 3
+  # 单次 LLM HTTP 超时（秒）。12-10/11 的失败主要是 240s 超时；
+  # 放宽到 300s，同时把并发降到 2，减少同时打满上游。
+  llm_timeout: 300
+  # 上游 RPM 安全阀（0=不限）。2 并发 + 思考模型的单次耗时本身远低于 40 RPM，
   # 这里保留 40 只防“重试风暴”，不作为日常节流；服务商若更宽可再调高/置 0。
   rpm_limit: 40
   # 单只股票最多重试次数（1-10；实际受 BACKOFF_SCHEDULE 长度约束）。

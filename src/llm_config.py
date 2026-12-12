@@ -333,8 +333,9 @@ def get_concurrency(local_path: Path = None) -> int:
 # 手动队列并发仍是 ai.concurrency（set_concurrency），两者互不影响。
 # 默认取中庸值：3 并发 / 2 秒 / RPM 40 安全阀 / 4 次重试。
 _DAILY_KEYS = {
-    "daily_concurrency": (1, 10, 3),
-    "daily_interval_seconds": (0, 60, 2),
+    "daily_concurrency": (1, 10, 2),
+    "daily_interval_seconds": (0, 60, 3),
+    "llm_timeout": (30, 600, 300),
     "rpm_limit": (0, 600, 40),
     "max_retries": (1, 10, 4),
 }
@@ -359,25 +360,28 @@ def get_daily_limits(local_path: Path = None, base_ai: dict = None) -> dict:
     return out
 
 
-def set_daily_limits(daily_concurrency: int = 3,
-                     daily_interval_seconds: int = 2,
+def set_daily_limits(daily_concurrency: int = 2,
+                     daily_interval_seconds: int = 3,
                      rpm_limit: int = 40,
                      local_path: Path = None,
-                     max_retries: int = 4) -> dict:
+                     max_retries: int = 4,
+                     llm_timeout: int = 300) -> dict:
     """保存每日批次限速到 local.yaml ai 段；非法抛 LLMSetupError。
 
-    这四个键由调度器在每次流水线后 `load_config()` 读取，写盘后**下个批次**
+    这些键由调度器在每次流水线后 `load_config()` 读取，写盘后**下个批次**
     生效，不需要重启服务；上游账号的真实 RPM 仍以服务商为准。
     """
     values = {
         "daily_concurrency": daily_concurrency,
         "daily_interval_seconds": daily_interval_seconds,
+        "llm_timeout": llm_timeout,
         "rpm_limit": rpm_limit,
         "max_retries": max_retries,
     }
     labels = {
         "daily_concurrency": "每日并发",
         "daily_interval_seconds": "下发间隔",
+        "llm_timeout": "单次超时",
         "rpm_limit": "进程 RPM 上限",
         "max_retries": "最大重试次数",
     }

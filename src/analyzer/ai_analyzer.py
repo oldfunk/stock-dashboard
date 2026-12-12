@@ -909,6 +909,12 @@ class AiAnalyzer:
             self.max_tokens = int(cfg.get('max_tokens', 98304) or 98304)
         except (TypeError, ValueError):
             self.max_tokens = 98304
+        # 单次 HTTP 超时（2026-12-12：240 -> 默认 300；可在 /llm 调整）。
+        try:
+            self.timeout = float(cfg.get('llm_timeout', 300) or 300)
+        except (TypeError, ValueError):
+            self.timeout = 300.0
+        self.timeout = min(600.0, max(30.0, self.timeout))
         # 思考模式：投资分析必须开。NVIDIA Nemotron 支持 thinking 透传，
         # 显式声明防上游默认变化；关闭只会更快、更浅。
         self._thinking = bool(cfg.get('thinking', True))
@@ -1210,7 +1216,7 @@ class AiAnalyzer:
 
             try:
                 with _LLM_HTTP_LOCK:
-                    with httpx.Client(timeout=240.0) as client:
+                    with httpx.Client(timeout=self.timeout) as client:
                         resp = client.post(url, headers=headers, json=payload)
 
                 if resp.status_code == 200:
@@ -1371,7 +1377,7 @@ class AiAnalyzer:
         for attempt in range(self._fb_retries):
             try:
                 with _LLM_HTTP_LOCK:
-                    with httpx.Client(timeout=240.0) as client:
+                    with httpx.Client(timeout=self.timeout) as client:
                         resp = client.post(
                             url,
                             headers={'Content-Type': 'application/json'},

@@ -1193,8 +1193,9 @@ class LLMConcurrencyRequest(BaseModel):
 
 
 class AILimitsRequest(BaseModel):
-    daily_concurrency: int = 3
-    daily_interval_seconds: int = 2
+    daily_concurrency: int = 2
+    daily_interval_seconds: int = 3
+    llm_timeout: int = 300
     rpm_limit: int = 40
     max_retries: int = 4
 
@@ -1612,7 +1613,8 @@ async def set_ai_limits(req: AILimitsRequest):
     try:
         return llm_config.set_daily_limits(
             req.daily_concurrency, req.daily_interval_seconds,
-            req.rpm_limit, max_retries=req.max_retries)
+            req.rpm_limit, max_retries=req.max_retries,
+            llm_timeout=req.llm_timeout)
     except llm_config.LLMSetupError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

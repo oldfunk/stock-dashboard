@@ -27,29 +27,34 @@ def test_ai_limits_get_and_set(client, tmp_path, monkeypatch):
 
     r = client.get("/api/ai/limits")
     assert r.status_code == 200
-    assert r.json()["daily_concurrency"] == 3
+    assert r.json()["daily_concurrency"] == 2
     assert r.json()["rpm_limit"] == 40
     assert r.json()["max_retries"] == 4
+    assert r.json()["llm_timeout"] == 300
 
     r = client.post("/api/ai/limits", json={
         "daily_concurrency": 6,
         "daily_interval_seconds": 0,
+        "llm_timeout": 360,
         "rpm_limit": 60,
         "max_retries": 5,
     })
     assert r.status_code == 200
     assert r.json() == {"daily_concurrency": 6,
                         "daily_interval_seconds": 0,
+                        "llm_timeout": 360,
                         "rpm_limit": 60,
                         "max_retries": 5}
     saved = yaml.safe_load(lp.read_text(encoding="utf-8"))["ai"]
     assert saved["daily_concurrency"] == 6
     assert saved["rpm_limit"] == 60
     assert saved["max_retries"] == 5
+    assert saved["llm_timeout"] == 360
 
     r = client.post("/api/ai/limits", json={
         "daily_concurrency": 0,
         "daily_interval_seconds": 1,
+        "llm_timeout": 300,
         "rpm_limit": 0,
         "max_retries": 4,
     })
