@@ -6,6 +6,7 @@
 
 ## 最后状态（2026-12-12：S-BASE-v1 草案；AI 尝试台账/补位；Q0 PASS）
 
+- **H-003/H-004 初步报告（2026-12-13）**：R6-lite 快照 `study-20261213T000736`（40.3MB，sha256 `b704c5bf...`）；2571 条候选、113 个 run、57 只股票，用 `kline_daily.close_adj` 直接算前瞻超额。结果：评分与 20 日超额相关 **-0.286**、60 日 **-0.093**；20 日 <70 组 +5.31%、80-90 -4.13%、≥90 -7.40%；60 日 <70 +9.89%、80-90 -1.43%；龙头（同轮市值前 1/3）20/60 日差约 -0.46%/-0.25%，60 日 CI [-2.66%, +1.68%] 跨 0。**不能证明高分=龙头=更好收益**；评分只作质量/排序，不作收益预测，不改 S-BASE-v1。详见 `docs/h-003-preliminary-20261213.md`；下一步等 120/250 日、行业/市值中性、PIT 总回报。
 - **研究/提交规程（2026-12-12）**：新增 `docs/strategy-research-protocol.md`（证据分级 A-D、研究备忘录、A 股适配、无备忘录不得改策略）、`docs/investment-research-library.md`（价值/质量/应计/A 股/书籍来源）、`docs/repo-hygiene.md`（提交边界+审计）；`AGENTS.md` 增硬规则；`scripts/precommit_check.py` + gate 步骤拦截密钥/本地配置/DB/备份/大文件。审计：tracked 仅 `.env.example` 与 `secrets.py` 代码；历史未发现真实 `.env`/`secrets.local.json`/`config/local.yaml`/DB；`git grep` 仅测试占位。`.gitignore` 补 `/backups/`、`paper_trading/backups/`、`*.bak-*`、`/data.db`。gate 母 **1704** / vendor 1219（周六 T+1 flake）。
 - **S-BASE-v1 草案 + 文档对齐（2026-12-12）**：新增 `docs/strategy-s-base-v1.md`（原则→规则、7 门/评分、买入/卖出、仓位、AI 输出契约、AI 不造数、Q5 前不接真实账户）；`subproject-protocol.md` 增加 §8 边界（母做价值策略/分析，子做 :8081 执行/适配，母只维护接口）；`value-project-roadmap.md` 当前基线更新到 2026-12-12（Q0/Q1 完成、Q2 进行中、R6 blocked）；README 当前方向同步。生产 `:8081` 已有子项目本地 v0.12.42，母侧不强行 reset。
 - **价值策略研究计划（2026-12-12）**：新增 `docs/value-strategy-research-plan-20261212.md`。初步观察：12-11 选中 20 只市值中位数 337.6 亿，评分前 10 平均 1101.7 亿、后 10 405.5 亿；历史 378 条评分/60 日超额相关 **-0.066**，高分 80-90 的 60 日超额 -1.0%，不能证明“高分=龙头=最好”。设计 H-003（龙头/大市值是否提升风险调整收益）、H-004（评分预测力）、H-005（价值+质量+规模组合）；原则→规则→证据映射（Graham/FF HML、Novy-Marx、QMJ、Sloan、Piotroski 等），名人不入 AI 正文。加速路线：本周 `S-BASE-v1` + AI 输出 schema + H-003/R6-lite 快照；12/20-31 影子评估；Q3 纸盘小预算；2027-01 Q5 才谈真实账户。
@@ -52,7 +53,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1704** / vendor **1219**（代码 `f5ce38f`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1706** / vendor **1219**（代码 `f0c95ba`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 + v0.12.40）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
