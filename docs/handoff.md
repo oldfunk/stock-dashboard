@@ -4,7 +4,7 @@
 > 文档分类（真相源 / 规程 / 设计 / 快照报告）见 `docs/README.md`——引用报告里的数字前先确认它是哪一类。
 > 每班收尾必须重写本文件（"最后状态"+"下一步方向"+"已知隐患"三段重写，"历史交接区"只追加不删），写完再 push + 简报。后一班只读它 + 账本当日条目就能接上。
 
-## 最后状态（2026-12-13：H-003 初步；S-BASE-v1 prompt schema；Q0 PASS）
+## 最后状态（2026-12-13：H-003 中性/PIT/分桶；S-BASE-v1 prompt schema；coverage 修复；Q0 PASS）
 
 - **只读桥性能修复（2026-12-13）**：`/api/data/coverage` 在 15.4M 行 `kline_daily` 上 30s 超时；新增 `idx_kline_code`（`COUNT(DISTINCT code)` 11s→1.3s）和部分索引 `idx_kline_null_adj`（`close_adj IS NULL` 20s→5ms），接口 **1.3s** 返回；架构 §9.6 的 19 个只读接口实测全部 200。生产库已建索引，schema 初始化已同步。
 - **架构/流程文档对齐（2026-12-13）**：`architecture.md` §9.7 从 10 条更新到 **16 条 cron**（计划窗口 17:45–20:30、分钟线 9-11/13-15、canary/preflight/probe/backup/weekly attribution）；§4.3 增 `ai_analysis_attempt`，§9.6 增 `/selections`、`/api/ai/limits`；`development-workflow.md` 增 precommit 卫生与策略研究备忘录要求。文档与 `install_mother_agent_cron.sh` 对齐。
@@ -56,7 +56,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1709** / vendor **1219**（代码 `44d2345`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性 + v0.12.43）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1716** / vendor **1219**（代码 `bf609a9`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性/复权审计/分桶 + coverage 索引 + v0.12.43）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -193,7 +193,7 @@
 
 ## 已知隐患
 
-- **002215 条件单 #2 状态残留（2026-12-13 复核）**：`conditional_orders` 有效期 2026-12-10 已过，但 status 仍为 `armed`；`ConditionalOrders.pending()` 会按 expiry 过滤，**不会在 12-14 触发**。建议子项目跑一次 `cond expire` 清理；母侧不写子项目库。
+- **002215 条件单 #2 状态残留（2026-12-13 复核）**：`conditional_orders` 有效期 2026-12-10 已过，但 status 仍为 `armed`；`ConditionalOrders.pending()` 会按 expiry 过滤，**不会在 12-14 触发**。建议子项目在下次维护时用其 `expire_due`/重置工具清理；母侧不写子项目库。
 - **F1 20:55 刷新已改为保留旧稿（2026-12-03 修复，2026-12-04 首次线上验证）**：12-03 旧逻辑把回退稿覆盖 AI 正文；修复后刷新失败只记 `news_review_run=degraded`。12-04 16:29 首跑 `llm_empty`，回退稿 2808 字（asof 12-03）；20:55 刷新仍空，20:57 日志“保留当日已有笔记”，`ai_journal.updated_at` 仍是 16:29——防覆盖生效；12-05 用 Nemotron 重新生成 12-04 笔记：run=ok，1593 字、7/7、3 引用、0 建议、asof 12-04、`paper:bridge`；`check_news_review`/eval 通过，fallback 已替换。
 - **子项目 basis 白名单拦住合法买入（2026-12-02/03 实录，paper-trading#12，已修）**：v0.12.10 增加 `ai_trade_strategy.* -> screening.ai_trade_strategy.*` 归一化；v0.12.15 已 vendor 到 :8081，12-04 plan #28 成交 **002215 100@6.69**；issue #12 等子项目关闭。
 - **12-04 AI 补跑完成（mother #15 已关闭）**：`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20；模型 NIM Nemotron。根因 `max_tokens=6000`（reasoning 吃满、content=0）→ 16000→**98304**；4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条。
