@@ -26,8 +26,8 @@ from src.utils import safe_identifier  # noqa: E402
 
 DEFAULT_SRC = ROOT / "data" / "db" / "stock_dashboard.db"
 DEFAULT_OUT = ROOT / "data" / "snapshots"
-TABLES = ("screening_result", "daily_close", "benchmark_daily",
-          "stock_snapshot", "financial_summary")
+TABLES = ("screening_result", "daily_close", "kline_daily",
+          "benchmark_daily", "stock_snapshot", "financial_summary")
 
 
 def _sha256(path: Path) -> str:
@@ -58,8 +58,14 @@ def create_snapshot(src: Path = DEFAULT_SRC, out_dir: Path = DEFAULT_OUT,
                 (table,)).fetchone()
             if not found:
                 raise ValueError(f"源库缺表: {table}")
-            conn.execute(
-                f"CREATE TABLE dst.{table} AS SELECT * FROM main.{table}")
+            if table == "kline_daily":
+                # 只复制候选池涉及到的代码，避免把 1500 万行全量历史塞进快照。
+                conn.execute(
+                    "CREATE TABLE dst.kline_daily AS SELECT * FROM main.kline_daily "
+                    "WHERE code IN (SELECT DISTINCT code FROM main.screening_result)")
+            else:
+                conn.execute(
+                    f"CREATE TABLE dst.{table} AS SELECT * FROM main.{table}")
         conn.commit()
         conn.execute("DETACH DATABASE dst")
     finally:

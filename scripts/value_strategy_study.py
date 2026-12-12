@@ -52,14 +52,24 @@ def _pearson(xs, ys):
     return round(cov / (vx * vy), 4) if vx and vy else None
 
 
-def _load_prices(conn):
+def _chunks(values, size=500):
+    for i in range(0, len(values), size):
+        yield values[i:i + size]
+
+
+def _load_prices(conn, codes):
+    """加载研究用价格：kline_daily 的 close_adj 优先（历史更长）。"""
     prices = defaultdict(list)
-    for row in conn.execute(
-            "SELECT code, trade_date, close FROM daily_close "
-            "ORDER BY code, trade_date"):
-        code, day, close = row
-        if code and day and close is not None:
-            prices[code].append((str(day)[:10], float(close)))
+    for chunk in _chunks(sorted(set(codes))):
+        marks = ",".join("?" * len(chunk))
+        for row in conn.execute(
+                f"SELECT code, trade_date, COALESCE(close_adj, close) "
+                f"FROM kline_daily WHERE code IN ({marks}) "
+                f"AND close_adj IS NOT NULL ORDER BY code, trade_date",
+                tuple(chunk)):
+            code, day, close = row
+            if code and day and close is not None:
+                prices[code].append((str(day)[:10], float(close)))
     benches = {}
     for row in conn.execute(
             "SELECT trade_date, close FROM benchmark_daily "
@@ -68,13 +78,23 @@ def _load_prices(conn):
     return prices, benches
 
 
-def _forward_excess(prices, benches, code, run_date, horizons):
+def _forward_excess(prices, benches, code, run_date, horizons,
+                    max_gap_days=10):
     series = prices.get(code) or []
     dates = [d for d, _ in series]
-    idx = bisect.bisect_right(dates, str(run_date)[:10])
+    rd = str(run_date)[:10]
+    idx = bisect.bisect_right(dates, rd)
     if idx >= len(series):
         return {}
     entry_date, entry = series[idx]
+    try:
+        from datetime import date
+        gap = (date.fromisoformat(entry_date)
+               - date.fromisoformat(rd)).days
+    except ValueError:
+        gap = max_gap_days + 1
+    if gap > max_gap_days:
+        return {}
     out = {}
     for h in horizons:
         j = idx + int(h)
@@ -134,7 +154,8 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
             "COALESCE(selected_for_ai,1) AS selected_for_ai "
             "FROM screening_result WHERE run_date BETWEEN ? AND ? "
             "ORDER BY run_date, code", (start, end))]
-        prices, benches = _load_prices(conn)
+        prices, benches = _load_prices(
+            conn, [r["code"] for r in screening])
     finally:
         conn.close()
 
@@ -208,6 +229,7 @@ def run(db_path: Path = DEFAULT_DB, start: str = "2000-01-01",
         rows, True, False, 60, key="leader_abs")
     out["caveats"] = [
         "market_cap/score 来自 screening_result（PIT 近似）",
+        "价格用 kline_daily.close_adj（最新复权，可能含未来公司行动影响，H-003 需 PIT 复核）",
         "未做行业/市值中性化；未处理退市/停牌缺失",
         "样本为历史候选池，不是全市场；结论仅作 H-003 线索",
     ]
