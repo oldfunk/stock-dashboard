@@ -1,2 +1,2 @@
-1701
-# 2026-12-12 生产 worktree gate 实测 1701（1698 -> 1701；AI 尝试台账/候补补位 3 用例；vendor 1219 但周六 T+1 4 flake）
+1704
+# 2026-12-13 生产 worktree gate 实测 1704（1701 -> 1704；研究/提交规程 + precommit 闸 3 用例；vendor 1219 但周六 T+1 4 flake）
