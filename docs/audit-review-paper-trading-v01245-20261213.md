@@ -92,6 +92,11 @@ for zone in ("", "unknown", "N/A", "合理区间", "暂无",
 
 - 子项目全量 **1281 passed / 14 skipped**；:8080 release-gate **GO**、
   `verify-instance --expect 0.12.46` **PASS**；
-- 母仓 vendor gate：`<待填>`；
-- 生产 :8081 `verify-instance --expect 0.12.46`：`<待填>`；
+- 母仓 vendor gate（生产 worktree `bd2a4a4`）：母 **1716 passed**（下限 1716）、
+  vendor **1281 passed / 14 skipped**（记录，下限 1219）；提交卫生 954 文件通过；
+- 生产 :8081 重启后 `verify-instance --expect 0.12.46` **PASS**
+  （plan #34 pending、health healthy；非交易日 minute/prices 两条 WARN）；
+  `m3 verify` red=0、`m3 daily-check` red=0 / warn=3 / rollback_required=false；
+- 过期条件单 #2（002215 sell，expiry 12-10）已用子项目 `expire_due` 标
+  `expired`，不再常亮 armed；
 - v0.12.45 的暂缓状态解除，Issue `paper-trading#18` 在 vendor 验证后关闭。
