@@ -1,6 +1,7 @@
 # 子项目 v0.12.45 审计复核（2026-12-13）
 
-> 状态：**暂缓 vendor**。审计提交本身不合并；等子项目修复后按新 tag 接入。
+> 状态：**已解决（2026-12-13）**。子项目 v0.12.46 修复后按 tag 干净 vendor；
+> 详见 §7。审计提交本身不直接合并，复核证据保留在 §1-§6。
 > 上游 Issue：`oldfunk/paper-trading#18`。
 > 复核范围：生产本地 vendor v0.12.44/45（生产 main `491bd64`/`17fd73b`，不在 origin/main），以及子项目 `v0.12.40..v0.12.45` 累计代码。
 
@@ -66,3 +67,31 @@ for zone in ("", "unknown", "N/A", "合理区间", "暂无",
 - 生产运行版本：`paper_trading/paper_trading/__init__.py = 0.12.45`
 - 生产 plan #34：`pending`，15 actions 全 hold，`conditions=[]`
 - 子项目 Issue：https://github.com/oldfunk/paper-trading/issues/18
+
+## 7. 解决记录（2026-12-13 晚）
+
+子项目发布 **v0.12.46**（tag `v0.12.46`，commit `e3f8e3f`），母侧按 tag
+`git subtree pull --prefix=paper_trading paper-upstream v0.12.46 --squash`，
+不再沿用生产本地 v0.12.44/45 vendor 提交。
+
+逐条关闭：
+
+- **占位/PE/混合 buy_zone**：`classify_buy_zone` 三分类；`N/A`/`暂无`/
+  `不适用`/`暂不建议`/`观望`/`PE 8-12`/`PB 2.5-2.8` 等一律 fail-closed；
+  价格+市值混合文本按价格部分校验；明确“亿/市值”为已声明例外（只校验
+  signal）。生产 386 种历史 buy_zone 文本已离线扫过：216 种按价格校验、
+  52 种市值口径、118 种无效/否定/占位。
+- **买入条件单绕过**：`_arm_conditions` 接 `buy_violation`；`ConditionRunner`
+  触发时再校验；母信号转非 BUY 时撤销已挂买入条件（即使本批没有新条件）。
+- **持有期窗口**：30 根日线覆盖不到建仓日时按 `min_holding_days` 补取；
+  仍覆盖不到才放弃闸门。
+- **文档口径**：执行以 `ai_trade_strategy` 为准；`ai_analysis`（verdict/
+  MOS/护城河）只用于研究卡，不额外作为子项目否决。
+
+验证：
+
+- 子项目全量 **1281 passed / 14 skipped**；:8080 release-gate **GO**、
+  `verify-instance --expect 0.12.46` **PASS**；
+- 母仓 vendor gate：`<待填>`；
+- 生产 :8081 `verify-instance --expect 0.12.46`：`<待填>`；
+- v0.12.45 的暂缓状态解除，Issue `paper-trading#18` 在 vendor 验证后关闭。

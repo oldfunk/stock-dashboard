@@ -167,6 +167,13 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ## 变更记录（Changelog）
 
+### 2026-12-13（审计修复落地：子项目 v0.12.46 干净 vendor）
+
+- **背景**：v0.12.45 审计发现 buy_zone 占位/PE/价格+市值混合文本可绕过数据闸、买入条件单未接母信号闸、AVOID 不撤销已挂买入条件、持有期窗口只看 30 根日线；决定暂缓 vendor，子项目发 v0.12.46。
+- **子项目 v0.12.46**：`classify_buy_zone` 三分类（价格/市值/无效）；占位/否定/PE/PB 一律 fail-closed；混合文本按价格校验；明确“亿/市值”为已声明例外。`_arm_conditions` 与 `ConditionRunner` 双层母信号闸；母信号转非 BUY 时撤销已挂买入条件。`_held_trading_days` 窗口不足时补取。文档明确执行以 `ai_trade_strategy` 为准，`ai_analysis` 只用于研究卡。子项目全量 1281 passed / 14 skipped；tag `v0.12.46`（`e3f8e3f`）。
+- **母侧 vendor**：`git subtree pull --prefix=paper_trading paper-upstream v0.12.46 --squash`，不沿用生产本地 v0.12.44/45 vendor 提交；vendor gate `<待填>`。生产 :8081 重启后 `verify-instance --expect 0.12.46` `<待填>`；:8080 release-gate **GO**、verify **PASS**。
+- **审计文档**：`docs/audit-review-paper-trading-v01245-20261213.md` 状态改为已解决并补 §7 证据；Issue `paper-trading#18` vendor 验证后关闭。
+
 ### 2026-12-05（调度错峰：母 AI 16:00 / 纸盘 17:45；模型分工 Nemotron/GLM）
 
 - **模型分工（已切换）**：价值=母项目 `Nemotron-3.5-Super-120B-A12B`（NIM）；量化=纸盘 :8081 也同步母项目 NIM Nemotron（用户决定），与母同一 key；两边不再用 GLM。

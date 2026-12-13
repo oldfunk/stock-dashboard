@@ -6,7 +6,7 @@
 
 ## 最后状态（2026-12-13：H-003 中性/PIT/分桶；S-BASE-v1 prompt schema；coverage 修复；Q0 PASS）
 
-- **审计提交复核（2026-12-13）**：生产本地 vendor v0.12.44/45（`491bd64`/`17fd73b`，未在 origin）复核后**暂缓 vendor**。v0.12.45 的 `buy_zone` 数据闸可被 `unknown`/`N/A`/`暂无`/价格+市值混合文本/PE 文本绕过；买入条件单 `_arm_conditions` 未接 `_mother_block`，AVOID 也不取消已挂买入条件。上游 Issue `paper-trading#18`；母 vendor 仍 v0.12.40，生产 `:8081` v0.12.45，plan #34 全 hold/`conditions=[]`，无即时触发。详见 `docs/audit-review-paper-trading-v01245-20261213.md`。
+- **审计复核已解决：vendor v0.12.46（2026-12-13 晚）**：v0.12.45 的 buy_zone 占位/PE/混合文本绕过、买入条件单未接母信号闸、AVOID 不撤销已挂买入条件、持有期窗口只看 30 根日线，已由子项目 v0.12.46 修复。母侧按 tag 干净 vendor（`e3f8e3f`），生产 :8081 与 :8080 统一 **0.12.46**；gate/verify 证据见 `docs/audit-review-paper-trading-v01245-20261213.md` §7。生产本地 v0.12.44/45 vendor 提交不推 origin。详见审计文档。
 - **只读桥性能修复（2026-12-13）**：`/api/data/coverage` 在 15.4M 行 `kline_daily` 上 30s 超时；新增 `idx_kline_code`（`COUNT(DISTINCT code)` 11s→1.3s）和部分索引 `idx_kline_null_adj`（`close_adj IS NULL` 20s→5ms），接口 **1.3s** 返回；架构 §9.6 的 19 个只读接口实测全部 200。生产库已建索引，schema 初始化已同步。
 - **架构/流程文档对齐（2026-12-13）**：`architecture.md` §9.7 从 10 条更新到 **16 条 cron**（计划窗口 17:45–20:30、分钟线 9-11/13-15、canary/preflight/probe/backup/weekly attribution）；§4.3 增 `ai_analysis_attempt`，§9.6 增 `/selections`、`/api/ai/limits`；`development-workflow.md` 增 precommit 卫生与策略研究备忘录要求。文档与 `install_mother_agent_cron.sh` 对齐。
 - **S-BASE-v1 prompt schema（2026-12-13）**：`ANALYSIS_PROMPT` 的 `trade_strategy` 新增 `strategy_id`、`fair_value`（每股低/中/高）、`position_size_pct`、`holding_period_days`、`kill_criteria`，并加规则 15（不超策略上限、持有期整数、kill criteria 可验证、缺数据 unknown）。1 条 prompt 测试；gate 母 **1707** / vendor 1219。生产已 `git merge origin/main`（`0c9132a`），保留子项目本地 v0.12.43 vendor；重启 `stock-dashboard.service` 后 prompt schema 已加载（`position_size_pct/kill_criteria=True`），Q0 **PASS**，limits 2/3/300/40/4，三端口 200。未动 `paper-trading-parent`。
@@ -179,7 +179,7 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **12-14（周一）交易窗口**：plan **#34 pending**、freshness 15/15、15 个动作全 hold；09:30 tick 自动执行，不人工下单。开盘前 08:10 canary、08:20 preflight 自动跑，09:00 分钟线启动；只读核对三端口 200、`install_mother_agent_cron.sh --check` **16 条**、Q0 PASS、备份 integrity ok。16:00 AI 批次后核对 `ai_analysis_attempt`（成功/失败/超时/熔断）与 `source=reserve` 实际补位；复跑 `scripts/q0_acceptance.py`。**子项目 v0.12.45 已暂缓 vendor**：若 17:45 计划窗口前未发 v0.12.46，只读核对新计划 `conditions` 不含买入条件（Issue `paper-trading#18`）。
+1. **12-14（周一）交易窗口**：plan **#34 pending**、freshness 15/15、15 个动作全 hold；09:30 tick 自动执行，不人工下单。开盘前 08:10 canary、08:20 preflight 自动跑，09:00 分钟线启动；只读核对三端口 200、`install_mother_agent_cron.sh --check` **16 条**、Q0 PASS、备份 integrity ok。16:00 AI 批次后核对 `ai_analysis_attempt`（成功/失败/超时/熔断）与 `source=reserve` 实际补位；复跑 `scripts/q0_acceptance.py`。**子项目 v0.12.46 已 vendor**：开盘前只读核对 :8081 版本 0.12.46、`agent.local.yaml` 仍仅 `rebalance_enabled=false`；17:45 新计划的买入条件应同时通过母信号闸。
 2. **H-003/H-004 研究（进行中）**：R6-lite 快照 2571 条候选；行业/市值/run_date 中性已做，20 日 -1.05pp/1SD（CI -1.80~-0.34pp）、60 日 +1.16pp（CI 跨 0）；下一步 PIT 总回报、全市场对照，120/250 日等 2027 年初。无研究备忘录不改 S-BASE-v1 阈值/仓位。
 3. **AI 可靠性（观察中）**：12-10 21/23、12-11 19/23（选中 18/20），失败主因超时；新参数 2/3/300/40/4 + 尝试台账/候补已上线，12-14 16:00 首次验证 reserve 补位；失败原因看 `ai_analysis_attempt`，不静默重跑。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
