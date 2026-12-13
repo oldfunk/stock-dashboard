@@ -38,7 +38,9 @@ _PRICE_BELOW_CN = re.compile(
 _PRICE_RANGE_BARE = re.compile(
     r"(\d+(?:\.\d+)?)\s*[-~—－至]\s*(\d+(?:\.\d+)?)")
 _MARKET_CAP = re.compile(r"亿|市值")
-_VALUATION = re.compile(r"(?i)\bPE\b|\bPB\b|市盈率|市净率|倍")
+# 不加 \b：PE8-12 / PB2.5-2.8 这种无空格写法也必须识别为估值倍数，
+# 不能落到后面的裸区间分支被当价格（2026-12-13 审计 Issue #19）。
+_VALUATION = re.compile(r"(?i)PE|PB|市盈率|市净率|倍")
 # 明确“没有可执行区间”的文本：不得因为里面碰巧出现一个数字就放行。
 _INVALID_MARKERS = (
     "暂无", "无买入区间", "无合适", "无推荐", "无可靠", "无合理", "无入区间",
@@ -67,6 +69,18 @@ def _plausible_price(lo: float, hi: float) -> bool:
     return 0 < lo <= hi <= 10000
 
 
+def _valuation_adjacent(s: str, start: int, end: int) -> bool:
+    """价格表达式的紧邻前缀/后缀是否是 PE/PB/倍数标签。
+
+    只查紧邻位置，避免误伤“PE低于6倍，对应股价约15元以下”这类**带明确
+    价格**的句子：15 元前面的紧邻词是“股价约”，不是 PE。
+    """
+    prefix = s[max(0, start - 6):start]
+    suffix = s[end:end + 2]
+    return bool(re.search(r"(?i)(?:PE|PB|市盈率|市净率)\s*$", prefix)) \
+        or suffix.startswith("倍")
+
+
 def classify_buy_zone(text: Any) -> tuple[str, Optional[tuple], str]:
     """买入区间文本分类：`("price"|"market_cap"|"invalid", zone, why)`。
 
@@ -86,6 +100,8 @@ def classify_buy_zone(text: Any) -> tuple[str, Optional[tuple], str]:
 
     m = _PRICE_RANGE_YUAN.search(s)
     if m:
+        if _valuation_adjacent(s, m.start(), m.end()):
+            return "invalid", None, "PE/PB/估值倍数不是价格区间"
         lo, hi = sorted((float(m.group(1)), float(m.group(2))))
         if _plausible_price(lo, hi):
             return "price", (lo, hi), ""
@@ -96,6 +112,8 @@ def classify_buy_zone(text: Any) -> tuple[str, Optional[tuple], str]:
         m = regex.search(s)
         if not m:
             continue
+        if _valuation_adjacent(s, m.start(), m.end()):
+            return "invalid", None, "PE/PB/估值倍数不是价格区间"
         v = float(m.group(1))
         if not (0 < v <= 10000):
             return "invalid", None, "价格数值异常"

@@ -64,12 +64,21 @@
 
 - 全量 **1281 passed / 14 skipped**；
 - 两实例同 tag v0.12.46；
-- :8080 release-gate **`<待填>`**、verify **`<待填>`**；
-- :8081 vendor v0.12.46、m3 red=0、verify **`<待填>`**；
-- `:8081` 当前 plan #34 全 hold、conditions=[]，本版不改变现有持仓。
+- :8080 release-gate **GO**（1281 passed / 14 skipped；repo hygiene PASS；
+  qfq 锚点不一致 warn、周末无成交/无计划/心跳非应跳时段 warn，均为已知黄项）、
+  `verify-instance --expect 0.12.46` **PASS**；
+- :8081 按 tag 干净 vendor（母仓 `bd2a4a4`）：母 gate **1716 passed**、
+  vendor **1281 passed / 14 skipped**；重启后 `verify-instance --expect
+  0.12.46` **PASS**、`m3 verify` red=0、`m3 daily-check` red=0；
+- 过期条件单 #2（002215 sell，expiry 12-10）已用 `expire_due` 标 expired；
+- `:8081` 当前 plan #34 全 hold、conditions=[]，本版不改变现有持仓；
+- 生产本地 v0.12.44/45 vendor 提交已备份为 `backup/prod-v0.12.45-20261213`，
+  不推 origin。
 
 ## 7. 边界
 
+- 2026-12-13 母侧复核残留：无空格 `PE8-12`/`PB2.5-2.8` 仍可能被当价格；
+  已由 **v0.12.47** 收口（Issue #19），不影响本版主闸；
 - 不改变母项目代码；不反向改母项目；不手改 vendored 代码；
 - 不因为审计标签直接合并：分支 diff、测试、影响面逐项复核后才接入；
 - 研究结论仍不限制 :8081 执行母信号。
