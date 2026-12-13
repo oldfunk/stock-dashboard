@@ -109,3 +109,18 @@ for zone in ("", "unknown", "N/A", "合理区间", "暂无",
 - 独立扫 533 种历史 `buy_zone`：16 种含 `PE\d`、8 种含 `PB\d`，均同时带明确价格或市值口径；未观察到“无空格 PE/PB-only”形状。
 - 残余（低）：`classify_buy_zone("PE8-12")`/`("PB2.5-2.8")` 仍被当价格；`PE8-12元` 也先命中价格正则。已开 `paper-trading#19`，不阻断 v0.12.46。
 - 决策：**保留 v0.12.46**，不回退；生产已运行。审计直接推 main 记为流程反模式（`docs/subproject-protocol.md` §7.5），后续审计提交先走 review 分支 + gate/verify 证据，再由母侧合并。
+
+## 9. v0.12.47 残余收口（2026-12-13 晚）
+
+子项目发布 **v0.12.47**（tag `e34c6b3`），专门修 §8 的残余：
+
+- `_VALUATION` 去掉 `\b`，`PE8-12`/`PE8~12`/`PB2.5-2.8`/`8-12倍` 识别为估值；
+- 价格表达式命中后检查紧邻 PE/PB/市盈率/市净率前缀与“倍”后缀，
+  `PE8-12元` 不再被当价格；
+- 保护“远处估值 + 近处价格”：`PE低于6倍，对应股价约15元以下` 仍解析
+  `≤15`、`PB<1.5或PE<8对应约14元以下` 仍解析 `≤14`、带市值/PE 注脚的
+  明确价格区间仍按价格校验；
+- 子项目全量 **1291 passed / 14 skipped**；母仓按 tag vendor v0.12.47，
+  vendor gate **1291 passed / 14 skipped**（基线 1281→1291）；
+- 生产 :8081 升级后 `verify-instance --expect 0.12.47` **PASS**、
+  `m3 verify`/`daily-check` red=0；Issue `paper-trading#19` 关闭。

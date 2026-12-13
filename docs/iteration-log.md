@@ -174,6 +174,7 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 - **母侧 vendor**：`git subtree pull --prefix=paper_trading paper-upstream v0.12.46 --squash`，不沿用生产本地 v0.12.44/45 vendor 提交；生产 worktree `bd2a4a4` gate 母 **1716 passed**（下限 1716）、vendor **1281 passed / 14 skipped**（记录，下限 1219）。生产 :8081 重启后 `verify-instance --expect 0.12.46` **PASS**、`m3 verify` red=0、`daily-check` red=0；:8080 release-gate **GO**、verify **PASS**。过期条件单 #2 已标 expired。
 - **审计文档**：`docs/audit-review-paper-trading-v01245-20261213.md` 状态改为已解决并补 §7 证据；Issue `paper-trading#18` vendor 验证后关闭。
 - **母侧独立复核（2026-12-13 晚）**：在 `/tmp/pt-v01246` 独立跑子项目全量 **1281 passed / 14 skipped**；生产 vendor gate 母 **1716** / vendor **1281**；`:8081 verify-instance --expect 0.12.46` PASS、`m3 verify`/`daily-check` red=0；条件单 #2 已 expired。残余：`classify_buy_zone("PE8-12")`/`("PB2.5-2.8")` 仍被当价格，历史 533 种 buy_zone 中未观察到无空格 PE/PB-only 形状，低风险，另开 `paper-trading#19`，不阻断 v0.12.46。审计直推 main 记为流程反模式（先 review 分支 + 证据）。
+- **v0.12.47 残余收口（2026-12-13 晚）**：子项目 tag `e34c6b3` 修无空格 PE/PB（`_VALUATION` 去 `\b` + 价格匹配紧邻标签检查），保护远处估值+近处价格；全量 **1291 passed / 14 skipped**。母侧按 tag vendor v0.12.47，vendor gate **1291**（基线 1281→1291）；生产 :8081 升级后 verify PASS、m3 red=0；Issue #19 关闭。
 
 ### 2026-12-05（调度错峰：母 AI 16:00 / 纸盘 17:45；模型分工 Nemotron/GLM）
 
