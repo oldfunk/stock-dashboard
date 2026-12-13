@@ -21,39 +21,113 @@ from typing import Any, Optional
 
 from paper_trading.utils.markets import ai_symbol
 
-_BUY_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*[-~—－至]\s*(\d+(?:\.\d+)?)")
-_BELOW = re.compile(r"(?:低于|小于|不超过|≤|<)\s*(\d+(?:\.\d+)?)")
-_ABOVE = re.compile(r"(?:高于|大于|不低于|≥|>)\s*(\d+(?:\.\d+)?)")
-_BELOW_CN = re.compile(r"(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:以下|以内)")
+# 价格区间：只认带“元”的表达式，或没有估值/亿口径的裸区间。
+# 2026-12-13 母侧审计（v0.12.45）实测：386 种 buy_zone 文本里混有 N/A、
+# 暂无、PE/PB 倍数、市值、价格+市值混合等形状；旧解析把 PE 8-12 当价格、
+# 把“暂无”当放行。这里按“能确认是价格就校验，确认不了就 fail-closed”分类。
+_PRICE_RANGE_YUAN = re.compile(
+    r"(\d+(?:\.\d+)?)\s*[-~—－至]\s*(\d+(?:\.\d+)?)\s*元")
+_PRICE_BELOW_YUAN = re.compile(
+    r"(?:低于|小于|不超过|不高于|≤|<)\s*[^0-9，。；;]{0,16}?"
+    r"(\d+(?:\.\d+)?)\s*元")
+_PRICE_ABOVE_YUAN = re.compile(
+    r"(?:高于|大于|不低于|≥|>)\s*[^0-9，。；;]{0,16}?"
+    r"(\d+(?:\.\d+)?)\s*元")
+_PRICE_BELOW_CN = re.compile(
+    r"(\d+(?:\.\d+)?)\s*元\s*(?:以下|以内)")
+_PRICE_RANGE_BARE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*[-~—－至]\s*(\d+(?:\.\d+)?)")
+_MARKET_CAP = re.compile(r"亿|市值")
+_VALUATION = re.compile(r"(?i)\bPE\b|\bPB\b|市盈率|市净率|倍")
+# 明确“没有可执行区间”的文本：不得因为里面碰巧出现一个数字就放行。
+_INVALID_MARKERS = (
+    "暂无", "无买入区间", "无合适", "无推荐", "无可靠", "无合理", "无入区间",
+    "不设", "不适用", "不适宜", "不建议", "暂不建议", "暂不考虑",
+    "观望", "无法确定", "无法给出", "无法判断", "缺乏", "不可信",
+    "数据不足", "数据问题", "缺现价", "缺数据", "未提供", "未给出", "未明确",
+    "不明", "未知", "重新评估", "待数据", "待估值", "待现价", "待行业",
+    "待ROE", "待FCF", "等待", "合理区间", "看情况",
+)
+
+
+def _normalize_zone_text(text: Any) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = (s.replace("人民币", "").replace("¥", "").replace("￥", "")
+          .replace("块", "元"))
+    # “元/股”“/股”“每股”都是单位噪声；不先归一，2.37元/股以下会漏判。
+    s = re.sub(r"元\s*/\s*股", "元", s)
+    s = re.sub(r"/(?:股|每股)", "元", s)
+    s = s.replace("每股", "")
+    return s
+
+
+def _plausible_price(lo: float, hi: float) -> bool:
+    return 0 < lo <= hi <= 10000
+
+
+def classify_buy_zone(text: Any) -> tuple[str, Optional[tuple], str]:
+    """买入区间文本分类：`("price"|"market_cap"|"invalid", zone, why)`。
+
+    - price：能用价格校验，zone=(low|None, high|None)；
+    - market_cap：明确以“亿/市值”表述，无法对价（现有契约：只校验 signal）；
+    - invalid：空串、占位、否定、PE/PB 倍数、无法解析的文本（fail-closed）。
+    """
+    s = _normalize_zone_text(text)
+    if not s:
+        return "invalid", None, "区间缺失"
+    low = s.lower()
+    if s in ("不买", "无", "na", "n/a", "unknown") or s.startswith("无"):
+        return "invalid", None, "明确表示不买/无区间"
+    for marker in _INVALID_MARKERS:
+        if marker.lower() in low:
+            return "invalid", None, f"占位/否定文本（{marker}）"
+
+    m = _PRICE_RANGE_YUAN.search(s)
+    if m:
+        lo, hi = sorted((float(m.group(1)), float(m.group(2))))
+        if _plausible_price(lo, hi):
+            return "price", (lo, hi), ""
+        return "invalid", None, "价格区间数值异常"
+    for regex, kind in ((_PRICE_BELOW_YUAN, "below"),
+                        (_PRICE_ABOVE_YUAN, "above"),
+                        (_PRICE_BELOW_CN, "below")):
+        m = regex.search(s)
+        if not m:
+            continue
+        v = float(m.group(1))
+        if not (0 < v <= 10000):
+            return "invalid", None, "价格数值异常"
+        return "price", ((None, v) if kind == "below" else (v, None)), ""
+
+    # 价格表达式优先于市值：混合文本“5.5-6.5元（市值50亿）”应按 5.5-6.5 校验，
+    # 不能因为括号里提了市值就整段放行。
+    if _MARKET_CAP.search(s):
+        return "market_cap", None, "市值口径（无法对价，只校验 signal）"
+    if _VALUATION.search(s):
+        return "invalid", None, "PE/PB/估值倍数不是价格区间"
+    m = _PRICE_RANGE_BARE.search(s)
+    if m:
+        lo, hi = sorted((float(m.group(1)), float(m.group(2))))
+        if 1900 <= lo <= 2100 and 1900 <= hi <= 2100:
+            return "invalid", None, "年份区间不是价格"
+        if _plausible_price(lo, hi):
+            return "price", (lo, hi), ""
+        return "invalid", None, "价格区间数值异常"
+    return "invalid", None, "无法解析为价格/市值区间"
 
 
 def parse_price_zone(text: Any) -> Optional[tuple[Optional[float], Optional[float]]]:
-    """买入区间文本 -> `(low|None, high|None)`；不是价格区间则 None。
+    """买入区间文本 -> `(low|None, high|None)`；不是**价格**区间则 None。
 
-    认：`8-12`、`18-22元`、`低于15元`、`8元以下`、`≥20元`。
-    不认（返回 None）：`300-320亿市值`（市值口径，无法对价）、空串。
+    认：`8-12`、`18-22元`、`低于15元`、`8元以下`、`≥20元`、
+    `2.37元/股以下`、`5.5-6.5元（市值50亿）`（混合文本取价格部分）。
+    不认（返回 None）：空串、`N/A`、`暂无`、`PE 8-12`、`PB 2.5-2.8`、
+    `300-320亿市值`（市值口径）。
     """
-    if text is None:
-        return None
-    s = str(text).strip()
-    if not s or "亿" in s or "市值" in s:
-        return None
-    s = (s.replace("人民币", "").replace("元", "").replace("¥", "")
-          .replace("￥", "").strip())
-    m = _BUY_RANGE.search(s)
-    if m:
-        lo, hi = float(m.group(1)), float(m.group(2))
-        return (min(lo, hi), max(lo, hi))
-    m = _BELOW.search(s)
-    if m:
-        return (None, float(m.group(1)))
-    m = _ABOVE.search(s)
-    if m:
-        return (float(m.group(1)), None)
-    m = _BELOW_CN.search(s)
-    if m:
-        return (None, float(m.group(1)))
-    return None
+    kind, zone, _ = classify_buy_zone(text)
+    return zone if kind == "price" else None
 
 
 def _as_trade_dict(raw: Any) -> dict:
@@ -85,16 +159,33 @@ def refs_from_screening(block: Optional[dict]) -> dict[str, dict]:
             "stop_loss": str(trade.get("stop_loss") or ""),
             "target_price": str(trade.get("target_price") or ""),
             "take_profit": str(trade.get("take_profit") or ""),
+            "confidence": str(trade.get("confidence") or ""),
             "score": row.get("score"),
             "ai_failed": bool(row.get("ai_failed")),
         }
     return out
 
 
+def current_refs() -> tuple[dict[str, dict], Optional[str]]:
+    """母筛选最新一轮策略引用 -> `({code: refs}, asof)`；不可用时空字典。
+
+    执行链路（AgentTrader / ConditionRunner）共用；异常不抛出，由调用方
+    按“无可用分析”fail-closed，绝不阻断进程。
+    """
+    try:
+        from paper_trading.integration.mother import screening_detail
+
+        block = screening_detail() or {}
+        return refs_from_screening(block), block.get("asof")
+    except Exception:                       # noqa: BLE001 - 母库失败按缺失处理
+        return {}, None
+
+
 def ref_text(refs: dict[str, dict], symbols: list[str]) -> str:
     """给 prompt 的母策略参考段（只列池内标的）。"""
     lines = ["母项目价值策略（权威）：signal 只有 BUY 才允许新开仓；"
-             "HOLD/AVOID 不买；买入区间按现价校验。"]
+             "HOLD/AVOID 不买；价格区间按现价校验；明确“亿/市值”口径"
+             "无法对价时只按 signal 执行。"]
     for code in symbols:
         r = refs.get(str(code).zfill(6))
         if not r:
@@ -104,9 +195,10 @@ def ref_text(refs: dict[str, dict], symbols: list[str]) -> str:
             lines.append(f"{code}：母库分析缺失/失败")
             continue
         lines.append(
-            f"{code}：{r['signal']}｜买入区间 {r['buy_zone'] or '-'}｜"
+            f"{code}：{r['signal']}｜置信 {r.get('confidence') or '-'}｜"
+            f"买入区间 {r['buy_zone'] or '-'}｜"
             f"止损 {r['stop_loss'] or '-'}｜目标 {r['target_price'] or '-'}｜"
-            f"评分 {r.get('score')}")
+            f"止盈 {r.get('take_profit') or '-'}｜评分 {r.get('score')}")
     return "\n".join(lines)
 
 
@@ -201,8 +293,10 @@ def buy_violation(code: str, price: float, refs: dict[str, dict], *,
                   max_age_days: int = 3) -> Optional[str]:
     """母策略视角下这笔买入是否违规；违规返回原因，放行返回 None。
 
-    fail-closed：没有分析、分析过期、信号非 BUY、价格不在区间内，都拒绝。
-    市值口径的区间（含"亿市值"）无法对价，只校验 signal。
+    fail-closed：没有分析、分析过期、信号非 BUY、买入区间缺失/占位/否定/
+    PE/PB 倍数、价格不在区间内，都拒绝。**明确以“亿/市值”表述的区间**
+    无法对价，只校验 signal（2026-12-13 母侧审计确认的例外）；混合文本
+    “5.5-6.5元（市值50亿）”仍按价格区间校验。
     """
     r = refs.get(str(code).zfill(6))
     if not r or r.get("ai_failed") or not r.get("signal"):
@@ -218,10 +312,30 @@ def buy_violation(code: str, price: float, refs: dict[str, dict], *,
     sig = str(r.get("signal") or "").upper()
     if sig != "BUY":
         return f"母策略信号={sig}（仅 BUY 允许买入）"
-    zone = parse_price_zone(r.get("buy_zone"))
+    zone_text = str(r.get("buy_zone") or "").strip()
+    # 数据完整性：BUY 但区间缺失/占位/否定/PE 倍数，子项目不能用“猜”的价格
+    # 下单。明确市值口径是已声明例外：无法对价，只校验 signal。
+    kind, zone, why = classify_buy_zone(zone_text)
+    if kind == "invalid":
+        if why == "区间缺失":
+            return "母策略买入区间缺失（数据不完整，fail-closed）"
+        return f"母策略买入区间无效（{why}，fail-closed）"
+    if kind == "market_cap":
+        return None
     if zone and price and price > 0:
         lo, hi = zone
         if (lo is not None and price < lo) or (hi is not None and price > hi):
-            rng = f"{'' if lo is None else lo}-{'' if hi is None else hi}"
+            rng = (f"{lo}-{hi}" if lo is not None and hi is not None
+                   else (f"≤{hi}" if hi is not None else f"≥{lo}"))
+            # 与区间偏离过大时，先怀疑数据口径/单位/复权问题，而不是
+            # 让子项目去“猜”母项目的真实意思。
+            gap = None
+            if hi is not None and price > hi and hi > 0:
+                gap = price / hi - 1
+            elif lo is not None and price < lo and price > 0:
+                gap = lo / price - 1
+            if gap is not None and gap > 0.5:
+                return (f"现价 {price:.2f} 与母策略买入区间 {rng} 偏离过大"
+                        f"（{gap:.0%}，疑数据口径/单位异常，fail-closed）")
             return f"现价 {price:.2f} 不在母策略买入区间 {rng}"
     return None

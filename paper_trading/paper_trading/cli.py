@@ -358,6 +358,9 @@ class TradingBridge:
             news_limit=max(0, int(agent_kwargs.get("news_limit", 12))),
             news_timeout_sec=float(agent_kwargs.get("news_timeout_sec", 15.0)),
             health_policy=str(agent_kwargs.get("health_policy", "advisory")),
+            rebalance_enabled=bool(agent_kwargs.get("rebalance_enabled", False)),
+            rebalance_weekday=int(agent_kwargs.get("rebalance_weekday", 0)),
+            min_holding_days=int(agent_kwargs.get("min_holding_days", 10)),
             summary_rework_attempts=max(
                 0, int(agent_kwargs.get("summary_rework_attempts", 1))),
             context_budget=max(1000, int(agent_kwargs.get("context_budget", 8000))),
@@ -1008,6 +1011,7 @@ class TradingBridge:
                                 "只作参考，不是命令；样本不足时 available=false。",
                 "recent_ops": "操作流水（含同步/问答/决策记录，不等于成交）。",
                 "value_view": "Stock Dashboard 只读富化（基本面/财务摘要/股息/论点/筛选/大盘/追踪），仅供参照。",
+                "value_cards": "只读价值研究卡（PE/PB 池内分位、股息率、ROE/现金流、目标价折价/安全边际）；不直接下单。",
                 "data_provenance": "每个富化接口的数据来源与新鲜度（source/asof/stale）。"
                                     "source 以 mother: 开头=母库表，local: 开头=子项目自有管线，"
                                     "unavailable=两边都没有（缺失不代表 0，禁止臆测）。",
@@ -1068,6 +1072,16 @@ class TradingBridge:
             pass
         if enrichment:
             out["value_view"] = enrichment
+        # :8081 母价值策略：附加只读价值研究卡（估值分位/股息/质量/安全边际）
+        if str(getattr(self.scheme, "source", "")) == "mother":
+            try:
+                from paper_trading.strategy.value_cards import build_value_cards
+
+                out["value_cards"] = build_value_cards(symbols, mother=_mother)
+            except Exception as exc:            # noqa: BLE001 - 研究卡失败不阻断
+                out["value_cards"] = {"available": False,
+                                      "reason": f"{type(exc).__name__}: {exc}",
+                                      "items": []}
         # 组合级约束（供 AI 决策遵守；母库缺 sector 时如实标注 unavailable）
         try:
             pos_list = st.get("positions") or []
@@ -1587,6 +1601,44 @@ def main() -> None:
     strategy_cal.add_argument("--since", default=None,
                               help="只统计该日期之后的样本 YYYY-MM-DD")
     strategy_cal.add_argument("--json", action="store_true")
+    strategy_value = strategy_sub.add_parser(
+        "value-cards", help="价值研究卡（只读：估值/股息/质量/安全边际）")
+    strategy_value.add_argument("--symbols", nargs="*", default=None,
+                                help="缺省=股票池+持仓")
+    strategy_value.add_argument("--json", action="store_true")
+    strategy_value_sc = strategy_sub.add_parser(
+        "value-scorecard", help="价值信号成绩单（只读：BUY/AVOID 前向超额）")
+    strategy_value_sc.add_argument("--since", default=None)
+    strategy_value_sc.add_argument("--benchmark", default="sh000300")
+    strategy_value_sc.add_argument("--json", action="store_true")
+    strategy_value_co = strategy_sub.add_parser(
+        "value-cohort", help="价值信号 cohort（只读：自算前向+横截面）")
+    strategy_value_co.add_argument("--since", default=None)
+    strategy_value_co.add_argument("--benchmark", default="sh000300")
+    strategy_value_co.add_argument("--horizons", nargs="*", type=int,
+                                   default=[20, 60, 90, 120])
+    strategy_value_co.add_argument("--json", action="store_true")
+    strategy_value_gate = strategy_sub.add_parser(
+        "value-gate", help="价值策略早期门禁（只读：横截面 spread → decision）")
+    strategy_value_gate.add_argument("--since", default=None)
+    strategy_value_gate.add_argument("--benchmark", default="sh000300")
+    strategy_value_gate.add_argument("--min-n", type=int, default=6,
+                                     dest="min_n")
+    strategy_value_gate.add_argument("--target-pp", type=float, default=2.0,
+                                     dest="target_pp")
+    strategy_value_gate.add_argument("--json", action="store_true")
+    strategy_shadow = strategy_sub.add_parser(
+        "shadow-value", help="影子价值组合（只读：按母 BUY/AVOID 模拟，不下单）")
+    strategy_shadow.add_argument("--since", default="2026-07-01")
+    strategy_shadow.add_argument("--cash", type=float, default=100000.0)
+    strategy_shadow.add_argument("--max-positions", type=int, default=5,
+                                 dest="max_positions")
+    strategy_shadow.add_argument("--hold-days", type=int, default=120,
+                                 dest="hold_days")
+    strategy_shadow.add_argument("--entry-filter", choices=("zone", "none"),
+                                 default="zone", dest="entry_filter")
+    strategy_shadow.add_argument("--benchmark", default="sh000300")
+    strategy_shadow.add_argument("--json", action="store_true")
     strategy_research = strategy_sub.add_parser(
         "research", help="参数研究（样本内→样本外→前向占位；不自动写生产）")
     strategy_research.add_argument("--grid", default="ma_cross",
@@ -2515,6 +2567,79 @@ def main() -> None:
                     benchmark=str(getattr(args, "benchmark", "sh000300")
                                   or "sh000300"),
                     since=getattr(args, "since", None))
+                emit(out, ok=bool(out.get("available")),
+                     error=None if out.get("available") else out.get("reason"))
+                if not out.get("available"):
+                    sys.exit(3)
+            elif cmd == "value-cards":
+                from paper_trading.strategy.value_cards import build_value_cards
+
+                syms = getattr(args, "symbols", None)
+                if not syms:
+                    syms = sorted({str(s) for s in getattr(bridge, "stock_pool", [])}
+                                  | {p.symbol for p in bridge.broker.get_all_positions()})
+                out = build_value_cards(syms)
+                emit(out, ok=bool(out.get("available")),
+                     error=None if out.get("available") else out.get("reason"))
+                if not out.get("available"):
+                    sys.exit(3)
+            elif cmd == "value-scorecard":
+                from paper_trading.strategy.value_scorecard import (
+                    build_value_scorecard,
+                )
+
+                out = build_value_scorecard(
+                    since=getattr(args, "since", None),
+                    benchmark=str(getattr(args, "benchmark", "sh000300")
+                                  or "sh000300"))
+                emit(out, ok=bool(out.get("available")),
+                     error=None if out.get("available") else out.get("reason"))
+                if not out.get("available"):
+                    sys.exit(3)
+            elif cmd == "value-cohort":
+                from paper_trading.strategy.value_cohort import (
+                    build_value_cohort,
+                )
+
+                out = build_value_cohort(
+                    since=getattr(args, "since", None),
+                    benchmark=str(getattr(args, "benchmark", "sh000300")
+                                  or "sh000300"),
+                    horizons=getattr(args, "horizons", [20, 60, 90, 120])
+                    or (20, 60, 90, 120))
+                emit(out, ok=bool(out.get("available")),
+                     error=None if out.get("available") else out.get("reason"))
+                if not out.get("available"):
+                    sys.exit(3)
+            elif cmd == "value-gate":
+                from paper_trading.strategy.value_cohort import (
+                    build_value_cohort, classify_value_cohort,
+                )
+
+                cohort = build_value_cohort(
+                    since=getattr(args, "since", None),
+                    benchmark=str(getattr(args, "benchmark", "sh000300")
+                                  or "sh000300"),
+                    horizons=(20, 60, 90, 120))
+                out = classify_value_cohort(
+                    cohort, min_n=int(getattr(args, "min_n", 6) or 6),
+                    target_pp=float(getattr(args, "target_pp", 2.0) or 2.0))
+                emit(out, ok=True)
+            elif cmd == "shadow-value":
+                from paper_trading.strategy.shadow_value import build_shadow_value
+
+                out = build_shadow_value(
+                    since=str(getattr(args, "since", "2026-07-01")
+                              or "2026-07-01"),
+                    initial_cash=float(getattr(args, "cash", 100000.0)
+                                       or 100000.0),
+                    max_positions=int(getattr(args, "max_positions", 5) or 5),
+                    hold_days=int(getattr(args, "hold_days", 120) or 120),
+                    entry_filter=str(getattr(args, "entry_filter", "zone")
+                                     or "zone"),
+                    benchmark=str(getattr(args, "benchmark", "sh000300")
+                                  or "sh000300"),
+                    fee_cfg=getattr(bridge, "config", None))
                 emit(out, ok=bool(out.get("available")),
                      error=None if out.get("available") else out.get("reason"))
                 if not out.get("available"):

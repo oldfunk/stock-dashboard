@@ -212,7 +212,7 @@ def _seed_position(bridge, volume=100):
         symbol="600519", direction=1, volume=volume,
         order_type=OrderType.LIMIT, limit_price=10.0))
     assert o.status.value == "filled"
-    bridge.broker.unfreeze_t1(datetime.now() + timedelta(days=1))
+    bridge.broker.unfreeze_t1(datetime.now() + timedelta(days=7))
 
 
 def test_engine_sell_exempt_from_halt_and_buy_budget(tmp_path):

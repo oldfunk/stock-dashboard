@@ -54,6 +54,54 @@ def test_parse_price_zone_rejects_non_price(text):
     assert parse_price_zone(text) is None
 
 
+@pytest.mark.parametrize("text, expect", [
+    # 2026-12-13 母侧审计从生产 386 种 buy_zone 文本里挑出的真实形状
+    ("2.37元/股以下", (None, 2.37)),
+    ("5.5-6.5元（市值50亿）", (5.5, 6.5)),
+    ("7.0 - 8.0 元（对应市值约 600-700亿）", (7.0, 8.0)),
+    ("低于系统估值基准9.33元", (None, 9.33)),
+    ("每股不超过15元", (None, 15.0)),
+    ("低于每股9.33元，更偏好6.94元附近", (None, 9.33)),
+    ("PB<1.5或PE<8对应约14元以下", (None, 14.0)),
+    ("PE低于6倍，对应股价约15元以下", (None, 15.0)),
+    ("市值90-100亿对应股价约16-18元区间分批观察", (16.0, 18.0)),
+])
+def test_parse_price_zone_real_mother_shapes(text, expect):
+    assert parse_price_zone(text) == expect
+
+
+@pytest.mark.parametrize("text", [
+    "N/A", "无买入区间", "不适用", "暂不建议买入", "暂无，待数据补全",
+    "暂无买入区间，仅在跌破4元/股时重新评估",
+    "当前不建议买入，若跌破系统保守估值12.45元/股可重新评估",
+    "PE 8-12", "PB 2.5-2.8 之间", "PE低于10倍或钴价企稳时",
+    "ROE回复至15%以上且OCF明显改善时考虑", "数据不足",
+    "观望，不设买入区间",
+])
+def test_parse_price_zone_rejects_placeholders_and_valuations(text):
+    assert parse_price_zone(text) is None
+
+
+def test_classify_buy_zone_matrix():
+    from paper_trading.agent.mother_strategy import classify_buy_zone
+
+    assert classify_buy_zone("5.5-6.5元（市值50亿）")[0] == "price"
+    assert classify_buy_zone("300-320亿市值")[0] == "market_cap"
+    assert classify_buy_zone("PE 8-12")[0] == "invalid"
+    assert classify_buy_zone("N/A")[0] == "invalid"
+    assert classify_buy_zone("")[0] == "invalid"
+
+
+@pytest.mark.parametrize("zone", [
+    "N/A", "暂无", "PE 8-12", "PB 2.5-2.8 之间", "5.5-6.5元（市值50亿）",
+])
+def test_buy_violation_rejects_invalid_or_mixed_zone(zone):
+    refs = {"002558": {**REFS["002558"], "buy_zone": zone}}
+    why = buy_violation("002558", 18.27, refs)
+    assert why, f"{zone!r} 必须 fail-closed"
+    assert ("无效" in why) or ("不在" in why) or ("偏离" in why)
+
+
 # ── 买入闸门 ──────────────────────────────────────────────────────────────
 
 def test_hold_signal_is_rejected():
@@ -79,6 +127,19 @@ def test_buy_outside_zone_is_rejected():
 
 def test_buy_inside_zone_passes():
     assert buy_violation("002558", 18.27, REFS) is None
+
+
+def test_buy_without_zone_is_rejected_as_data_issue():
+    refs = {"002558": {**REFS["002558"], "buy_zone": ""}}
+    why = buy_violation("002558", 18.27, refs)
+    assert why and "区间缺失" in why
+
+
+def test_far_zone_is_flagged_as_data_issue():
+    refs = {"601899": {**REFS["601899"], "signal": "BUY",
+                       "buy_zone": "8-14"}}
+    why = buy_violation("601899", 24.76, refs)
+    assert why and "偏离过大" in why and "买入区间" in why
 
 
 def test_marketcap_zone_only_checks_signal():
@@ -108,6 +169,8 @@ def test_refs_from_screening_parses_json_string():
     refs = refs_from_screening(block)
     assert refs["601899"]["signal"] == "HOLD"
     assert refs["601899"]["buy_zone"] == "8-12"
+    assert refs["601899"]["take_profit"] == ""
+    assert refs["601899"]["confidence"] == ""
 
 
 def test_refs_from_screening_accepts_detail_wrapper():

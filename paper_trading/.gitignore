@@ -61,6 +61,7 @@ htmlcov/
 # Config overrides
 config.local.yaml
 strategy.local.yaml
+agent.local.yaml
 
 # Secrets (LLM keys, NEVER commit)
 secrets.local.json

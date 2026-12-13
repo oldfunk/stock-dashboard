@@ -608,6 +608,18 @@ class ConditionRunner:
         except Exception:
             pass
         prices = price_map(self.b, q, syms)
+        # 母方案（:8081）：买入条件触发时再校验一次母 signal/区间/时效。
+        # 挂单时已校验，但条件可能过夜、母信号可能已转 HOLD/AVOID；这里是
+        # 最后一道钱类闸（2026-12-13 母侧审计确认的绕过）。资产包只读，
+        # **真有买入条件触发时**才加载，且每跳最多查一次母库。
+        mother_ctx: dict = {}
+        _mother_violation = None
+        _mother_loader = None
+        if str(getattr(getattr(self.b, "scheme", None), "source", "")) == "mother":
+            from paper_trading.agent.mother_strategy import (buy_violation,
+                                                              current_refs)
+            _mother_violation = buy_violation
+            _mother_loader = current_refs
         guard = account_guard(self.b, prices, day)
         halted_reason = ""
         if guard["halted"]:
@@ -635,6 +647,19 @@ class ConditionRunner:
             chg = float(quote.get("change_pct") or 0.0)
             if not triggered(d, price, chg):
                 continue
+            if d["side"] == "buy" and _mother_violation is not None:
+                if "refs" not in mother_ctx:
+                    mother_ctx["refs"] = _mother_loader()
+                refs, asof = mother_ctx["refs"]
+                why = _mother_violation(d["symbol"], price, refs, asof=asof,
+                                         today=day)
+                if why:
+                    out["rejected"].append(
+                        {"id": d["id"], "symbol": d["symbol"],
+                         "why": f"母策略复核：{why}"})
+                    self.orders.mark(d["id"], "rejected", price,
+                                     {"why": f"母策略复核：{why}"}, now)
+                    continue
             # 离场优先：同标的当日已有卖出成交（规则止损/时间止损/条件卖出），
             # 买入条件作废，禁止“刚止损又当日回补”的来回打脸与双边手续费。
             if d["side"] == "buy" and self.b.broker.has_sell_fill_on(d["symbol"], day):

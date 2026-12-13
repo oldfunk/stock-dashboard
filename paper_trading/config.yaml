@@ -84,7 +84,7 @@ agent:
   # AI 条件单（实时执行层）：LLM 出触发条件，引擎每分钟盯盘执行
   conditions_enabled: true
   max_conditions: 5
-  condition_max_days: 3
+  condition_max_days: 10      # 周频计划：条件有效期覆盖一周（手册上限 10 个交易日）
   # 事件驱动复盘：异动才调 LLM（低频轮询发现事件，不是逐笔调用）
   event_enabled: true
   event_price_move_pct: 3.0   # 日内涨跌幅绝对值
@@ -104,6 +104,12 @@ agent:
   # 策略健康策略：off=不注入；advisory=只注入建议（默认）；enforce=demote 时拒绝
   # 新买入（卖出/持有不受影响）。enforce 是用户显式策略，不是框架默认。
   health_policy: advisory
+  # 周频调仓（可选的频率策略）：默认关闭，保持 AI 自主节奏；
+  # 需要强制的实例在 gitignored 的 agent.local.yaml 里设 rebalance_enabled: true。
+  # 开启后常规买卖只在每周调仓日执行；非调仓日仅允许止损/止盈/论点破坏卖出。
+  rebalance_enabled: false
+  rebalance_weekday: 0        # 0=周一；遇假日顺延到本周下一个交易日
+  min_holding_days: 10        # 未满此交易日数的常规卖出被拒（止损/止盈除外）
   # 决策摘要返工：摘要与最终动作不一致时，让 AI 只重写摘要（不改动作）；
   # 0=关闭，默认 1 次，失败降级为确定性摘要并留痕。
   summary_rework_attempts: 1

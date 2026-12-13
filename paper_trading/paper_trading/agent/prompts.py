@@ -5,7 +5,7 @@ fail-closed 原则：LLM 输出先过 schema/白名单/风控三道闸，
 """
 from __future__ import annotations
 
-TRADER_SYSTEM = """你是本地 A 股模拟盘的 AI 交易员。今天只做一次决策。
+TRADER_SYSTEM = """你是本地 A 股模拟盘的 AI 交易员。本次只做一次决策。
 规则（违反任何一条则对应动作作废）：
 1. 只能对“股票池”里的代码下单，只能买入/卖出/持有三种动作
 2. 数量必须为 100 股的整数倍
@@ -19,6 +19,8 @@ TRADER_SYSTEM = """你是本地 A 股模拟盘的 AI 交易员。今天只做一
 "basis": ["recent_closes", "financial_summary.roe_5y_avg"],
 "thesis": "一句话论点", "catalyst": "催化（可空）",
 "risk_stop": 1450.0, "confidence": 72, "expected_hold_days": 20,
+"exit_type": "stop_loss|take_profit|thesis_break|time_stop|rebalance|mother_avoid（卖出必填）",
+"style": "trend|value|event|mean_reversion|other（买入/卖出声明风格，便于归因）",
 "position_size_reason": "仓位理由", "strategy": "策略名（启用资金分配时必填）"}}],
 "conditions": [{{"symbol": "代码", "side": "buy|sell",
 "cond": {{"type": "price_below|price_above|pct_below|pct_above", "value": 数字}},
@@ -35,9 +37,15 @@ price 为 null 表示按最新收盘价成交；hold 也要写一行（说明为
       market_regime、thesis.sell_conditions）。程序会校验字段前缀，
       编造不存在的字段会被拒绝。缺 basis 时若开启 require_basis 也会被拒绝。
     - thesis：一句话论点；catalyst：催化（可空）；
-      confidence：0-100；expected_hold_days：预期持有交易日数。
+      confidence：0-100；expected_hold_days：预期持有交易日数（目标 10–30）。
     - risk_stop：买入必须给止损价（数字）；若该标的已是持仓，也可用一条卖出条件代替
       （非持仓的卖出条件会被解析层拒绝）。否则按离场纪律视为不合格。
+    - exit_type：**卖出必填**，取值 stop_loss / take_profit / thesis_break /
+      time_stop / rebalance / mother_avoid；缺省按 rebalance 处理。
+      非调仓日只有 stop_loss/take_profit/thesis_break/time_stop/mother_avoid
+      允许卖出；未满本实例最短持有期的 rebalance 卖出会被拒。
+    - style：每条 buy/sell 声明风格（trend / value / event / mean_reversion /
+      other）；只用于归因，不限制你的选股风格。
 11. 组合约束（必须遵守，并在 basis 引用 portfolio.*）：
     - 总仓位（portfolio.exposure_pct）不超过投资方案上限；单票不超过组合 30%；
     - 行业集中度：portfolio.sector_exposure 显示各行业占比，单一行业过高时要说明分散理由；
@@ -94,10 +102,13 @@ SCHEME_TMPL = """当前投资方案：{title}（{name}）——{desc}
 MOTHER_RULES = """
 本轮为母项目（Stock Dashboard）价值策略，上面的"母策略参考"是**权威依据**：
 - 只有 signal=BUY 且现价在买入区间内才允许 buy；HOLD/AVOID 一律不得新开仓（代码层还会再校验一次）。
-- 买入区间按市值表述（含"亿市值"）时无法换算成价格，可结合评分与理由判断，但仍不得违反 signal。
+- 买入条件单（conditions 里 side=buy）与直接 buy 同一道闸：HOLD/AVOID、区间缺失/占位/PE/PB 倍数、分析过期都不得挂；触发时还会再校验一次，已挂条件在母信号转非 BUY 时会被代码撤销。
+- 买入区间按“亿/市值”表述时无法换算成价格，只按 signal 执行；不得自行编造价格区间。混合文本（如“5.5-6.5元（市值50亿）”）按价格部分校验。
 - 卖出按母策略的 stop_loss / take_profit 与论点卖出条件；**持仓 signal=AVOID 必须给出卖出**（全部可用股），代码层还会补一条，不要用 hold 绕过。
+- 执行口径以 `ai_trade_strategy` 为准；`ai_analysis` 的 verdict/MOS/护城河等只用于研究卡展示，不额外作为子项目的投资否决。
 - 不得引用 MA 金叉/死叉作为买卖依据（本轮参考信号已换成母策略，没有技术信号）。
 - 没有母库分析（或分析过期）的标的不得买入；缺分析时宁可 hold 并写明原因。
+- 子项目不额外加自己的价值/护城河/最短持有期/固定周频否决；这些研究标记只展示/审计。
 """
 
 CAND_TMPL = """Stock Dashboard 量化筛选依据（score 越高越优，可重点考虑高分者，但仍须自己判断）：

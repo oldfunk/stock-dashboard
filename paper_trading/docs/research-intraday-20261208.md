@@ -15,7 +15,7 @@
 
 ## 结果
 
-### minute_ma
+### minute_ma（3 票样本）
 
 | 项 | 值 |
 |---|---|
@@ -25,7 +25,18 @@
 | 样本外正超额变体 | 0 / 5 |
 | 结论 | **reject**（IS 第 1 名 OOS 转负） |
 
-### vwap_dev
+### minute_ma（8 票扩样）
+
+| 项 | 值 |
+|---|---|
+| 标的 | 000792/002192/002648/002709/601899/603998/600036/600519 |
+| 样本内第 1 名 | 仍为 `603998` short=5 long=30，超额 +4.19%（9 笔） |
+| 样本外超额 | **+0.22%**（3 笔，几乎归零） |
+| 过拟合差距 | 0.0pp |
+| 样本外正超额变体 | **1 / 5** |
+| 结论 | **overfit_risk**（仅 1/5 变体为正、OOS 收益贴地；不是 candidate） |
+
+### vwap_dev（3 票样本）
 
 | 项 | 值 |
 |---|---|
@@ -37,8 +48,10 @@
 
 ## 结论
 
-1. 两个日内网格在 25 天真实样本上都是“样本内好看、样本外转负”，
-   **不支持把任何参数写进生产规则集**；
+1. 两个日内网格在 25 天真实样本上都没有通过样本外检验：
+   `minute_ma` 3 票 **reject**、8 票 **overfit_risk**（仅 1/5 变体正超额、
+   OOS +0.22% 贴地）；`vwap_dev` 3 票 **reject**；
+   **均不支持把任何参数写进生产规则集**；
 2. 样本只有 25 天 / 3 只票，统计力有限；结论是“当前证据不足且偏负面”，
    不是“日内规则永远无效”；
 3. 继续积累分钟历史与更多标的，按月重跑；若未来出现 `candidate`，
@@ -56,6 +69,11 @@ python -m paper_trading.cli strategy research \
 python -m paper_trading.cli strategy research \
   --grid vwap_dev --symbols 000792 601899 603998 \
   --days 250 --split 0.6 --top 5 --min-oos-trades 2 --json
+
+# 8 票扩样（需放大 worker 超时）
+PT_RQ_WORKER_TIMEOUT=1800 python -m paper_trading.cli strategy research \
+  --grid minute_ma --symbols 000792 002192 002648 002709 601899 603998 600036 600519 \
+  --days 250 --split 0.6 --top 5 --min-oos-trades 3 --json
 ```
 
 > 日内研究现在会把窗口收窄到“有分钟线的交易日”（v0.12.39），否则样本内
