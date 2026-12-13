@@ -75,11 +75,23 @@ def test_parse_price_zone_real_mother_shapes(text, expect):
     "暂无买入区间，仅在跌破4元/股时重新评估",
     "当前不建议买入，若跌破系统保守估值12.45元/股可重新评估",
     "PE 8-12", "PB 2.5-2.8 之间", "PE低于10倍或钴价企稳时",
+    "PE8-12", "PE8-12元", "PE8~12", "PB2.5-2.8", "8-12倍",
     "ROE回复至15%以上且OCF明显改善时考虑", "数据不足",
     "观望，不设买入区间",
 ])
 def test_parse_price_zone_rejects_placeholders_and_valuations(text):
     assert parse_price_zone(text) is None
+
+
+@pytest.mark.parametrize("text, expect", [
+    # Issue #19 修复时保护：估值标签在远处、价格标签在近处，不能误伤
+    ("PE低于6倍，对应股价约15元以下", (None, 15.0)),
+    ("PB<1.5或PE<8对应约14元以下", (None, 14.0)),
+    ("55-60元（对应PE 12-13倍）", (55.0, 60.0)),
+    ("6.5-7.0元(对应PE 10-11倍、PB 1.4-1.5倍)", (6.5, 7.0)),
+])
+def test_parse_price_zone_keeps_explicit_price_with_distant_valuation(text, expect):
+    assert parse_price_zone(text) == expect
 
 
 def test_classify_buy_zone_matrix():
@@ -93,7 +105,8 @@ def test_classify_buy_zone_matrix():
 
 
 @pytest.mark.parametrize("zone", [
-    "N/A", "暂无", "PE 8-12", "PB 2.5-2.8 之间", "5.5-6.5元（市值50亿）",
+    "N/A", "暂无", "PE 8-12", "PE8-12", "PB2.5-2.8",
+    "5.5-6.5元（市值50亿）",
 ])
 def test_buy_violation_rejects_invalid_or_mixed_zone(zone):
     refs = {"002558": {**REFS["002558"], "buy_zone": zone}}
