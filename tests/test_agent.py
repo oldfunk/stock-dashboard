@@ -629,6 +629,86 @@ def test_arm_rejects_buy_condition_conflicting_with_sell_action(tmp_path):
     assert ConditionalOrders(b.account_db_path).list_all(5) == []
 
 
+def test_arm_mother_rejects_buy_condition_on_non_buy_signal(tmp_path):
+    """2026-12-13 母侧审计：买入条件曾绕过 `_mother_block`，HOLD/AVOID 也能挂。"""
+    from types import SimpleNamespace
+
+    b = _bridge(str(tmp_path), _fresh_bars())
+    b.scheme = SimpleNamespace(source="mother")
+    t = AgentTrader(b, AgentConfig(picks_enabled=False))
+    today = datetime.now().date().isoformat()
+    t._mother_refs = lambda: ({"600519": {
+        "signal": "HOLD", "buy_zone": "8-12", "ai_failed": False}}, today)
+    exp = (datetime.now() + timedelta(days=2)).date().isoformat()
+    res = t._arm_conditions([{
+        "symbol": "600519", "side": "buy", "cond_type": "price_below",
+        "cond_value": 11.0, "value": 8000, "expiry": exp,
+        "note": "回踩", "source": "ai"}])
+    assert res["n_created"] == 0 and res["n_rejected"] == 1
+    assert "母策略" in res["rejected"][0]["why"] and "HOLD" in res["rejected"][0]["why"]
+
+
+def test_arm_mother_allows_valid_buy_condition(tmp_path):
+    from types import SimpleNamespace
+
+    b = _bridge(str(tmp_path), _fresh_bars())
+    b.scheme = SimpleNamespace(source="mother")
+    t = AgentTrader(b, AgentConfig(picks_enabled=False))
+    today = datetime.now().date().isoformat()
+    t._mother_refs = lambda: ({"600519": {
+        "signal": "BUY", "buy_zone": "10-12", "ai_failed": False}}, today)
+    exp = (datetime.now() + timedelta(days=2)).date().isoformat()
+    res = t._arm_conditions([{
+        "symbol": "600519", "side": "buy", "cond_type": "price_below",
+        "cond_value": 11.0, "value": 8000, "expiry": exp,
+        "note": "回踩", "source": "ai"}])
+    assert res["n_created"] == 1, res
+
+
+def test_arm_mother_cancels_stale_buy_condition(tmp_path):
+    """母信号转 AVOID 后，已挂买入条件必须撤销（不只补卖）。"""
+    from types import SimpleNamespace
+
+    from paper_trading.engine.conditional import ConditionalOrders
+
+    b = _bridge(str(tmp_path), _fresh_bars())
+    b.scheme = SimpleNamespace(source="mother")
+    t = AgentTrader(b, AgentConfig(picks_enabled=False))
+    exp = (datetime.now() + timedelta(days=2)).date().isoformat()
+    co = ConditionalOrders(b.account_db_path)
+    ok, msg, _ = co.create({
+        "symbol": "600519", "side": "buy", "cond_type": "price_below",
+        "cond_value": 11.0, "value": 8000, "expiry": exp})
+    assert ok, msg
+    today = datetime.now().date().isoformat()
+    t._mother_refs = lambda: ({"600519": {
+        "signal": "AVOID", "buy_zone": "11-12", "ai_failed": False}}, today)
+    res = t._arm_conditions([])          # 即使本批没有新条件也要复核已挂条件
+    assert res["cancelled"] and res["cancelled"][0]["symbol"] == "600519"
+    row = co.list_all(1)[0]
+    assert row["status"] == "cancelled"
+    assert "母策略" in (row["detail"] or "")
+
+
+def test_held_trading_days_refetches_when_window_too_short():
+    """30 根日线覆盖不到建仓日时会多数/少数；必须补足，不能把 30 当全部。"""
+    from types import SimpleNamespace
+
+    t = AgentTrader.__new__(AgentTrader)
+    t.cfg = AgentConfig(min_holding_days=120)
+    pos = SimpleNamespace(entry_day="2026-01-05", total_volume=100)
+    long_bars = [SimpleNamespace(timestamp=datetime(2026, 1, 5) + timedelta(days=i))
+                 for i in range(150)]
+    t.bridge = SimpleNamespace(
+        broker=SimpleNamespace(get_position=lambda sym: pos),
+        bar_source=SimpleNamespace(get_bars=lambda sym, limit: long_bars))
+    short = long_bars[-30:]
+    assert t._held_trading_days("600519", "2026-08-01", short) == 150
+    # 补取后仍覆盖不到建仓日：放弃闸门（数据缺口不锁仓）
+    t.bridge.bar_source = SimpleNamespace(get_bars=lambda sym, limit: short)
+    assert t._held_trading_days("600519", "2026-08-01", short) is None
+
+
 def test_arm_clamps_buy_condition_to_order_cap(monkeypatch, tmp_path):
     """买入条件的 value 超单笔上限时按上限截断（G2-6 同一把尺子）。
 
@@ -659,6 +739,24 @@ def test_arm_clamps_buy_condition_to_order_cap(monkeypatch, tmp_path):
         "expiry": f"{exp}T23:59", "note": "x", "source": "ai"}])
     assert res2["n_created"] == 0 and res2["n_rejected"] == 1
     assert "超单笔上限" in res2["rejected"][0]["why"]
+
+
+def test_action_style_is_audited(tmp_path):
+    """:8080 万能型：AI 声明 style，执行层落审计（不限制选股风格）。"""
+    from datetime import datetime
+
+    b = _bridge(str(tmp_path), _fresh_bars())
+    t = AgentTrader(b, AgentConfig(max_orders_per_run=3,
+                                   max_order_value=20000.0))
+    res = t._execute_actions(
+        actions=[{"action": "buy", "symbol": "600519", "volume": 100,
+                  "reason": "趋势突破", "basis": ["recent_closes"],
+                  "risk_stop": 8.0, "style": "trend"}],
+        summary="", symbols=["600519"], all_bars={"600519": _fresh_bars()},
+        latest_prices={"600519": 12.9}, cash=1000000.0, positions={},
+        nav_total=1000000.0, dry_run=True, mode="live",
+        now=datetime.now().isoformat(), from_plan=False)
+    assert res["decisions"][0]["style"] == "trend"
 
 
 def test_trader_prompt_has_exit_playbook():

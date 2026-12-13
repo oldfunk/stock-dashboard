@@ -51,6 +51,9 @@ cd "$ROOT" || { echo "no such root: $ROOT" >&2; exit 2; }
 echo "release-gate $STAMP root=$ROOT"
 echo "account_db=$ACCT_DB data_db=$DATA_DB"
 
+# 0) 仓库卫生：本地数据/密钥/运行时产物绝不能进 git
+step "repo hygiene" "$PY" scripts/repo_hygiene.py --strict
+
 # 0) 钱类快照（只记录，不判红；发布前后人工对照）
 echo ""
 echo "=== money snapshot (pre) ==="

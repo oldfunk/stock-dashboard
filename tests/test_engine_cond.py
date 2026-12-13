@@ -134,6 +134,66 @@ def test_condition_runner_triggers_and_fills(tmp_path):
     assert pos.total_volume % 100 == 0 and pos.total_volume == 2000
 
 
+def test_condition_runner_mother_gate_rejects_non_buy(tmp_path, monkeypatch):
+    """2026-12-13 母侧审计：条件单触发时母信号已转 HOLD/AVOID，必须拒买。
+
+    挂单时校验过一次不够——条件可能过夜，母信号每天都会更新。
+    """
+    from types import SimpleNamespace
+
+    from paper_trading.agent import mother_strategy
+    from paper_trading.engine.runner import ConditionRunner
+    from paper_trading.models import Bar
+
+    refs = {"000001": {"signal": "HOLD", "buy_zone": "8-12", "ai_failed": False}}
+    monkeypatch.setattr(mother_strategy, "current_refs",
+                        lambda: (refs, datetime.now().date().isoformat()))
+    b = _bridge(str(tmp_path))
+    b.scheme = SimpleNamespace(source="mother")
+    b.data_db.upsert_bars([Bar(symbol="000001",
+                               timestamp=datetime.now() - timedelta(days=10000 + i),
+                               open=10.0, high=10.2, low=9.8,
+                               close=10.0, volume=100) for i in range(30)])
+    co = ConditionalOrders(str(tmp_path / "acct-mother.db"))
+    co.create({"symbol": "000001", "side": "buy", "cond_type": "price_below",
+               "cond_value": 10.0, "value": 20000})
+    quotes = {"000001": {"code": "000001", "price": 9.95, "prev_close": 10.0,
+                         "high": 10.0, "low": 9.9, "volume": 1e6,
+                         "change_pct": -0.5}}
+    r = ConditionRunner(b, co, min_ticket_cny=1000, max_per_day=5).tick(quotes)
+    assert not r["filled"] and r["rejected"]
+    assert "母策略复核" in r["rejected"][0]["why"] and "HOLD" in r["rejected"][0]["why"]
+    row = co.list_all(1)[0]
+    assert row["status"] == "rejected" and "母策略复核" in (row["detail"] or "")
+
+
+def test_condition_runner_mother_gate_allows_valid_buy(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from paper_trading.agent import mother_strategy
+    from paper_trading.engine.runner import ConditionRunner
+    from paper_trading.models import Bar
+
+    refs = {"000001": {"signal": "BUY", "buy_zone": "8-12", "ai_failed": False}}
+    monkeypatch.setattr(mother_strategy, "current_refs",
+                        lambda: (refs, datetime.now().date().isoformat()))
+    b = _bridge(str(tmp_path))
+    b.scheme = SimpleNamespace(source="mother")
+    b.data_db.upsert_bars([Bar(symbol="000001",
+                               timestamp=datetime.now() - timedelta(days=10000 + i),
+                               open=10.0, high=10.2, low=9.8,
+                               close=10.0, volume=100) for i in range(30)])
+    co = ConditionalOrders(str(tmp_path / "acct-mother-ok.db"))
+    co.create({"symbol": "000001", "side": "buy", "cond_type": "price_below",
+               "cond_value": 10.0, "value": 20000})
+    quotes = {"000001": {"code": "000001", "price": 9.95, "prev_close": 10.0,
+                         "high": 10.0, "low": 9.9, "volume": 1e6,
+                         "change_pct": -0.5}}
+    r = ConditionRunner(b, co, min_ticket_cny=1000, max_per_day=5).tick(quotes)
+    assert r["filled"] and r["filled"][0]["symbol"] == "000001"
+    assert co.list_all(1)[0]["status"] == "filled"
+
+
 def test_condition_runner_rejects_small_explicit_volume(tmp_path):
     """显式 volume 也不能绕过手续费地板（低价股 100 股 <5000 元）。"""
     from paper_trading.engine.runner import ConditionRunner

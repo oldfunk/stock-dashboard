@@ -78,6 +78,26 @@
 | `release-v0.12.38.md` | v0.12.38 买入条件挂单按单笔上限预裁 |
 | `release-v0.12.39.md` | v0.12.39 日内研究窗口按分钟覆盖日收窄 |
 | `release-v0.12.40.md` | v0.12.40 rq worker 超时可配 |
+| `release-v0.12.41.md` | v0.12.41 双实例分工 + 价值手册 + 价值研究卡 |
+| `release-v0.12.42.md` | v0.12.42 契约探针口径修正（补 v0.12.41 门禁） |
+| `release-v0.12.43.md` | v0.12.43 交易策略优化阶段 + 仓库卫生 |
+| `release-v0.12.44.md` | v0.12.44 :8081 完全遵循母项目 + 研究启动 |
+| `release-v0.12.45.md` | v0.12.45 反机械执行 + 数据质量闸 |
+| `release-v0.12.46.md` | v0.12.46 母侧审计复核修复 + 数据/执行闸收口 |
+| `strategy-cadence-weekly.md` | 周频调仓（可选频率策略）设计、执行闸、配置与回滚 |
+| `shadow-value-20261213.md` | 影子价值组合：母 BUY+buy_zone 在 2026-07~12 的模拟结果 |
+| `factor-ic-20261213.md` | 母筛选因子横截面 IC 研究（质量正、成长/score 负，样本有限） |
+| `decision-principles.md` | 决策原则：反抠字眼、分析/执行分层、数据 fail-closed |
+| `strategy-component-review-20261213.md` | 子项目策略部件审视（数据/选股/仓位/执行/风控/评价） |
+| `research-program.md` | 价值/通用策略研究计划：文献、数据、因子、样本外、门禁 |
+| `literature-review-value-20261213.md` | 价值投资文献初步调研（摘要级，未全文复现） |
+| `value-validation-gates.md` | 价值策略快速验证门禁：不等 120 天的早期刹车 |
+| `signal-research-20261213.md` | 母价值信号 cohort 研究：方向/样本/阶段偏差 |
+| `repo-hygiene.md` | 提交卫生：禁止入库清单、检查命令、远端分支/发布流程 |
+| `trading-strategy-doctrine.md` | 交易策略优化纲领：母子边界、三个时钟、验证与评审门禁 |
+| `value-strategy-8081.md` | :8081 母项目价值策略定位、权威输入、执行手册 |
+| `mother-signal-audit-20261212.md` | 母价值信号覆盖/买入区间审计（只读） |
+| `weekend-review-20261212.md` | 2026-12-12 周末运行检查与下周方向 |
 | `research-intraday-20261208.md` | G3-5 真实分钟样本外研究（minute_ma/vwap_dev 均 reject） |
 | `shadow-observation-20261208.md` | 影子参与率 30 天观察（G2-4 决策材料，只读） |
 | `incident-2026-12-03-rq-fingerprint.md` | 12-02/12-03 rq tick 指纹漂移停摆复盘 |

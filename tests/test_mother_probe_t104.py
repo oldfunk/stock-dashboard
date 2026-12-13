@@ -28,7 +28,7 @@ def _mother(tmp_path, *, payload=PAYLOAD, signals=None, codes=BENCHMARK_CODES,
     for code, pl in rows:
         vals = {"code": code, "run_date": "2026-11-23",
                 "ai_trade_strategy": pl, "ai_failed": 0, "score": 67.4,
-                "status": "active"}
+                "status": "active", "selected_for_ai": 1}
         cols = [x for x in screening_cols]
         c.execute(f"INSERT INTO screening_result ({','.join(cols)})"
                   f" VALUES ({','.join('?' * len(cols))})",
@@ -61,6 +61,26 @@ def test_probe_bad_json_is_shape_error(tmp_path):
     out = probe_strategy(_mother(tmp_path, payload="{not-json"), today="2026-11-24")
     assert out["ok"] is False
     assert any(e["code"] == "bad_json" for e in out["errors"])
+
+
+def test_probe_skips_empty_unselected_rows(tmp_path):
+    """未送 AI 的行（selected_for_ai=0）空策略是正常形状，不算契约漂移。"""
+    cols = ("code", "run_date", "ai_trade_strategy", "ai_failed",
+            "score", "status", "selected_for_ai")
+    mdir = _mother(tmp_path, signals=[("603998", ""), ("600519", PAYLOAD)],
+                   screening_cols=cols)
+    out = probe_strategy(mdir, today="2026-11-24")
+    assert out["ok"] is False               # 603998 选中但为空 → 仍是错
+    assert any(e["code"] == "empty" for e in out["errors"])
+    db = mdir / "data" / "db" / "stock_dashboard.db"
+    c = sqlite3.connect(db)
+    c.execute("UPDATE screening_result SET selected_for_ai=0 WHERE code='603998'")
+    c.commit()
+    c.close()
+    out2 = probe_strategy(mdir, today="2026-11-24")
+    assert out2["ok"] is True
+    assert out2["shape"]["skipped_unselected"] == 1
+    assert not any(e["code"] == "empty" for e in out2["errors"])
 
 
 def test_probe_unknown_signal_is_shape_error(tmp_path):

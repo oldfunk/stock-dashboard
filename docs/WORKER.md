@@ -2515,6 +2515,7 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   - :8081 已 vendor v0.12.33（母本地 commit `3662ec0`）：m3 **red=0**、
     ops 0 red、verify-instance **PASS**；
   - 两份 12-08 计划（#38/#30）均无买卖动作（全 hold），重点只确认无意外下单。
+  - **issue #3 已关闭**（2026-12-08）：附 v0.12.33 修复证据与两实例验证。
 
 - [x] **T176 AI 计划摘要与 actions 一致性**（2026-12-08）：
   - 发现 :8081 plan #30 摘要称“执行1笔买入 002215 100股”，但 actions
@@ -2587,6 +2588,8 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   - **2026-12-08 真实研究完成**（25 天 / 000792、601899、603998）：
     - `minute_ma`：IS 第 1 名 +3.41% → OOS **-1.73%**，0/5 正超额 → reject；
     - `vwap_dev`：IS 第 1 名 +2.88% → OOS **-2.85%**，0/5 正超额 → reject；
+    - 8 票扩样（加 002192/002648/002709/600036/600519）：
+      `minute_ma` IS +4.19% → OOS **+0.22%**，仅 **1/5** 正超额 → **overfit_risk**；
     - 结论：当前证据不支持写生产；文档 `docs/research-intraday-20261208.md`；
     - G3-5 关闭，继续积累样本按月重跑。
 
@@ -2595,3 +2598,250 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   - `PT_RQ_WORKER_TIMEOUT`（秒，下限 30，默认 600，非法回退）仅用于研究/优化；
   - 新增 1 项测试；全量 **1219 passed / 13 skipped**；发布 v0.12.40；
   - 三票真实研究结论见 `docs/research-intraday-20261208.md`（均 reject）。
+  - :8080 部署 v0.12.40：release-gate **GO**、verify **PASS**；
+  - :8081 vendor v0.12.40（母本地 commit `ffb845f`）：m3 red=0、verify **PASS**。
+
+- [x] **T184 G4-1 每日巡检收口**（2026-12-08）：
+  - 解析 :8080/:8081 `logs/ops.log`：2026-11-28 ~ 12-07 连续 10 天 `red=0`，
+    其中 6 个交易日（11-30、12-01~04、12-07），满足“≥5 个交易日误报为 0”；
+  - 两实例仅 `qfq` 告警（已知数据口径，需人工看趋势，不是巡检故障）；
+  - `m3 daily-check` 当前：cond_chain armed=3 / cancelled=12 / expired=143，
+    `cond_loop` green，开盘前无异常；
+  - 巡检 cron（21:10 备份 + 21:20 ops）保持；G4-1 关闭。
+
+- [x] **T185 周频调仓（立项口径回正）**（2026-12-09，未发版/未部署）：
+  - 立项口径：日频选股 + 周复盘调仓、持有 10–30 个交易日；实际 2.4 个月
+    56 笔成交、换手约 4.8x NAV，明显偏日频；
+  - 新增 `strategy/cadence.py`：本周调仓日（默认周一，遇假日顺延；周五休市
+    回退到本周最后交易日）；
+  - `AgentConfig` + `agent.local.yaml`（gitignored）：`rebalance_enabled`
+    默认 false（AI 自主）；`rebalance_weekday=0`、`min_holding_days=10`；
+    :8081 用 local override 开启，:8080 不强制；三层接线/wiring 无断层；
+  - `_execute_actions`：开启时非调仓日 buy 拒；非调仓日常规 sell 拒；未满
+    最短持有期的常规 sell 拒；`exit_type` 落审计；止损/止盈/论点破坏/
+    时间止损/母策略 AVOID 不受限；
+  - `_arm_conditions`：开启时非调仓日拒绝新挂买入条件，卖出条件照常；
+  - prompt/默认手册：关闭时只给“节奏建议（非强制）”，开启时写调仓日/维护日；
+  - 新增 `test_rebalance_cadence.py` 4 项；`test_agent_local_override.py` 2 项；
+  - **按用户要求不 bump 版本/不打 tag/不发 Release/不部署**，待显式发版指令。
+
+- [x] **T186 周末检查与下周方向**（2026-12-12）：
+  - 两实例 0.12.40 active、ops 12-08~11 red=0、m3 red=0、verify PASS；
+  - :8080 本周 +1.58% vs 沪深300 -0.11%（超额 +1.69pp）；成立以来
+    -4.12% vs -8.09%（超额 +3.96pp），MDD 9.13%，健康度 watch；
+  - 发现：周频代码未部署（本周买入仍在周三/周四）；周末 daily-check
+    有 fees/plan_chain 假黄；plan #42 摘要称“设置条件单”但 conditions 为空；
+    有色集中度 60.2%；:8081 99.3% 现金（母信号无 BUY/安全边际，按价值纪律
+    持有现金，不是故障）；
+  - 报告 `docs/weekend-review-20261212.md`；下一步：:8081 价值策略上线、
+    修假黄/摘要一致性 → 行业上限暂不动；不新增日内策略。
+
+- [x] **T187 实例级 `agent.local.yaml`（2026-12-12，未发版）**：
+  - 用户口径：:8080 保持 AI 自主，不强制周频；:8081 是母项目价值策略实例；
+    两实例同一份代码，只允许策略/频率配置差异；
+  - `load_config` 读取与 `config.yaml` 同目录的 `agent.local.yaml`
+    （gitignored），只覆盖 `agent` 段；支持 `agent:` 或顶层键两种写法；
+  - 默认 `config.yaml` 的 `rebalance_enabled` 保持 **false**；
+    :8081 只在 local override 开启，不动默认/不 fork 代码；
+  - 新增 `tests/test_agent_local_override.py` 2 项；全量 **1225 passed / 13 skipped**；
+  - 周末发现 `test_liquidation_safety._seed_position` 用 `now+1天` 解冻：
+    周六跑时 +1 落在周日（T+1 解冻日已跳到周一），4 项清仓安全测试假红；
+    改为 `now+7天`，与周末/节假日无关；
+  - 未 bump 版本/未部署。
+
+- [x] **T188 :8081 母项目价值策略手册（2026-12-12，未发版）**：
+  - 用户定位：:8080 独立/万能型自主交易；:8081 依赖母项目价值策略，
+    按母信号/分析做投资研究；两者不是“主/实验”关系；
+  - 新增 `strategy/mother_playbook.py::MOTHER_VALUE_RULES`：安全边际
+    （母 signal=BUY + buy_zone + 目标价折价/估值）、质量（ROE/OCF/负债）、
+    仓位（25%/90%/5 只/首笔 1/3–1/2/不补跌）、持有 10–30 日、卖出
+    （AVOID/stop_loss/take_profit/论点破坏/30 日时间止损）、不参考 MA；
+  - `mother_scheme` 接入该手册（此前 rules 为空，只有 5 行 MOTHER_RULES）；
+  - 新增 `tests/test_mother_playbook.py` 3 项；全量 **1228 passed / 13 skipped**；
+  - 文档 `docs/value-strategy-8081.md`；:8081 的 `agent.local.yaml` 开启
+    周频作为价值纪律；:8080 默认仍 `rebalance_enabled=false`；
+  - 未 bump 版本/未部署。
+
+- [x] **T189 v0.12.42 双实例分工发布**（2026-12-12）：
+  - :8080 独立/万能型 AI 自主；默认 `rebalance_enabled=false`，不强制周频；
+  - :8081 母项目价值策略：`MOTHER_VALUE_RULES` + `agent.local.yaml`
+    开启周频/最短持有期（价值纪律）；
+  - `agent.local.yaml` 实例级覆盖（gitignored）；两实例同一份代码；
+  - `strategy value-cards` 只读价值研究卡；:8081 上下文自动附带；
+  - 母信号审计：最新一轮 1 BUY / 9 空信号 / 5 个买入区间与现价差 1.5x+；
+  - 全量 **1231 passed / 13 skipped**；tag v0.12.42；release-gate / vendor /
+    两实例 verify 结果见发布记录。
+  - :8080 部署 v0.12.42：release-gate **GO**（首跑因契约探针误报 NO-GO，
+    修在 v0.12.42 后 GO）、verify **PASS**；`strategy value-cards` 实测可用。
+  - :8081 vendor v0.12.42（母本地 commit `04b87e5`）；`agent.local.yaml`
+    开启 `rebalance_enabled=true / weekday=0 / min_holding_days=10`；
+    `scheme=mother`、价值手册已进 rules；m3 red=0、verify **PASS**。
+  - 两实例版本统一 v0.12.42；差异只有 :8081 的 local 价值纪律配置。
+  - 已建下周一 08:45/09:45 双实例检查自动化；周二 09:45 维护日检查、
+    周五 17:50 下周计划检查。
+
+- [x] **T190 交易策略优化阶段（2026-12-12，未发版）**：
+  - 文档 `docs/trading-strategy-doctrine.md`：母项目只做分析、子项目读报告
+    做策略；周=验证、月=归因、季=评策略；价值不按周考核；
+  - :8080 万能型：general 手册加“风格自主”（trend/value/event/
+    mean_reversion），动作声明 `style` 并进审计；仍不强制周频；
+  - :8081 价值：持有目标改 **6–12 个月起、可 3–5 年**；去掉 30 日时间
+    止损，改为季度复核/1–2 年无进展才时间止损；价值手册/方案说明同步；
+  - `mother.analysis_reports`：解析 `ai_analysis` 的 verdict、margin_of_safety、
+    price_tiers、moat/management/info_grade/veto/mirror/reverse_thinking；
+    `value-cards` 输出 `analysis` 块与 flags；`screening_detail` 不塞长文本；
+  - `strategy value-scorecard`：母 BUY/HOLD/AVOID 前向 20/60/120 日超额/
+    胜率，按 confidence/verdict 分组；用于周验证，不要求周交易；
+  - 全量 **1234 passed / 13 skipped**；
+  - 生产仍 0.12.42；:8081 `min_holding_days` 暂 10（与新 6–12 月口径
+    不匹配），下一版部署时改 120；**未 bump/未发版/未部署**。
+
+- [x] **T191 v0.12.45 策略优化阶段发布 + 仓库卫生**（2026-12-12）：
+  - 版本 v0.12.45；全量 **1234 passed / 13 skipped**；
+  - 新增 `scripts/repo_hygiene.py` 并接入 `release-gate`（`--strict`）：
+    禁止跟踪 secrets/DB/logs/backups/var/本地配置/缓存，检查 >5MB 与密钥串；
+  - `docs/repo-hygiene.md` + AGENTS 提交卫生硬规则；
+  - 远端清理：删除 43 个已合并历史分支；保留 main + 3 个未合并分支；
+  - 两实例同 tag v0.12.45；:8080 自主；:8081 价值 + local
+    `min_holding_days=120`；发布记录见 `docs/release-v0.12.45.md`。
+  - :8080 release-gate **GO**（repo hygiene PASS、1234 tests）、verify **PASS**；
+  - :8081 vendor v0.12.45（母本地 commit `755443d`）；`agent.local.yaml`
+    `rebalance_enabled=true / weekday=0 / min_holding_days=120`；
+    价值手册 6–12 月/3–5 年、`value_cards.analysis` 可用；m3 red=0、
+    verify **PASS**；
+  - `value-scorecard` 实测可用（769 条 outcome；BUY/AVOID/HOLD 分组；
+    最新信号 27 只：1 BUY/5 HOLD/12 AVOID/9 空）。
+
+- [x] **T192 价值信号 cohort 研究（2026-12-13，未发版）**：
+  - `analysis_outcome` 1,538 行（双基准）→ 去重 746 条；20日 386、60日 378、
+    **120日 0**；
+  - BUY 20日均超额 +10.39pp / 胜率 91.3%，但仅 23 个样本且集中在 7 月
+    强势阶段；8 月整体 -1.72pp → **不能当策略有效的证明**；
+  - 高 confidence 反而 -0.63pp；MOS 分桶不单调；verdict 文本覆盖不足；
+  - 自算 90 日：BUY 对沪深300 +12.87pp，但**同日横截面 BUY−全池
+    20/60 日约 0、90 日 -4.71pp** ⇒ 超额主要是池子/风格 beta，不是
+    横截面选股 alpha；AVOID 也不是“会跌”；
+  - `value-scorecard` 增强：按 stock/date/signal 去重、verdict 规范化、
+    by_mos/by_month、`sufficient_20/60/120`、单位 pp、warnings；
+  - 报告 `docs/signal-research-20261213.md`；
+  - 结论：**继续周验证/月归因/季评策略，不因短窗成绩改 :8081 频率**；
+  - 未 bump/未发版/未部署。
+
+- [x] **T193 `strategy value-cohort` 常驻研究工具（2026-12-13，未发版）**：
+  - 新增 `strategy/value_cohort.py` + CLI `strategy value-cohort`：
+    自算 20/60/90/120 日 T+1 前向收益（不依赖母库 `ret_120`）；
+  - 输出 `by_signal`（相对基准超额）与 `cross_section`
+    （同日 BUY−全池 / BUY−AVOID / HOLD−全池），剔除池子/风格 beta；
+  - 自动 warning：120 日样本 0、20 日 <100、横截面日期 <10；
+  - 新增 `tests/test_value_cohort.py`；全量 **1235 passed / 13 skipped**；
+  - 未 bump/未发版/未部署。
+
+- [x] **T194 价值策略快速门禁（2026-12-13，未发版）**：
+  - 新增 `strategy value-gate`：基于同日横截面 60/90 日 spread 做
+    `insufficient/watch/candidate/reject` 早期判定；
+  - 预注册阈值：60日 n≥6 且 ≤0 → reject；≥+2pp 且胜率≥55%、90日不转负
+    → candidate；90日 ≤0 → reject；
+  - 当前生产数据判定 **reject（暂不加新价值暴露）**：60日 -0.04pp/7 日期、
+    90日 -4.71pp/7 日期；不清现有仓位；
+  - 文档 `docs/value-validation-gates.md`；
+  - 全量 **1235 passed / 13 skipped**；未 bump/未发版/未部署。
+
+- [x] **T195 :8081 改为完全遵循母项目（2026-12-13，未发版）**：
+  - 用户口径：:8081 不做额外投资限制，完全遵循母项目，否则不算遵循；
+  - `MOTHER_VALUE_RULES` 重写：母 signal/buy_zone/verdict/stop/target 为权威；
+    子项目不额外加 MOS/护城河/质量/最短持有期/固定周频否决，只保留账户
+    执行风控（100 股、T+1、现金、单笔/仓位、涨跌停/停牌）；
+  - `mother_scheme` desc/exits、`MOTHER_RULES`、AGENTS、价值策略文档同步；
+  - :8081 local 计划改为 `rebalance_enabled=false`（持续追踪，不固定周频）；
+  - 研究工具 `value-cards/value-scorecard/value-cohort/value-gate` 只展示/审计，
+    不改变母信号执行；
+  - 全量 **1235 passed / 13 skipped**；未发版。
+
+- [x] **T196 学术调研启动（2026-12-13，未完成）**：
+  - 新增 `docs/research-program.md`：文献→数据/偏差→因子/样本外→影子/纸盘→
+    :8080 通用策略验证；
+  - 新增 `docs/literature-review-value-20261213.md`：Liu-Stambaugh-Yuan
+    (2019) 中国 EP/剔除最小30%、Asness QMJ、Novy-Marx 毛利率、
+    Piotroski F-score、Sloan 应计、Jegadeesh-Titman 动量等初步检索；
+  - 明确：这是摘要级初步检索，**不是完整全文复现**；不因文献直接扩大暴露；
+  - 全量 **1235 passed / 13 skipped**；未发版。
+
+- [x] **T197 母筛选因子 IC 初测（2026-12-13，研究）**：
+  - 127 轮 screening_result（20–28 只/轮），T+1 开盘进、20/60/90 日收盘出；
+  - 质量类正 IC：净利率 +0.22/+0.33/+0.33、OCF/股 +0.30/+0.39/+0.41、
+    毛利率 +0.16/+0.37/+0.37；月度方向 5 个月均为正；
+    池内质量 Top20%−Pool：**+3.4/+6.8/+6.4pp**（未扣成本）；
+  - 成长类强负：营收增长 -0.30/-0.52/-0.45、净利增长 -0.27/-0.52/-0.42；
+    8 月起持续为负；Top20%−Pool **-4.8/-10.1/-10.3pp**；
+  - EP -0.10/-0.31/-0.38；母 score -0.13/-0.01/-0.20；
+  - 样本仅 5 个月、筛选后池子、窗口重叠、未扣成本 → 只作方向线索，
+    不改 :8081 执行；见 `docs/factor-ic-20261213.md`；
+  - 未 bump/未发版/未部署。
+
+- [x] **T198 v0.12.45 发布 + :8081 全跟随部署（2026-12-13）**：
+  - 全量 **1235 passed / 13 skipped**；tag v0.12.45；GitHub Release；
+  - :8080 release-gate **GO**（repo hygiene PASS）、verify **PASS**；
+  - :8081 vendor v0.12.45（母本地 commit `491bd64`）；`agent.local.yaml`
+    仅 `rebalance_enabled=false`；scheme=mother、价值手册“完全遵循母项目”、
+    `value_cards.analysis` 可用；m3 red=0、verify **PASS**；
+  - 两实例同版本；:8081 不加子项目投资否决，持续追踪母信号；
+  - 研究：文献初步 + 因子 IC 初测已完成；全市场/长样本/点时/成本/样本外
+    仍在 `docs/research-program.md` 进行中，不宣称策略有效。
+
+- [x] **T199 策略部件审视与通用手册质量提示（2026-12-13，未发版）**：
+  - `docs/strategy-component-review-20261213.md`：数据/选股/仓位/执行/
+    风控/离场/评价/配置逐项审视；
+  - :8081 保持完全遵循母项目、`rebalance_enabled=false`、不额外否决；
+  - :8080 `GENERAL_RULES` 增加“质量/现金流优先、高增长/高估值不追”
+    的可解释提示（非硬过滤），保留 AI 自主；
+  - 建立 12-19 周六 09:30 价值信号周验证自动化（cohort/gate/scorecard）；
+  - 全量 **1235 passed / 13 skipped**；未 bump/未发版/未部署。
+
+- [x] **T200 影子价值组合模拟（2026-12-13，研究）**：
+  - 新增 `strategy shadow-value`：按母 BUY/AVOID、下一交易日开盘执行、
+    T+1/费用/滑点、最多 5 只/20% 权重/持有 60–120 日；
+  - 2026-07~12 结果：
+    - BUY+buy_zone：+1.03% vs 沪深300 -16.10%、池子等权 -9.45%，
+      MDD -6.48%，22 笔/9 平仓；
+    - 所有 BUY（忽略 zone）：+9.00%，但不符合母 buy_zone，只作对照；
+  - 结论：支持继续研究，不是策略有效证明；样本仅 5 个月/9 个平仓；
+  - 文档 `docs/shadow-value-20261213.md`；全量 **1239 passed / 13 skipped**；
+  - 未 bump/未发版/未部署。
+
+- [x] **T201 v0.12.45 反机械执行 + 数据质量闸（2026-12-13）**：
+  - 用户指出“完全按照母项目”是抠字眼；新增 `docs/decision-principles.md`
+    + AGENTS 0.1：分析/执行分层、不机械照字面、数据 fail-closed；
+  - `buy_violation`：BUY 但 buy_zone 缺失 → 拒绝；现价与区间偏离 >50%
+    → 明确“疑数据口径/单位异常”并拒绝；不添加 MOS/护城河投资否决；
+  - :8081 `rebalance_enabled=false`，持续追踪；数据闸只管坏数据；
+  - 新增 2 项测试；全量 **1239 passed / 13 skipped**；发布 v0.12.45；
+  - 发布结果见 `docs/release-v0.12.45.md`。
+  - :8080 release-gate **GO**（repo hygiene PASS）、verify **PASS**；
+  - :8081 vendor v0.12.45（母本地 commit `17fd73b`）；`agent.local.yaml`
+    仅 `rebalance_enabled=false`；规则“遵循母方向+数据质量闸”；m3 red=0、
+    verify **PASS**；
+  - 两实例统一 0.12.45；周一自动化已更新。
+
+- [x] **T202 母侧审计复核 v0.12.45（2026-12-13，v0.12.46）**：
+  - 上游 `stock-dashboard` 审计（Issue #18）五条发现逐条复现，全部成立：
+    `N/A`/`暂无`/`不适用` 等占位区间放行、PE/PB 文本误当价格、
+    价格+市值混合文本整段放行、买入条件单绕过母信号闸、AVOID 不撤销
+    已挂买入条件、`_held_trading_days` 只看 30 根日线；
+  - 修复：`classify_buy_zone` 三分类（price/market_cap/invalid）；
+    占位/否定/PE/PB → fail-closed；混合文本取价格部分；明确“亿/市值”
+    为已声明例外（只校验 signal）；`_arm_conditions` 接母信号闸并撤销
+    失效买入条件；`ConditionRunner` 触发时再校验；持有期窗口不足时补取；
+  - 文档纠正：执行口径以 `ai_trade_strategy` 为准，`ai_analysis` 只用于
+    研究卡展示，不额外作为子项目否决；
+  - 新增解析/闸门/触发/持有期测试；全量 **1281 passed / 14 skipped**；
+    发布 v0.12.46。
+
+- [x] **T203 审计分支 muse/t86-wiring-fix 复核合并（2026-12-13）**：
+  - 逐 diff 复核 + 分支全量 892 passed / 14 skipped（2 条失败为本分支
+    基线早于 main 的周末日期夹具，main 已修，非分支引入）；
+  - 保留 5 项仍有效修复：`_raw_has_today` fail-closed、`close_prices`
+    require_today、`_submitted_keys` 真提交才占位、`extra` 禁覆盖顶层键、
+    `aggregate_day_from_minutes` 只回退上一交易日；
+  - `cli.py` tick 写回取 main 的 `apply_outcomes` + 策略归属，**不**采用
+    分支旧版 mark 写法；合并后全量 **1247 passed / 14 skipped**；
+  - 结论：不因“审计”标签直接放行，保留证据、删除已被 main 超越的重复改动。

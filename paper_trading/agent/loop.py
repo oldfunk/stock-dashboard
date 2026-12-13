@@ -166,6 +166,14 @@ class AgentConfig:
     #: 策略健康策略：off=不注入；advisory=只注入建议（默认）；enforce=demote 时
     #: 拒绝新买入（卖出/持有不受影响）。enforce 是**用户显式策略**，不是默认。
     health_policy: str = "advisory"
+    #: 周频调仓（立项口径：日频选股、周复盘调仓、持有 10–30 个交易日）。
+    #: 代码默认关闭以兼容回测/测试；生产 config.yaml 显式开启。开启后：
+    #: 常规买卖只在 rebalance_weekday（默认周一，遇假日顺延）执行；
+    #: 非调仓日只允许止损/止盈/论点破坏卖出，不新开仓、不挂买入条件；
+    #: 持有未满 min_holding_days 的常规卖出被拒（硬止损/论点破坏/止盈除外）。
+    rebalance_enabled: bool = False
+    rebalance_weekday: int = 0
+    min_holding_days: int = 10
     #: 决策摘要返工：发现摘要与最终动作不一致时，让 AI 只重写摘要（不改动作）。
     #: 0=关闭；默认 1 次，失败降级为确定性摘要并留痕。
     summary_rework_attempts: int = 1
@@ -177,6 +185,14 @@ class AgentConfig:
                 f"agent.health_policy 非法：{self.health_policy!r}"
                 "（可选 off/advisory/enforce）")
         self.health_policy = hp
+        try:
+            self.rebalance_weekday = max(0, min(4, int(self.rebalance_weekday)))
+        except (TypeError, ValueError):
+            self.rebalance_weekday = 0
+        try:
+            self.min_holding_days = max(0, int(self.min_holding_days))
+        except (TypeError, ValueError):
+            self.min_holding_days = 10
 
 
 #: basis 允许引用的上下文顶层字段（前缀校验，防止 AI 编造数据字段）
@@ -185,7 +201,7 @@ _BASIS_PREFIXES = frozenset({
     "value_view", "stock_cards", "financial_summary", "dividend", "outcomes",
     "thesis", "fundamentals", "screening", "market_regime", "data_provenance",
     "news", "intraday", "portfolio", "strategy_health", "strategy_allocations",
-    "ai_scorecard",
+    "ai_scorecard", "value_cards",
 })
 
 
@@ -283,6 +299,9 @@ _SKIP_CLAUSE_WORDS = ("未执行", "未买入", "未卖出", "未成交", "计�
                       "已入队", "待执行")
 _BUY_CLAIM_WORDS = ("新买入", "已买入", "买入")
 _SELL_CLAIM_WORDS = ("已卖出", "卖出")
+#: 周频调仓：这些卖出属于“风险管理”，不受“非调仓日/最短持有期”限制。
+_EARLY_EXIT_TYPES = frozenset({"stop_loss", "take_profit", "thesis_break",
+                               "time_stop", "mother_avoid"})
 
 
 def _summary_clauses(text: str) -> list[str]:
@@ -575,6 +594,82 @@ class AgentTrader:
         return min(float(self.cfg.max_order_value),
                    self.bridge.risk.buy_order_cap(float(nav)))
 
+    def _is_rebalance_day(self, day: str) -> bool:
+        """本周调仓日判定；功能关闭时恒为 True（旧行为）。"""
+        if not bool(getattr(self.cfg, "rebalance_enabled", False)):
+            return True
+        from paper_trading.strategy.cadence import is_rebalance_day
+
+        try:
+            holidays = self.bridge.broker._holidays()
+        except Exception:                   # noqa: BLE001 - 日历不可用按周末
+            holidays = set()
+        try:
+            return is_rebalance_day(
+                day, weekday=int(getattr(self.cfg, "rebalance_weekday", 0)),
+                holidays=holidays)
+        except Exception:                   # noqa: BLE001 - 判定失败不阻断执行
+            return True
+
+    def _held_trading_days(self, sym: str, today: str,
+                           bars: Optional[list]) -> Optional[int]:
+        """持有满多少个交易日（entry_day 起，含建仓日、不含今天）。
+
+        entry_day 缺失/无日线时返回 None（不做持有期闸门，避免数据缺口锁仓）。
+        """
+        try:
+            pos = self.bridge.broker.get_position(sym)
+        except Exception:                   # noqa: BLE001
+            pos = None
+        entry = str(getattr(pos, "entry_day", "") or "")[:10]
+        if not pos or pos.total_volume <= 0 or not entry:
+            return None
+        if not bars:
+            return None
+        try:
+            first = min(b.timestamp.date().isoformat() for b in bars)
+            if entry < first:
+                # 调用方只取了 30 根日线；entry 更早时这个窗口覆盖不到建仓日，
+                # 直接数会把 30 天当全部（min_holding_days>30 时错误锁仓）。
+                # 补足到 min_holding_days 以上再数；仍覆盖不到才放弃闸门。
+                limit = max(40, int(getattr(self.cfg, "min_holding_days", 0) or 0) + 10)
+                bars = self.bridge.bar_source.get_bars(sym, limit=limit)
+                if not bars:
+                    return None
+                first = min(b.timestamp.date().isoformat() for b in bars)
+                if entry < first:
+                    return None
+            return sum(1 for b in bars
+                       if entry <= b.timestamp.date().isoformat() < str(today)[:10])
+        except Exception:                   # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _sell_exit_type(a: dict, px: float, risk_stop: Optional[float]) -> str:
+        """卖出类型：优先 AI 显式字段；缺省按止损价/理由保守推断。"""
+        kind = str(a.get("exit_type") or "").strip().lower()
+        aliases = {
+            "止损": "stop_loss", "止盈": "take_profit", "放飞": "take_profit",
+            "论点破坏": "thesis_break", "基本面破坏": "thesis_break",
+            "时间止损": "time_stop", "换股": "rebalance", "调仓": "rebalance",
+            "清仓": "rebalance", "母策略": "mother_avoid",
+        }
+        kind = aliases.get(kind, kind)
+        if kind:
+            return kind
+        r = str(a.get("reason") or "")
+        if "AVOID" in r or ("母策略" in r and "离场" in r):
+            return "mother_avoid"
+        if risk_stop is not None and px > 0 and px <= float(risk_stop):
+            return "stop_loss"
+        if "止损" in r:
+            return "stop_loss"
+        if "止盈" in r or "放飞" in r:
+            return "take_profit"
+        if "论点" in r or "基本面" in r or "逻辑" in r:
+            return "thesis_break"
+        return "rebalance"
+
     def _alloc_snapshot(self, nav_total: float) -> dict:
         from paper_trading.strategy.allocation import allocations_payload
 
@@ -671,11 +766,9 @@ class AgentTrader:
 
     def _mother_refs(self) -> tuple[dict[str, dict], Optional[str]]:
         """母筛选最新一轮的策略引用 -> ({code: refs}, asof)。"""
-        from paper_trading.agent.mother_strategy import refs_from_screening
-        from paper_trading.integration.mother import screening_detail
+        from paper_trading.agent.mother_strategy import current_refs
 
-        block = screening_detail() or {}
-        return refs_from_screening(block), block.get("asof")
+        return current_refs()
 
     def _mother_block(self, sym: str, price: float) -> Optional[str]:
         """买入闸门：母策略视角下不合规就返回原因（非母方案恒 None）。"""
@@ -869,21 +962,74 @@ class AgentTrader:
         except Exception as e:                # noqa: BLE001 - 条件单失败不阻断主决策
             return [], [{"why": f"解析异常：{type(e).__name__}: {e}"}]
 
+    @staticmethod
+    def _condition_price_hint(cond: dict) -> float:
+        """条件单触发时的价格提示：价格型用 cond_value，其他类型返回 0。
+
+        pct_* 的 cond_value 是百分比，绝不能当价格传给母策略区间校验；
+        返回 0 表示“只校验 signal/数据完整性，价格留到触发时再校验”。
+        """
+        try:
+            if str(cond.get("cond_type") or "").startswith("price_"):
+                return float(cond.get("cond_value") or 0)
+        except (TypeError, ValueError):
+            pass
+        return 0.0
+
+    def _mother_cancel_buy_conditions(self, orders, refs: dict[str, dict],
+                                      asof: Optional[str]) -> list[dict]:
+        """母方案：撤销已挂但不再合规的买入条件（AVOID/HOLD/区间失效/数据缺失）。
+
+        只在母方案生效。触发时的最后一道校验在 ConditionRunner；这里负责
+        把计划阶段已经能判死的条件清掉，避免面板常亮“待触发”和次日误成交。
+        """
+        if not self._is_mother():
+            return []
+        from paper_trading.agent.mother_strategy import buy_violation
+
+        today = datetime.now().date().isoformat()
+        cancelled: list[dict] = []
+        for d in orders.pending():
+            if str(d.get("side") or "") != "buy":
+                continue
+            sym = str(d.get("symbol") or "")
+            why = buy_violation(sym, self._condition_price_hint(d), refs,
+                                asof=asof, today=today)
+            if not why:
+                continue
+            if orders.cancel(int(d["id"]), why=f"母策略复核：{why}"):
+                cancelled.append({"id": d["id"], "symbol": sym, "why": why})
+        return cancelled
+
     def _arm_conditions(self, conditions: list, *, actions: Optional[list] = None,
                         dry_run: bool = False) -> dict:
         """校验并挂条件单；与直接动作/已有条件重复的条目跳过。
 
         这里不负责成交。真正的盘中触发由 ConditionRunner 每分钟完成，
         与规则引擎共用风控、费用和日内预算。
+
+        母方案：买入条件与直接买入走同一道 `buy_violation` 闸；已挂买入
+        条件在母信号转非 BUY/区间失效时先撤销（即使本批没有新条件）。
         """
-        empty = {"created": [], "rejected": [], "skipped": []}
-        if dry_run or not conditions:
+        empty = {"created": [], "rejected": [], "skipped": [], "cancelled": []}
+        if dry_run:
             return empty
         try:
             from paper_trading.engine.conditional import ConditionalOrders
 
             orders = ConditionalOrders(
                 getattr(self.bridge, "account_db_path", "paper_account.db"))
+            if self._is_mother():
+                try:
+                    refs, asof = self._mother_refs()
+                except Exception:                       # noqa: BLE001 - 缺失就按空处理
+                    refs, asof = {}, None
+                cancelled = self._mother_cancel_buy_conditions(orders, refs, asof)
+            else:
+                refs, asof = {}, None
+                cancelled = []
+            if not conditions:
+                return {**empty, "cancelled": cancelled}
             direct = {
                 (str(a.get("symbol") or ""), str(a.get("action") or "").lower())
                 for a in (actions or []) if isinstance(a, dict)
@@ -903,6 +1049,9 @@ class AgentTrader:
             skipped: list[dict] = []
             arm_rejected: list[dict] = []
             _health_block = self._health_block()
+            _mother = self._is_mother()
+            if _mother:
+                from paper_trading.agent.mother_strategy import buy_violation
             # G2-6（2026-12-08）：买入条件也按“单笔买入上限”预裁，别等到
             # 盘中触发才被风控拒（夜间复核 179–182/186：value 15k/20k 超
             # NAV10% ≈9.3k，触发必拒，还会在面板留一串 rejected）。
@@ -937,6 +1086,23 @@ class AgentTrader:
                     if _vol == 0 and _val > _buy_cap:
                         c = {**c, "value": _buy_cap,
                              "value_original": _val}
+                if side == "buy" and _mother:
+                    # 母方案：买入条件与直接买入同一道闸（2026-12-13 母侧审计）。
+                    # 价格型用触发价；pct_* 用 0（只校验 signal/数据，价格留到触发）。
+                    why = buy_violation(
+                        sym, self._condition_price_hint(c), refs, asof=asof,
+                        today=datetime.now().date().isoformat())
+                    if why:
+                        arm_rejected.append(
+                            {"id": 0, "symbol": sym,
+                             "why": f"母策略：{why}（不挂买入条件）"})
+                        continue
+                if side == "buy" and not self._is_rebalance_day(
+                        datetime.now().date().isoformat()):
+                    arm_rejected.append(
+                        {"id": 0, "symbol": sym,
+                         "why": "非周频调仓日（常规买入条件只在调仓日挂）"})
+                    continue
                 if side == "buy" and _health_block:
                     arm_rejected.append(
                         {"id": 0, "symbol": sym,
@@ -969,6 +1135,7 @@ class AgentTrader:
             res["rejected"] = list(res.get("rejected") or []) + arm_rejected
             res["n_rejected"] = len(res["rejected"])
             res["skipped"] = skipped
+            res["cancelled"] = cancelled
             return res
         except Exception as e:                # noqa: BLE001 - 条件单故障不能回滚已成交动作
             return {**empty, "error": f"{type(e).__name__}: {e}"}
@@ -1199,6 +1366,18 @@ class AgentTrader:
             + f"\n注意：当前为休盘，最新定稿数据截至 {asof}；"
               f"候选池当日覆盖 {fresh['fresh']}/{fresh['total']}。"
               "你的决策将在下一个开盘执行。")
+        if getattr(self.cfg, "rebalance_enabled", False):
+            if self._is_rebalance_day(plan_date):
+                system += (f"\n调仓节奏：计划执行日 {plan_date} 是本周调仓日"
+                           "（每周仅此一次常规买入/换股）。可以输出常规买卖；"
+                           "买入持有目标 10–30 个交易日。")
+            else:
+                system += (f"\n调仓节奏：计划执行日 {plan_date} 不是本周调仓日。"
+                           "只允许 hold 和止损/止盈/论点破坏卖出；"
+                           "不得新开仓、换股或挂买入条件。")
+        else:
+            system += ("\n节奏建议（非强制）：立项口径偏好低频/周频、持有 "
+                       "10–30 个交易日；你可以根据机会自主决定节奏，框架不做强制。")
         if self._is_mother():
             system += MOTHER_RULES
         from paper_trading.llm import LLMError
@@ -1559,6 +1738,16 @@ class AgentTrader:
             max_conditions=int(self.cfg.max_conditions),
             condition_max_days=int(self.cfg.condition_max_days),
             min_ticket=int(self._engine_min_ticket()))
+        if getattr(self.cfg, "rebalance_enabled", False):
+            if self._is_rebalance_day(today.isoformat()):
+                system += ("\n调仓节奏：今天是本周调仓日（每周仅此一次常规"
+                           "买入/换股）；买入持有目标 10–30 个交易日。")
+            else:
+                system += ("\n调仓节奏：今天不是本周调仓日；只允许 hold 和"
+                           "止损/止盈/论点破坏卖出，不得新开仓/换股/挂买入条件。")
+        else:
+            system += ("\n节奏建议（非强制）：立项口径偏好低频/周频、持有 "
+                       "10–30 个交易日；你可以根据机会自主决定节奏，框架不做强制。")
         if picks:
             # AI 提名的股票已由程序校验并补齐数据，可直接决策（仍在风控钳制内）
             system += ("\n本轮额外纳入以下 AI 自主提名标的（程序已校验为合法 A 股并补齐数据）："
@@ -1740,6 +1929,10 @@ class AgentTrader:
         logger = get_logger(__name__)
         b = self.bridge
         latest = latest_prices
+        today = str(now)[:10]
+        cadence_on = bool(getattr(self.cfg, "rebalance_enabled", False))
+        rebalance = self._is_rebalance_day(today)
+        min_hold = int(getattr(self.cfg, "min_holding_days", 0) or 0)
         allow_buy = set(symbols)
         allow_sell = set(positions)
         decided: list[dict] = []
@@ -1810,7 +2003,13 @@ class AgentTrader:
                 "expected_hold_days": _as_int(a.get("expected_hold_days")),
                 "position_size_reason": str(a.get("position_size_reason") or "")[:120],
                 "strategy": str(a.get("strategy") or "").strip()[:40],
+                "style": str(a.get("style") or "").strip()[:24],
             })
+            if act == "buy" and not rebalance:
+                rec["status"] = ("拒绝：非周频调仓日（常规买入只在每周调仓日执行；"
+                                 "止损/止盈卖出不受限）")
+                decided.append(rec)
+                continue
             if act == "hold" or not sym:
                 rec["status"] = "持有不动" if act == "hold" else "拒绝：无代码"
                 decided.append(rec)
@@ -1843,6 +2042,15 @@ class AgentTrader:
                     px = float(a.get("price") or 0.0)
                 except (TypeError, ValueError):
                     px = 0.0
+            exit_type = ""
+            held_days = None
+            if act == "sell":
+                exit_type = self._sell_exit_type(a, px, rec.get("risk_stop"))
+                rec["exit_type"] = exit_type
+                held_days = self._held_trading_days(
+                    sym, today, all_bars.get(sym) or [])
+                if held_days is not None:
+                    rec["held_days"] = held_days
             # 尺度门禁：执行价偏离基准价超过 A 股最大日波幅 = 数据口径错误，
             # 必须拒单（2026-10-27 事故：母库后复权价 175.96 vs 计划价 22.25）。
             # 基准价有两个：计划价（跨时点独立支点，事故场景的救命锚）；
@@ -1891,6 +2099,16 @@ class AgentTrader:
                 rec["status"] = "拒绝：不在股票池"
             elif act == "sell" and sym not in allow_sell:
                 rec["status"] = "拒绝：无可卖持仓"
+            elif (act == "sell" and cadence_on and not rebalance
+                  and exit_type not in _EARLY_EXIT_TYPES):
+                rec["status"] = ("拒绝：非周频调仓日只允许止损/止盈/论点破坏"
+                                 f"卖出（当前 exit_type={exit_type or '未填'}）")
+            elif (act == "sell" and cadence_on and min_hold > 0
+                  and held_days is not None and held_days < min_hold
+                  and exit_type not in _EARLY_EXIT_TYPES):
+                rec["status"] = (f"拒绝：持有 {held_days} 个交易日 < "
+                                 f"{min_hold}（周频策略要求 10–30 日；"
+                                 "硬止损/止盈/论点破坏除外）")
             elif vol <= 0 or vol % 100 != 0:
                 rec["status"] = "拒绝：数量须为100倍数"
             elif not math.isfinite(px) or px <= 0:

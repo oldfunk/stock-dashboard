@@ -862,6 +862,148 @@ def style_snapshot(codes: Iterable[str], mother: Optional[Path] = None,
                  note=note, max_age_days=3)
 
 
+def value_snapshot(codes: Iterable[str], mother: Optional[Path] = None,
+                   ttl: float = TTL_FUNDAMENTAL) -> dict:
+    """母库 `stock_snapshot` 的价值字段（估值/股息/现价/行业）。
+
+    返回单个 block：`data={code: {...}}`；缺失字段保持 None，由调用方显式标注。
+    """
+    codes = sorted({str(c).strip() for c in (codes or []) if str(c).strip()})
+    if not codes:
+        return unavailable("无代码")
+    conn = _conn(mother)
+    if conn is None or not _has(conn, "stock_snapshot",
+                                ("code", "snapshot_date")):
+        if conn is not None:
+            conn.close()
+        return unavailable("母库无 stock_snapshot 或不可读")
+    cols = _columns(conn, "stock_snapshot")
+    want = ["code", "snapshot_date"]
+    for c in ("pe", "pe_ttm", "pb", "roe", "dividend_yield",
+              "current_price", "market_cap", "sector"):
+        if c in cols:
+            want.append(c)
+    try:
+        q = ",".join("?" * len(codes))
+        sel = ", ".join(want)
+
+        def _fetch():
+            return [dict(r) for r in conn.execute(
+                f"SELECT {sel} FROM stock_snapshot WHERE code IN ({q})",
+                codes).fetchall()]
+
+        try:
+            rows = _cached(f"value:{_dbkey(conn)}:{','.join(codes)}", ttl, _fetch)
+        except Exception:                   # noqa: BLE001
+            rows = []
+    finally:
+        try:
+            conn.close()
+        except Exception:                   # noqa: BLE001
+            pass
+    data: dict[str, Optional[dict]] = {c: None for c in codes}
+    asof = ""
+    for r in rows:
+        c = str(r.get("code") or "")
+        if c in data:
+            data[c] = {k: r.get(k) for k in want if k not in ("code", "snapshot_date")}
+        asof = max(asof, _as_date(r.get("snapshot_date")))
+    missing = sum(1 for v in data.values() if not v)
+    note = f"{missing} 只无价值快照（按未知展示）" if missing else ""
+    return block(data, mother_source("stock_snapshot"), asof=asof or None,
+                 note=note, max_age_days=3)
+
+
+def price_panel(codes: Iterable[str], start: str, end: str,
+                mother: Optional[Path] = None,
+                ttl: float = TTL_QUOTES) -> dict:
+    """按 code/日期区间取日线（开/收），用于信号 cohort 研究。
+
+    返回 block：`data={code: [{date, open, close}]}`；缺失的 code 为空列表。
+    只读；价格口径优先 `close_qfq`，缺失逐行回退 `close`。
+    """
+    codes = sorted({str(c).strip().zfill(6) for c in (codes or [])
+                    if str(c).strip()})
+    if not codes:
+        return unavailable("无代码")
+    conn = _conn(mother)
+    if conn is None or not _has(conn, "kline_daily",
+                                ("code", "trade_date", "open", "close")):
+        if conn is not None:
+            conn.close()
+        return unavailable("母库无 kline_daily 或不可读")
+    try:
+        has_qfq = _has(conn, "kline_daily", ("close_qfq",))
+        cols = "code, trade_date, open, close" + (", close_qfq" if has_qfq else "")
+        q = ",".join("?" * len(codes))
+
+        def _fetch():
+            return [dict(r) for r in conn.execute(
+                f"SELECT {cols} FROM kline_daily"
+                f" WHERE code IN ({q}) AND trade_date BETWEEN ? AND ?"
+                " ORDER BY code, trade_date",
+                (*codes, str(start)[:10], str(end)[:10])).fetchall()]
+
+        try:
+            rows = _cached(f"panel:{_dbkey(conn)}:{start}:{end}:{','.join(codes)}",
+                           ttl, _fetch)
+        except Exception:                   # noqa: BLE001
+            rows = []
+        data = {c: [] for c in codes}
+        for r in rows:
+            c = str(r.get("code") or "")
+            if c not in data:
+                continue
+            close = r.get("close_qfq")
+            if close is None:
+                close = r.get("close")
+            data[c].append({"date": _as_date(r.get("trade_date")),
+                            "open": r.get("open"), "close": close})
+        asof = max((x["date"] for xs in data.values() for x in xs), default=None)
+        return block(data, mother_source("kline_daily"), asof=asof,
+                     max_age_days=3)
+    finally:
+        try:
+            conn.close()
+        except Exception:                   # noqa: BLE001
+            pass
+
+
+def benchmark_bars(code: str = "sh000300", start: str = "2000-01-01",
+                   end: str = "2100-01-01",
+                   mother: Optional[Path] = None,
+                   ttl: float = TTL_QUOTES) -> dict:
+    """基准指数在日期区间内的收盘序列（只读）。"""
+    conn = _conn(mother)
+    if conn is None or not _has(conn, "benchmark_daily",
+                                ("code", "trade_date", "close")):
+        if conn is not None:
+            conn.close()
+        return unavailable("母库无 benchmark_daily 或不可读")
+    try:
+        def _fetch():
+            return [{"date": _as_date(r["trade_date"]),
+                     "close": r["close"]} for r in conn.execute(
+                "SELECT trade_date, close FROM benchmark_daily"
+                " WHERE code=? AND trade_date BETWEEN ? AND ?"
+                " ORDER BY trade_date",
+                (str(code), str(start)[:10], str(end)[:10])).fetchall()]
+
+        try:
+            rows = _cached(f"benchbars:{_dbkey(conn)}:{code}:{start}:{end}",
+                           ttl, _fetch)
+        except Exception:                   # noqa: BLE001
+            rows = []
+        asof = rows[-1]["date"] if rows else None
+        return block(rows, mother_source("benchmark_daily"), asof=asof,
+                     max_age_days=3)
+    finally:
+        try:
+            conn.close()
+        except Exception:                   # noqa: BLE001
+            pass
+
+
 def benchmark(codes: Iterable[str], days: int = 60,
               mother: Optional[Path] = None,
               ttl: float = TTL_QUOTES) -> dict:
@@ -953,6 +1095,48 @@ def news(codes: Optional[Iterable[str]] = None, limit: int = 20,
             return block(n.get("items"), SRC_LOCAL_AKSHARE,
                          asof=n.get("fetched_at") or None)
     return unavailable("母库与本地均无新闻")
+
+
+def screening_history(since: Optional[str] = None,
+                      mother: Optional[Path] = None,
+                      ttl: float = TTL_SCREENING) -> dict:
+    """历史筛选行（按 run_date 升序；只读，供影子组合研究）。
+
+    返回 block：`data={"rows": [{run_id, run_date, code, name, score,
+    ai_trade_strategy, ai_failed}]}`。
+    """
+    conn = _conn(mother)
+    if conn is None or not _has(conn, "screening_result",
+                                ("run_id", "run_date", "code",
+                                 "ai_trade_strategy")):
+        if conn is not None:
+            conn.close()
+        return unavailable("母库无 screening_result 历史或不可读")
+    try:
+        def _fetch():
+            q = ("SELECT run_id, run_date, code, name, score,"
+                 " ai_trade_strategy, ai_failed FROM screening_result")
+            args: list = []
+            if since:
+                q += " WHERE run_date >= ?"
+                args.append(str(since)[:10])
+            q += " ORDER BY run_date, score DESC"
+            return [dict(r) for r in conn.execute(q, args).fetchall()]
+
+        try:
+            rows = _cached(f"scrhist:{_dbkey(conn)}:{since or '-'}",
+                           ttl, _fetch)
+        except Exception:                   # noqa: BLE001
+            rows = []
+        asof = max((_as_date(r.get("run_date")) for r in rows
+                    if r.get("run_date")), default=None)
+        return block({"rows": rows}, mother_source("screening_result"),
+                     asof=asof, max_age_days=7)
+    finally:
+        try:
+            conn.close()
+        except Exception:                   # noqa: BLE001
+            pass
 
 
 def screening_detail(local_pool: Optional[list] = None,
@@ -1118,6 +1302,129 @@ def _fill_outcome_rows(conn, rows: list[dict]) -> int:
     return n
 
 
+def analysis_reports(codes: Iterable[str], mother: Optional[Path] = None,
+                     ttl: float = TTL_FUNDAMENTAL) -> dict:
+    """母库最新一轮的 AI 分析报告摘要（按 code 取，不塞整段 narrative）。
+
+    返回 block：`data={code: {analysis: {...}, investment_strategy, trade_strategy,
+    ai_failed, asof}}`；报告 JSON 坏/缺失时该 code 为 unavailable 样式。
+    """
+    codes = sorted({str(c).strip().zfill(6) for c in (codes or [])
+                    if str(c).strip()})
+    if not codes:
+        return unavailable("无代码")
+    conn = _conn(mother)
+    if conn is None or not _has(conn, "screening_result",
+                                ("code", "run_date", "ai_analysis")):
+        if conn is not None:
+            conn.close()
+        return unavailable("母库无 screening_result.ai_analysis 或不可读")
+    try:
+        run = conn.execute(
+            "SELECT run_id, run_date FROM screening_result"
+            " GROUP BY run_id ORDER BY run_date DESC, run_id DESC LIMIT 1"
+        ).fetchone()
+        if not run:
+            return unavailable("母库无筛选结果")
+        cols = _columns(conn, "screening_result")
+        want = ["code", "run_date", "ai_analysis", "ai_failed"]
+        for c in ("ai_investment_strategy", "ai_trade_strategy"):
+            if c in cols:
+                want.append(c)
+        q = ",".join("?" * len(codes))
+        sel = ", ".join(want)
+
+        def _fetch():
+            return [dict(r) for r in conn.execute(
+                f"SELECT {sel} FROM screening_result"
+                f" WHERE run_id=? AND code IN ({q})",
+                (run["run_id"], *codes)).fetchall()]
+
+        try:
+            rows = _cached(f"report:{_dbkey(conn)}:{run['run_id']}:{','.join(codes)}",
+                           ttl, _fetch)
+        except Exception:                   # noqa: BLE001
+            rows = []
+        asof = _as_date(run["run_date"])
+        out: dict[str, Optional[dict]] = {c: None for c in codes}
+        for r in rows:
+            code = str(r.get("code") or "").zfill(6)
+            if code not in out:
+                continue
+            raw = r.get("ai_analysis")
+            obj: dict = {}
+            if isinstance(raw, dict):
+                obj = raw
+            elif isinstance(raw, str) and raw.strip():
+                try:
+                    parsed = json.loads(raw)
+                    obj = parsed if isinstance(parsed, dict) else {}
+                except ValueError:
+                    obj = {}
+            iv = obj.get("intrinsic_value") or {}
+            tiers = obj.get("price_tiers") or {}
+            moat = obj.get("moat_evaluation") or []
+            scores = []
+            if isinstance(moat, list):
+                for m in moat:
+                    if isinstance(m, dict):
+                        v = m.get("score")
+                        try:
+                            scores.append(float(v))
+                        except (TypeError, ValueError):
+                            pass
+            veto = obj.get("veto_checklist") or {}
+            veto_true = [k for k, v in veto.items() if v is True] \
+                if isinstance(veto, dict) else []
+            mgmt = obj.get("management_score") or {}
+            info = obj.get("info_richness") or {}
+            out[code] = {
+                "available": bool(obj),
+                "asof": asof,
+                "source": mother_source("screening_result"),
+                "stale": _stale(asof, 7, date.today().isoformat()) if asof else True,
+                "ai_failed": bool(r.get("ai_failed")),
+                "verdict": str(obj.get("verdict") or "")[:600],
+                "investment_strategy": str(
+                    r.get("ai_investment_strategy")
+                    or obj.get("investment_strategy") or "")[:600],
+                "trade_strategy": (r.get("ai_trade_strategy")
+                                   if isinstance(r.get("ai_trade_strategy"), dict)
+                                   else obj.get("trade_strategy") or {}),
+                "intrinsic_value": iv if isinstance(iv, dict) else {},
+                "price_tiers": tiers if isinstance(tiers, dict) else {},
+                "moat_avg": round(sum(scores) / len(scores), 2) if scores else None,
+                "moat_scores": scores,
+                "management": {
+                    "capital_allocation": (mgmt.get("capital_allocation")
+                                           if isinstance(mgmt, dict) else None),
+                    "shareholder_friendliness": (
+                        mgmt.get("shareholder_friendliness")
+                        if isinstance(mgmt, dict) else None),
+                    "summary": str((mgmt.get("summary") if isinstance(mgmt, dict)
+                                    else "") or "")[:300],
+                },
+                "info_grade": (info.get("grade") if isinstance(info, dict) else None),
+                "info_basis": str((info.get("basis") if isinstance(info, dict)
+                                   else "") or "")[:300],
+                "veto_flags": veto_true,
+                "reverse_thinking": str(obj.get("reverse_thinking") or "")[:600],
+                "mirror_test_passed": ((obj.get("mirror_test") or {})
+                                       .get("passed")
+                                       if isinstance(obj.get("mirror_test"), dict)
+                                       else None),
+            }
+        missing = sum(1 for v in out.values() if not v or not v.get("available"))
+        note = f"{missing} 只无 AI 分析报告（按 unavailable 展示）" if missing else ""
+        return block(out, mother_source("screening_result"), asof=asof or None,
+                     note=note, max_age_days=7)
+    finally:
+        try:
+            conn.close()
+        except Exception:                   # noqa: BLE001
+            pass
+
+
 def outcome_samples(*, benchmark: str = "sh000300",
                     since: Optional[str] = None,
                     mother: Optional[Path] = None,
@@ -1137,12 +1444,15 @@ def outcome_samples(*, benchmark: str = "sh000300",
         return unavailable("母库无 analysis_outcome 或不可读")
     try:
         cols = _has(conn, "analysis_outcome", ("benchmark_code",))
+        has_mos = _has(conn, "analysis_outcome", ("mos_at_entry",))
 
         def _fetch():
             base = """SELECT analysis_id, stock_code, stock_name, analysis_date,
                              signal, confidence, verdict, entry_price,
                              ret_20, ret_60, ret_120, excess_20, excess_60,
                              excess_120"""
+            if has_mos:
+                base += ", mos_at_entry"
             if cols:
                 base += ", benchmark_code FROM analysis_outcome WHERE 1=1"
                 args: list = []

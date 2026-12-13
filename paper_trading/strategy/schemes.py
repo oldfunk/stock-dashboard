@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from paper_trading.strategy.general_playbook import GENERAL_RULES
+from paper_trading.strategy.mother_playbook import MOTHER_VALUE_RULES
 
 LOCAL_FILE = "strategy.local.yaml"
 
@@ -87,12 +88,14 @@ def mother_scheme() -> Scheme | None:
         return None
     return Scheme(
         name=MOTHER_ID, title="Stock Dashboard 价值",
-        desc="Stock Dashboard 价值投资理念：选股范围、买卖区间与止损取自 Stock Dashboard 最新筛选与 AI 分析（signal/buy_zone/stop_loss），风控与撮合沿用通用规则",
+        desc="Stock Dashboard 价值投资理念：选股范围、买卖区间与止损/目标取自 Stock Dashboard 最新筛选与 AI 分析；子项目持续追踪母分析并执行，不额外加自己的投资否决条件",
         available=True, source=MOTHER_ID, universe_source="screening", universe_limit=15,
         signal={"short_window": 20, "long_window": 60,
                 "buy_volume": 100, "sell_volume": 100},
         sizing={"max_orders_per_run": 2, "max_order_value": 15000.0},
-        exits_note="母策略 stop_loss/take_profit 与论点卖出条件一票否决；无明确机会就持有不动；不参考 MA 信号",
+        exits_note="完全按母策略 AVOID/stop_loss/take_profit/target/verdict 执行；"
+                   "子项目不额外设最短持有期或固定周频；无新信息不重复交易",
+        rules=MOTHER_VALUE_RULES,
     )
 
 

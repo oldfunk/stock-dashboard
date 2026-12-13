@@ -107,8 +107,12 @@ def probe_strategy(mother=None, today: Optional[str] = None,
         latest = _as_date(row[0] if row else None)
         out["asof"] = latest or None
         out["stale"] = _stale(latest, STRATEGY_MAX_AGE_DAYS, today) if latest else True
+        cols = _columns(conn, STRATEGY_TABLE)
+        has_sel = "selected_for_ai" in cols
+        sel_sql = ", selected_for_ai" if has_sel else ""
         rows = conn.execute(
-            f"SELECT code, ai_trade_strategy, ai_failed, score FROM {STRATEGY_TABLE}"
+            f"SELECT code, ai_trade_strategy, ai_failed, score{sel_sql}"
+            f" FROM {STRATEGY_TABLE}"
             " WHERE run_date=? ORDER BY score DESC LIMIT ?", (latest, int(limit))
         ).fetchall() if latest else []
         if not rows:
@@ -117,12 +121,21 @@ def probe_strategy(mother=None, today: Optional[str] = None,
             return out
 
         shape = {"rows": len(rows), "parsed": 0, "failed": 0,
+                 "skipped_unselected": 0,
                  "signals": {}, "confidence": {}, "kinds": {},
                  "missing_keys": {}, "empty_buy_zone": 0,
                  "missing_stop_loss": 0, "ai_failed_rows": 0}
         for r in rows:
+            # `selected_for_ai=0` 的行母项目本来就不送 AI，空
+            # `ai_trade_strategy` 是正常形状，不是契约漂移。
+            if has_sel and not int(r["selected_for_ai"] or 0):
+                shape["skipped_unselected"] += 1
+                continue
             if int(r["ai_failed"] or 0):
                 shape["ai_failed_rows"] += 1
+                out["warnings"].append(_probe_error(
+                    STRATEGY_TABLE, "ai_failed",
+                    f"{r['code']}：母项目 AI 分析失败（不是形状漂移）"))
                 continue
             obj, kind, err = _parse_trade_payload(r["ai_trade_strategy"])
             shape["kinds"][kind] = shape["kinds"].get(kind, 0) + 1
