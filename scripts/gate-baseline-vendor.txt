@@ -1,2 +1,2 @@
-1219
-# 2026-12-08 生产 worktree gate 实测 1219（1218 -> 1219；paper-trading v0.12.40 worker 超时可配）
+1281
+# 2026-12-13 生产 worktree gate 实测 1281（1219 -> 1281；paper-trading v0.12.46 审计修复/条件单双闸）

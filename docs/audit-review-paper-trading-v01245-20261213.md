@@ -100,3 +100,12 @@ for zone in ("", "unknown", "N/A", "合理区间", "暂无",
 - 过期条件单 #2（002215 sell，expiry 12-10）已用子项目 `expire_due` 标
   `expired`，不再常亮 armed；
 - v0.12.45 的暂缓状态解除，Issue `paper-trading#18` 在 vendor 验证后关闭。
+
+## 8. 母侧独立复核（2026-12-13 晚）
+
+- 子项目全量：在 `/tmp/pt-v01246`（tag `v0.12.46`）独立跑 **1281 passed / 14 skipped**（3:55），与 release 一致。
+- 母仓 vendor gate（生产 worktree `9484951`）：母 **1716 passed**、vendor **1281 passed / 14 skipped**；提交卫生 954 文件通过。
+- 生产 `:8081`：`verify-instance --expect 0.12.46` **PASS**（非交易日 minute/prices 两条 WARN）；`m3 verify` red=0/warn=3；`m3 daily-check` red=0/warn=3/ok=true；条件单 #2 已 `expired`。
+- 独立扫 533 种历史 `buy_zone`：16 种含 `PE\d`、8 种含 `PB\d`，均同时带明确价格或市值口径；未观察到“无空格 PE/PB-only”形状。
+- 残余（低）：`classify_buy_zone("PE8-12")`/`("PB2.5-2.8")` 仍被当价格；`PE8-12元` 也先命中价格正则。已开 `paper-trading#19`，不阻断 v0.12.46。
+- 决策：**保留 v0.12.46**，不回退；生产已运行。审计直接推 main 记为流程反模式（`docs/subproject-protocol.md` §7.5），后续审计提交先走 review 分支 + gate/verify 证据，再由母侧合并。

@@ -56,6 +56,7 @@
 2. 同一修复双推两个仓库（hash 分叉 = 未来的冲突，realtime 三行两边同修即实证）。
 3. 母方跟对方 main（只跟 tag）。
 4. 跨 repo 代写代码（用 Issue 代替）。
+5. 审计/复核 agent 直接合 main（必须先 review 分支；母侧复核 + gate/verify 证据后才能 tag/vendor）。
 
 ## 8. 2026-12-12 边界调整：母做价值策略，子做执行/适配
 

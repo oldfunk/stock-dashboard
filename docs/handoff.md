@@ -6,7 +6,7 @@
 
 ## 最后状态（2026-12-13：H-003 中性/PIT/分桶；S-BASE-v1 prompt schema；coverage 修复；Q0 PASS）
 
-- **审计复核已解决：vendor v0.12.46（2026-12-13 晚）**：v0.12.45 的 buy_zone 占位/PE/混合文本绕过、买入条件单未接母信号闸、AVOID 不撤销已挂买入条件、持有期窗口只看 30 根日线，已由子项目 v0.12.46 修复。母侧按 tag 干净 vendor（`e3f8e3f`），生产 :8081 与 :8080 统一 **0.12.46**；gate/verify 证据见 `docs/audit-review-paper-trading-v01245-20261213.md` §7。生产本地 v0.12.44/45 vendor 提交不推 origin。详见审计文档。
+- **审计复核已解决：vendor v0.12.46（2026-12-13 晚）**：v0.12.45 的 buy_zone 占位/PE/混合文本绕过、买入条件单未接母信号闸、AVOID 不撤销已挂买入条件、持有期窗口只看 30 根日线，已由子项目 v0.12.46 修复。母侧按 tag 干净 vendor（`e3f8e3f`），生产 :8081 与 :8080 统一 **0.12.46**；母侧独立复核子项目全量 **1281/14**、gate 母 **1716**/vendor **1281**、verify PASS、m3 red=0，证据见 `docs/audit-review-paper-trading-v01245-20261213.md` §7-§8。生产本地 v0.12.44/45 vendor 提交不推 origin。**流程问题**：审计/修复曾直接推 main；已加入 `subproject-protocol.md` §7.5 反模式，后续先 review 分支 + gate/verify 证据再合。残余 PE/PB 无空格写法低风险，另开 `paper-trading#19`。
 - **只读桥性能修复（2026-12-13）**：`/api/data/coverage` 在 15.4M 行 `kline_daily` 上 30s 超时；新增 `idx_kline_code`（`COUNT(DISTINCT code)` 11s→1.3s）和部分索引 `idx_kline_null_adj`（`close_adj IS NULL` 20s→5ms），接口 **1.3s** 返回；架构 §9.6 的 19 个只读接口实测全部 200。生产库已建索引，schema 初始化已同步。
 - **架构/流程文档对齐（2026-12-13）**：`architecture.md` §9.7 从 10 条更新到 **16 条 cron**（计划窗口 17:45–20:30、分钟线 9-11/13-15、canary/preflight/probe/backup/weekly attribution）；§4.3 增 `ai_analysis_attempt`，§9.6 增 `/selections`、`/api/ai/limits`；`development-workflow.md` 增 precommit 卫生与策略研究备忘录要求。文档与 `install_mother_agent_cron.sh` 对齐。
 - **S-BASE-v1 prompt schema（2026-12-13）**：`ANALYSIS_PROMPT` 的 `trade_strategy` 新增 `strategy_id`、`fair_value`（每股低/中/高）、`position_size_pct`、`holding_period_days`、`kill_criteria`，并加规则 15（不超策略上限、持有期整数、kill criteria 可验证、缺数据 unknown）。1 条 prompt 测试；gate 母 **1707** / vendor 1219。生产已 `git merge origin/main`（`0c9132a`），保留子项目本地 v0.12.43 vendor；重启 `stock-dashboard.service` 后 prompt schema 已加载（`position_size_pct/kill_criteria=True`），Q0 **PASS**，limits 2/3/300/40/4，三端口 200。未动 `paper-trading-parent`。
@@ -57,7 +57,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1716** / vendor **1219**（代码 `bf609a9`，含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性/复权审计/分桶 + coverage 索引 + v0.12.43）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1716** / vendor **1281**（代码 `bf609a9`，vendor v0.12.46/tag `e3f8e3f`；含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性/复权审计/分桶 + coverage 索引 + 审计修复/条件单双闸）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
