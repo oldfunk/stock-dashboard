@@ -49,6 +49,21 @@ def test_shadow_t1_entry_and_avoid_exit():
     assert out["final_nav"] > 0
 
 
+def test_shadow_slippage_applies_to_both_sides():
+    """滑点必须双边计：旧实现只加买入滑点，会系统性高估收益。"""
+    rows = [_row("2026-01-01", "600519", "BUY"),
+            _row("2026-01-02", "600519", "AVOID")]
+    common = dict(screening_rows=rows, panel_block=_panel(), bench_block=_bench(),
+                  initial_cash=100000.0, max_positions=1, max_weight=1.0,
+                  hold_days=30, entry_filter="none", min_ticket=1000.0)
+    no_slip = simulate_shadow(**common, slippage_fixed=0.0)
+    slip = simulate_shadow(**common, slippage_fixed=0.5)
+    sell0 = [t for t in no_slip["trades"] if t["side"] == "sell"][0]
+    sell1 = [t for t in slip["trades"] if t["side"] == "sell"][0]
+    assert sell1["price"] == round(sell0["price"] - 0.5, 2)
+    assert sell1["pnl"] < sell0["pnl"]
+
+
 def test_shadow_zone_filter_skips_out_of_zone():
     rows = [_row("2026-01-01", "600519", "BUY", "8-9")]
     out = simulate_shadow(screening_rows=rows, panel_block=_panel(),

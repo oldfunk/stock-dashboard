@@ -131,6 +131,8 @@ def simulate_shadow(*, screening_rows: list[dict], panel_block: dict,
         p = positions.pop(code, None)
         if not p:
             return
+        # 滑点必须双边计：只加买入滑点会系统性高估影子收益。
+        px = max(0.01, float(px) - slippage_fixed)
         amount = p["shares"] * px
         commission, stamp, transfer = sell_cost(fee_cfg, amount)
         fee = round(commission + stamp + transfer, 2)

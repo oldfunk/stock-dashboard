@@ -866,8 +866,12 @@ def test_no_reference_price_fails_closed(monkeypatch, tmp_path):
     assert b.broker.get_order_history(5) == []   # 没有下单
 
 
-def test_actions_beyond_cap_are_audited(monkeypatch, tmp_path):
-    """H-2：超出单轮处理上限的条目也必须进 decisions 审计（只审不执行）。"""
+def test_many_holds_are_all_recorded_without_cap(monkeypatch, tmp_path):
+    """hold 不是订单，不得被隐藏的单轮处理上限标成“拒绝”（2026-12-16）。
+
+    旧实现 n_cap=max_orders_per_run+5=8 把第 9 条及之后的 hold 标成
+    “拒绝：超出单轮处理上限”，制造大量假拒单记录。
+    """
     from paper_trading.llm import provider as prov
 
     plan = {"actions": [{"action": "hold", "symbol": f"60000{i}",
@@ -878,20 +882,13 @@ def test_actions_beyond_cap_are_audited(monkeypatch, tmp_path):
     res = t.run(["600519"])
     assert res["ok"]
     ds = res["decisions"]
-    assert len(ds) == 9, f"超出上限的条目必须留审计，实际 {len(ds)}"
-    # cap = max_orders_per_run + 5 = 7 → 第 8/9 条拒绝但入账
-    assert "超出单轮处理上限" in ds[7]["status"]
-    assert "超出单轮处理上限" in ds[8]["status"]
-    assert ds[0]["status"] == "持有不动"
+    assert len(ds) == 9
+    assert [d["status"] for d in ds] == ["持有不动"] * 9
+    assert not any("超出单轮处理上限" in d["status"] for d in ds)
 
 
-def test_trades_are_processed_before_holds_at_cap(monkeypatch, tmp_path):
-    """2026-11-23 事故回归：hold 不能挤掉交易，卖单必须排在最前。
-
-    生产计划 #28 是"7 hold + 买 601899 + 买 600519 + 卖 000426"，原序执行
-    撞上单轮处理上限 8 条，后两条（含**卖出**）被静默丢弃，而同计划的
-    `buy 000426` 条件单反而成交。修复：执行前固定排序 卖 → 买 → hold。
-    """
+def test_trades_are_processed_before_holds(monkeypatch, tmp_path):
+    """2026-11-23 事故回归：hold 不能挤掉交易，卖单必须排在最前。"""
     from datetime import datetime
 
     b = _bridge(str(tmp_path), _fresh_bars())
@@ -918,13 +915,45 @@ def test_trades_are_processed_before_holds_at_cap(monkeypatch, tmp_path):
         now=datetime.now().isoformat(), from_plan=True, plan_id=1)
 
     ds = res["decisions"]
-    assert len(ds) == 9, "被上限挡下的条目仍要留审计"
+    assert len(ds) == 9
     assert ds[0]["action"] == "sell" and ds[0]["symbol"] == "600519"
     assert "超出单轮处理上限" not in ds[0]["status"]
     buy = [d for d in ds if d["action"] == "buy"][0]
-    assert "超出单轮处理上限" not in buy["status"]
-    dropped = [d for d in ds if "超出单轮处理上限" in d["status"]]
-    assert len(dropped) == 1 and dropped[0]["action"] == "hold"
+    assert buy["status"] == "试运行通过（未下单）"
+    assert not any("超出单轮处理上限" in d["status"] for d in ds)
+
+
+def test_buy_is_not_dropped_after_eight_or_more_sells(monkeypatch, tmp_path):
+    """2026-12-16 修复：旧 n_cap 下标把卖单也算进去，>=8 笔卖单后买单被丢。"""
+    from datetime import datetime
+
+    b = _bridge(str(tmp_path), _fresh_bars())
+    sold = ["600036", "000001", "600000", "600016", "600028",
+            "600030", "600048", "600050", "600104"]
+    bars = _fresh_bars()
+    for sym in sold:
+        b.broker.apply_external_fill(
+            symbol=sym, direction=1, volume=100, price=10.0,
+            commission=5.0, filled_at=datetime.now())
+    actions = [{"action": "sell", "symbol": s, "volume": 100,
+                "reason": "卖", "basis": ["recent_closes"]} for s in sold]
+    actions.append({"action": "buy", "symbol": "601899", "volume": 100,
+                    "reason": "买", "basis": ["recent_closes"], "risk_stop": 8.0})
+    t = AgentTrader(b, AgentConfig(max_orders_per_run=3,
+                                   max_order_value=20000.0))
+    res = t._execute_actions(
+        actions=actions, summary="", symbols=["601899"],
+        all_bars={sym: bars for sym in sold + ["601899"]},
+        latest_prices={sym: 10.0 for sym in sold + ["601899"]},
+        cash=b.broker.get_cash(),
+        positions={p.symbol: p for p in b.broker.get_all_positions()},
+        nav_total=1000000.0, dry_run=True, mode="live",
+        now=datetime.now().isoformat(), from_plan=False)
+    assert len(res["decisions"]) == len(sold) + 1
+    buy = [d for d in res["decisions"] if d["action"] == "buy"][0]
+    assert buy["status"] == "试运行通过（未下单）"
+    assert not any("超出单轮处理上限" in d["status"]
+                   for d in res["decisions"])
 
 
 def test_condition_gate_rejects_when_no_price():

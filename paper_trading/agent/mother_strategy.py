@@ -274,9 +274,10 @@ def clean_mother_actions(actions: list, refs: dict[str, dict], *,
         clean.append(_sell_action(sym, int(vol)))
         forced.append(sym)
     if max_orders is not None:
-        # 笔数上限在**计划阶段**就对齐执行层（卖出优先，降风险不能被买单挤掉）。
-        n_sell = sum(1 for a in clean if str(a.get("action")).lower() == "sell")
-        room = max(0, int(max_orders) - n_sell)
+        # 笔数上限在**计划阶段**就对齐执行层：执行层 `max_orders_per_run`
+        # 只计买单，卖出/清仓不占额度（2026-12-16 修正：旧实现用
+        # max_orders - n_sell，卖单会挤掉合法买单，与执行层不一致）。
+        room = max(0, int(max_orders))
         out: list = []
         kept = 0
         for a in clean:
