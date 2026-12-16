@@ -1,2 +1,2 @@
-1294
-# 2026-12-16 生产 worktree gate 实测 1294（1291 -> 1294；paper-trading v0.12.48 交易上限假拒绝修复）
+1295
+# 2026-12-16 生产 worktree gate 实测 1295（1294 -> 1295；paper-trading v0.12.49 空仓 verify 假红修复）

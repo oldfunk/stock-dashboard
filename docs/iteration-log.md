@@ -167,11 +167,11 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ## 变更记录（Changelog）
 
-### 2026-12-16（交易上限假拒绝修复：子项目 v0.12.48）
+### 2026-12-16（交易上限假拒绝修复 + 空仓 verify 假红：子项目 v0.12.49）
 
 - **问题**：:8080 `agent_decisions` 近 10 日出现 127 条 `拒绝：超出单轮处理上限 8 条（仅审计，未执行）`，像被交易上限卡住。复核：全部是 `hold`（非订单）；根因是自研 L2 `AgentTrader._execute_actions` 的隐藏 `n_cap=max_orders_per_run+5=8`，历史 11-23 曾挡 `buy 600519 + sell 000426`，排序修复后仍会因前序 ≥8 卖单丢买单。
 - **修复 v0.12.48（tag `f4ae215`）**：移除 n_cap，hold 全记持有不动；保留卖→买→hold 排序与 `max_orders_per_run=3`（只计买单）；`clean_mother_actions` 卖单不再占买单额度；面板 `/api/cond/tick` 日预算读 `max_orders_per_day=6`（原硬编码 8）。**分类：自研 L2 编排/执行层 bug，不是 rqalpha L1 撮合/账本。**
-- **验证**：子项目全量 **1294 passed / 14 skipped**；:8080 release-gate GO、verify PASS；母仓按 tag vendor（1294 基线），:8081 待/已按 tag 重启校验。`max_orders_per_run=3`、规则/条件日预算、事件复盘 LLM 预算、仓位/现金/T+1 保留，均有意义。
+- **验证**：子项目全量 **1295 passed / 14 skipped**；:8080 release-gate GO、verify PASS；母仓按 tag vendor v0.12.48（1294 基线）后，:8081 12-16 已清仓空仓，`minute_bars=0` 使 `verify-instance` 假 FAIL；v0.12.49（tag `d4e175c`）修 `verify-instance.sh` 空仓跳过，按 tag vendor（1295 基线）后 verify PASS。`max_orders_per_run=3`、规则/条件日预算、事件复盘 LLM 预算、仓位/现金/T+1 保留，均有意义；**这些修复均属自研 L2，不是 rqalpha L1**。
 
 ### 2026-12-13（审计修复落地：子项目 v0.12.46 干净 vendor）
 
