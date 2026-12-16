@@ -1,2 +1,2 @@
-1291
-# 2026-12-13 生产 worktree gate 实测 1291（1281 -> 1291；paper-trading v0.12.47 PE/PB 残余收口）
+1294
+# 2026-12-16 生产 worktree gate 实测 1294（1291 -> 1294；paper-trading v0.12.48 交易上限假拒绝修复）
