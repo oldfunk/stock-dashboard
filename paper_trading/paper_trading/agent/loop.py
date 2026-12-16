@@ -1951,40 +1951,25 @@ class AgentTrader:
                         and str(a.get("symbol")) in _forced)
             ]
         if all_actions:
-            # 交易优先 + 卖出优先（2026-11-23 事故）：执行层的单轮处理上限
-            # （`n_cap`，含审计噪音）和日内笔数上限都是**按顺序扣**的。
-            # 计划里 hold 条目多（AI 普遍给"7 hold + 3 交易"）时，若原序执行，
-            # 后面的买卖单会被前面的 hold 挤掉——11-23 计划 #28 的
-            # `sell 000426 400` 就是这样被静默丢弃（只剩"仅审计"），而同计划挂的
-            # `buy 000426` 条件单反而成交了。
-            # 排序固定为：卖 → 买 → 其他（hold）；同类保持模型原序。
+            # 交易优先 + 卖出优先（2026-11-23 事故）：原序执行时计划里大量 hold
+            # 会先占处理位，后面的买卖单被截断（计划 #28 的 `sell 000426 400`
+            # 只剩"仅审计"，条件单反而成交）。排序固定为卖 → 买 → hold；
+            # 同类保持模型原序。
             _rank = {"sell": 0, "buy": 1}
             all_actions = sorted(
                 all_actions,
                 key=lambda a: _rank.get(str(a.get("action", "")).lower(), 2)
                 if isinstance(a, dict) else 3)
-        # 卖出不占“单轮动作上限”；清仓数量由持仓决定，不能让 3 笔上限
-        # 把第 4 只持仓的止损截断。hold 仍受 n_cap 审计位限制。
-        n_cap = self.cfg.max_orders_per_run + 5
+        # 不再设单轮总处理条数上限：hold 不是订单，不能计入“拒绝”。
+        # 买入由 `max_orders_per_run` 限制（只计 buy），卖出/清仓由持仓决定，
+        # 都不受 hold 数量影响（2026-12-16 修复：旧 n_cap 把大量 hold 标成
+        # “拒绝：超出单轮处理上限 8 条”，且前序 8 笔卖单后还能丢买单）。
         _health_block = self._health_block()
         _alloc_weights = self._alloc_weights()
         _run_spent: dict[str, float] = {}
         _health_snap = self._health_snapshot()
         _alloc_snap = self._alloc_snapshot(nav_total)
-        for idx, a in enumerate(all_actions):
-            _act_pre = (str(a.get("action", "")).lower()
-                        if isinstance(a, dict) else "")
-            if idx >= n_cap and _act_pre != "sell":
-                # H-2（2026-10-27 同事审查）：超出处理上限的条目也必须进审计，
-                # 否则"AI 说了 10 条、后 2 条去哪了"无法复盘——只审不执行。
-                # 卖出/清仓不占处理上限（持仓多少就卖多少）。
-                decided.append({
-                    "action": str(a.get("action", "hold")) if isinstance(a, dict) else "?",
-                    "symbol": str(a.get("symbol", "")) if isinstance(a, dict) else "",
-                    "volume": (a.get("volume") if isinstance(a, dict) else None),
-                    "reason": (str(a.get("reason", ""))[:120] if isinstance(a, dict) else ""),
-                    "status": f"拒绝：超出单轮处理上限 {n_cap} 条（仅审计，未执行）"})
-                continue
+        for a in all_actions:
             if not isinstance(a, dict):
                 continue
             act = str(a.get("action", "hold")).lower()

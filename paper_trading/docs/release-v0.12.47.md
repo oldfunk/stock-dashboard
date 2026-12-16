@@ -35,6 +35,9 @@
 ## 5. 发布结果
 
 - 两实例同 tag v0.12.47；
-- :8080 release-gate **`<待填>`**、verify **`<待填>`**；
-- :8081 vendor v0.12.47、m3 red=0、verify **`<待填>`**；
+- :8080 release-gate **GO**（1291 passed / 14 skipped；repo hygiene PASS）、
+  `verify-instance --expect 0.12.47` **PASS**；
+- :8081 按 tag 干净 vendor（母仓 `25aaf28`）：母 gate **1716 passed**、
+  vendor **1291 passed / 14 skipped**；重启后 `verify-instance --expect
+  0.12.47` **PASS**、`m3 verify` red=0、`m3 daily-check` red=0；
 - Issue `paper-trading#19` 关闭。

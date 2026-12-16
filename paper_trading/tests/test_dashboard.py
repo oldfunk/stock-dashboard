@@ -54,6 +54,17 @@ def test_entry_modules_import():
     assert hasattr(paper_trading.agent.loop, "AgentTrader")
 
 
+def test_cond_tick_budget_uses_engine_config():
+    """面板手动条件 tick 必须使用配置的 max_orders_per_day，不硬编码 8（2026-12-16）。"""
+    import inspect
+
+    import paper_trading.dashboard as d
+
+    src = inspect.getsource(d.Handler.do_POST)
+    assert "max_per_day=8" not in src
+    assert 'max_per_day=int(eng.get("max_orders_per_day") or 8)' in src
+
+
 def test_schemes_have_source():
     """Scheme 必带 source/allow_buy（cli scheme list 序列化依赖；缺失曾 500）。"""
     from paper_trading.strategy.schemes import all_schemes

@@ -3418,7 +3418,7 @@ class Handler(BaseHTTPRequestHandler):
                                         dry_run=bool(body.get("dry_run")),
                                         enabled=bool(eng.get("enabled")),
                                         min_ticket_cny=engine_min_ticket(),
-                                        max_per_day=8).tick()
+                                        max_per_day=int(eng.get("max_orders_per_day") or 8)).tick()
                     r["orders"] = orders.list_all(60)
                     if _tok_out:
                         r["admin_token"] = _tok_out
