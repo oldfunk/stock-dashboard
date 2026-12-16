@@ -2900,4 +2900,14 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     单笔 NAV%/仓位/现金/T+1；未改 rqalpha L1；
   - 回归测试：大量 hold 全记录、hold 不挤交易、≥9 卖单后买单可执行、
     母方案卖单不占买单额度、面板日预算读配置；
-  - 全量 **1294 passed / 14 skipped**；发布 v0.12.48。
+  - 全量 **1294 passed / 14 skipped**；发布 v0.12.48（tag `f4ae215`）；
+  - :8080 release-gate **GO**、verify **PASS**；:8081 vendor gate 母 **1716**、
+    vendor **1294**；:8081 空仓导致 `minute_bars=0` verify 假 FAIL，由 T209
+    修 `verify-instance.sh`。
+
+- [x] **T209 空仓 verify-instance 假红修复（2026-12-16，v0.12.49）**：
+  - :8081 12-16 卖出 002215 后清仓；`minute_sync_mother.sh` 只取持仓 ⇒
+    无分钟线；`verify-instance.sh` 对交易日 `minute_bars=0` 判 FAIL；
+  - 修复：检查 `positions where total_volume>0`，0 持仓时 WARN 跳过；
+    非交易日/盘前保留 WARN，有持仓仍严格 FAIL；
+  - 新增源级回归测试；全量 **1295 passed / 14 skipped**；发布 v0.12.49。

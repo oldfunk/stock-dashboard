@@ -53,8 +53,15 @@ max_orders=2 全保留、max_orders=1 只留 1 买”。
 ## 3. 验证
 
 - 全量 **1294 passed / 14 skipped**；
-- 发布/部署结果见 §4（发布后回填）。
+- :8080 release-gate **GO**（1294 passed / 14 skipped、repo hygiene PASS）、
+  `verify-instance --expect 0.12.48` **PASS**；
+- :8081 按 tag vendor（母仓 `ffee78e`）：母 gate **1716**、vendor **1294**；
+  部署后 :8081 已因 12-16 清仓为空仓（无持仓），minute_sync 无标的 ⇒
+  `verify-instance` 报 `minute_bars=0` 假 FAIL；服务 health healthy、
+  prices_ready=true、NAV 正常。假红由 v0.12.49 修 `verify-instance.sh`
+  空仓分支；不是交易/引擎故障。
 
 ## 4. 发布结果
 
-- `<待填>`
+- 子项目 tag `v0.12.48`（`f4ae215`）；:8080 已部署 PASS；
+- :8081 vendor v0.12.48 gate 1716/1294；空仓 verify 假红由 v0.12.49 收口。

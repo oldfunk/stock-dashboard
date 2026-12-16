@@ -109,8 +109,18 @@ else
     warn "没有 crontab 命令，跳过 cron 检查（本机非生产？）"
 fi
 
-# 4) 今日分钟线
+# 4) 今日分钟线（空仓时分钟采集没有标的是正常：minute_sync_mother 只取持仓）
+POS_COUNT=""
 if [ -n "${PY:-}" ]; then
+    POS_COUNT=$("$PY" - "$ACCOUNT_DB" <<'PY' 2>/dev/null || true
+import sqlite3, sys
+try:
+    c = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    print(c.execute("SELECT COUNT(*) FROM positions WHERE total_volume>0").fetchone()[0])
+except Exception:
+    print("ERR")
+PY
+)
     MIN=$("$PY" - "$DATA_DB" "$TODAY" <<'PY' 2>/dev/null || true
 import sqlite3, sys
 try:
@@ -127,7 +137,9 @@ PY
     MX=${MIN#*|}
     case "$N" in
         ''|ERR|*[!0-9]*) bad "查询 minute_bars 失败：$MIN" ;;
-        0) if [ "$TRADING_DAY" = "0" ]; then
+        0) if [ "$POS_COUNT" = "0" ]; then
+               warn "今日 minute_bars=0（当前无持仓，跳过分钟线检查）"
+           elif [ "$TRADING_DAY" = "0" ]; then
                warn "今日 minute_bars=0（非交易日，跳过）"
            elif [ "$PREOPEN" = "1" ]; then
                warn "今日 minute_bars=0（开盘前，09:40 后再判）"
