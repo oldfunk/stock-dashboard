@@ -1,2 +1,2 @@
-1751
-# 2026-12-19 生产 worktree gate 实测 1751（1747 -> 1751；H-006 PIT 面板/首轮实证 4 用例；base 3b7a2fd，vendor 1329）
+1753
+# 2026-12-20 生产 worktree gate 实测 1753（1751 -> 1753；H-006 覆盖度 O(1)/动作 reopen/证据状态映射 +2 用例；base fa4f2a6，vendor 1329）
