@@ -92,11 +92,8 @@ if [ -n "${PY:-}" ]; then
     EXECUTOR=$(cd "$ROOT" && "$PY" -c '
 import sys
 from paper_trading.engine.config import load_engine_config
-from paper_trading.integration.rq_engine.ledger import executor_from_config
-try:
-    print(executor_from_config(load_engine_config(sys.argv[1])))
-except Exception:
-    print("unknown")
+raw = str(load_engine_config(sys.argv[1]).get("executor") or "rqalpha").strip().lower()
+print(raw if raw in ("legacy", "rqalpha") else "unknown")
 ' "$ROOT/config.yaml" 2>/dev/null || true)
     [ -n "$EXECUTOR" ] && echo "[INFO] engine.executor=$EXECUTOR"
 fi

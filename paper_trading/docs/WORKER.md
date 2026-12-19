@@ -2960,6 +2960,15 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     bug 使 verify 的 executor 检查 WARN，v0.12.51 修复）；executor=rqalpha、
     rq tick 首跳 idle 写心跳、备份齐全；不放宽任何风控/数据闸。
 
+- [x] **T214 verify-instance 无 venv 实例底座判断修复（v0.12.52）**：
+  - v0.12.51 实测 :8081 verify PASS 但 EXECUTOR WARN：vendor 根没有
+    `venv`/`.venv`，脚本回退系统 python3（无 numpy），原判断块 import
+    `integration.rq_engine.ledger` 经 `rq_engine/__init__.py` 触发 numpy 报错；
+  - 修复：只导入 `paper_trading.engine.config.load_engine_config`，按相同语义
+    判定（缺省 rqalpha / legacy|rqalpha 合法 / 其他 unknown），不依赖 numpy；
+  - 验证：Windows 本地 **1314 passed / 15 skipped**（verify 功能测试在
+    Linux gate 运行）；发布 v0.12.52；生产证据 **<待回填>**。
+
 - [x] **T213 :8081 卖出纪律/计划事实校验 + verify-instance 底座修复（Issue #21，v0.12.51）**：
   - 修复 v0.12.50 verify-instance 的 EXECUTOR bash 命令替换 heredoc 运行时
     语法错误（executor 读成空、rq tick cron 检查降级 WARN）：改 `python -c`
@@ -2980,5 +2989,10 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   - 边界不变：不新增 MOS/护城河/质量/最短持有期/固定周频等投资否决；
   - 全量 **1314 passed / 15 skipped（Windows；Linux 生产 gate 1315/14）**；
     `install-instance-cron.sh` 增全池 raw cron（`RAW_TICK=1`；v0.12.50 迁移
-    发现 raw_gate 红）；发布 v0.12.51（tag `<待回填>`）；:8080/:8081
-    release-gate/vendor/verify 证据 **<待回填>**。
+    发现 raw_gate 红）；发布 v0.12.51（tag `6b64e31`）；
+  - :8080 release-gate **GO**（1315/14、ops red=[]/warn=qfq、m3 red=0、面板五接口
+    200）、verify-instance 0.12.51 **PASS**（executor=rqalpha、本实例 rq tick cron OK）、
+    重启 health 200；:8081 按 tag vendor（母仓 `13a643b`、gate 母 1734 / vendor
+    1315）、verify-instance 0.12.51 PASS（executor 检查因系统 python3 缺 numpy
+    仍 WARN，v0.12.52 修）、agent cron `--pool-limit 20`、m3 daily-check red=0
+    （warn=周末 plan_chain/heartbeat）、ops red=[]/warn=[]、health 200。
