@@ -1,2 +1,2 @@
-1295
-# 2026-12-16 生产 worktree gate 实测 1295（1294 -> 1295；paper-trading v0.12.49 空仓 verify 假红修复）
+1307
+# 2026-12-19 生产 worktree gate 实测 1307（1295 -> 1307；paper-trading v0.12.50 L1 默认收口 rqalpha + :8081 迁移 + daily-check 降噪）
