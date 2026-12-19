@@ -576,16 +576,24 @@ def _enforce_intrinsic_discipline(result: dict, stock: dict) -> dict:
     if roic_5y is None or fcf_5y is None or market_cap_yi is None or current_price is None:
         return result
 
-    from decimal import Decimal
+    from decimal import Decimal, InvalidOperation
     from scripts.verify_intrinsic import (
         exact, gordon_terminal_pe, implied_g_from_multiple,
         C1_G_CAP_CNY, C2_DENOM_MIN, R_CNY_MEDIAN,
     )
 
-    roic = exact(roic_5y) / Decimal('100')  # % 转小数
-    fcf_5y_dec = exact(fcf_5y)
-    if fcf_5y_dec <= 0:
-        return result  # FCF 非正，无法算 Owner Earnings
+    def _dec(v):
+        """LLM 文本/坏字段转 Decimal；不可转返回 None，不阻断分析落库。"""
+        try:
+            return exact(v)
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+
+    roic_dec = _dec(roic_5y)
+    fcf_5y_dec = _dec(fcf_5y)
+    if roic_dec is None or fcf_5y_dec is None or fcf_5y_dec <= 0:
+        return result  # 数据不可算，跳过 C1/C2 标注
+    roic = roic_dec / Decimal('100')  # % 转小数
     oe_annual_yi = fcf_5y_dec / Decimal('5') / Decimal('1e8')  # 年均 FCF (亿)
 
     tiers = ['pessimistic', 'base_case', 'optimistic']
@@ -601,17 +609,24 @@ def _enforce_intrinsic_discipline(result: dict, stock: dict) -> dict:
         if iv_str is None or oe_annual_yi <= 0:
             continue
 
-        iv_yi = exact(iv_str)
-        implied_multiple = iv_yi / oe_annual_yi
+        iv_yi = _dec(iv_str)
+        if iv_yi is None:
+            # LLM 按提示词可能输出“数据不足/不适用/区间文本”；这是行情判断
+            # 不是数值错误，跳过 C1/C2 标注，不让 Decimal 异常杀掉整只分析。
+            continue
+        try:
+            implied_multiple = iv_yi / oe_annual_yi
 
-        # C2 体检：终值 PE 分母检查
-        g = g_values[tier]
-        term_res = gordon_terminal_pe(roic, g, R_CNY_MEDIAN)
-        c2_fail = not term_res['denom_ok']
+            # C2 体检：终值 PE 分母检查
+            g = g_values[tier]
+            term_res = gordon_terminal_pe(roic, g, R_CNY_MEDIAN)
+            c2_fail = not term_res['denom_ok']
 
-        # C1 体检：反解隐含 g
-        implied_g = implied_g_from_multiple(implied_multiple, roic, R_CNY_MEDIAN)
-        c1_fail = implied_g is not None and implied_g > C1_G_CAP_CNY
+            # C1 体检：反解隐含 g
+            implied_g = implied_g_from_multiple(implied_multiple, roic, R_CNY_MEDIAN)
+            c1_fail = implied_g is not None and implied_g > C1_G_CAP_CNY
+        except (InvalidOperation, ValueError, TypeError, ZeroDivisionError):
+            continue
 
         if c1_fail or c2_fail:
             # 标注该档估值
