@@ -298,4 +298,42 @@ CREATE TABLE IF NOT EXISTS market_pe_history (
     coverage    REAL,
     created_at  TEXT NOT NULL
 );
+
+-- 研究证据总账（2026-12-19）：把各分析脚本的真实输出整理为结构化证据，
+-- 避免结论只散落在报告/对话里；metrics_json 保存脚本原始 JSON，可复算。
+CREATE TABLE IF NOT EXISTS research_evidence (
+    id                 TEXT PRIMARY KEY,
+    program_id         TEXT NOT NULL,
+    kind               TEXT NOT NULL,
+    asof               TEXT,
+    status             TEXT NOT NULL,
+    conclusion         TEXT NOT NULL,
+    next_action_ids_json TEXT,
+    script             TEXT,
+    command            TEXT,
+    data_source        TEXT,
+    metrics_json       TEXT,
+    artifacts_json     TEXT,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_program ON research_evidence(program_id, updated_at);
+
+-- 下一步动作（执行闭环）：与证据绑定，open/done/blocked/cancelled。
+CREATE TABLE IF NOT EXISTS research_action (
+    id                 TEXT PRIMARY KEY,
+    program_id         TEXT NOT NULL,
+    priority           INTEGER NOT NULL DEFAULT 3,
+    title              TEXT NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'open',
+    evidence_ids_json  TEXT,
+    owner              TEXT,
+    due_date           TEXT,
+    notes              TEXT,
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL,
+    completed_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_action_status ON research_action(status, priority);
+CREATE INDEX IF NOT EXISTS idx_action_program ON research_action(program_id);
 """

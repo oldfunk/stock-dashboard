@@ -513,19 +513,37 @@ def _fetch_eastmoney_roic_fcf(code: str) -> dict:
         logger.debug(f"[C2.5] {code} 东财 roic/fcf 解析失败: {e}")
         return {}
 
-def _find_latest_yjbb_date(ak_module) -> str:
-    """找到 stock_yjbb_em 最新的可用报告期。"""
-    import pandas as pd
-    for y in [2026, 2025, 2024]:
-        for m in ['0331', '0630', '0930', '1231']:
-            date = f"{y}{m}"
-            try:
-                df = ak_module.stock_yjbb_em(date=date)
-                if df is not None and len(df) > 1000:
-                    return date
-            except Exception:
-                pass
-    return '20260331'
+def _yjbb_candidate_dates(now: datetime | None = None) -> list[str]:
+    """按最新优先生成已到期的报告期候选（YYYYMMDD），不取未来季度。"""
+    dt = now or now_cn()
+    today = dt.strftime("%Y%m%d")
+    dates: list[str] = []
+    for year in (dt.year, dt.year - 1, dt.year - 2):
+        for md in ("1231", "0930", "0630", "0331"):
+            date = f"{year}{md}"
+            if date <= today:
+                dates.append(date)
+    return dates
+
+
+def _find_latest_yjbb_date(ak_module, now: datetime | None = None) -> str:
+    """找到 stock_yjbb_em 最新的可用报告期。
+
+    2026-12-19 修复：旧实现按 0331→0630→0930→1231 升序且固定年份，
+    年内 0331 有数据就永远返回 20260331（H-006 Phase 0 实测筛选一直用 Q1
+    报告期，尽管 Q3 已披露/上游可得）。改为按当前日期生成候选并降序探测；
+    仍保留 >1000 行的可用性判断，全部失败返回首个候选（最新预期期）供调用侧
+    fail-closed（后续 C2 兜底），不静默退回旧报告期。
+    """
+    candidates = _yjbb_candidate_dates(now)
+    for date in candidates:
+        try:
+            df = ak_module.stock_yjbb_em(date=date)
+            if df is not None and len(df) > 1000:
+                return date
+        except Exception:
+            pass
+    return candidates[0] if candidates else "20260331"
 
 
 # ── 财务深度补充缓存 ──
@@ -628,6 +646,7 @@ def enrich_financial_data(stocks: list[dict], batch_size=200) -> list[dict]:
 
     # ── 第一步：stock_yjbb_em — 一次调用获取全量基础数据 ──
     latest_date = _find_latest_yjbb_date(ak)
+    logger.info(f"[财务] stock_yjbb_em 最新可用报告期: {latest_date}")
     try:
         all_df = ak.stock_yjbb_em(date=latest_date)
     except Exception as e:

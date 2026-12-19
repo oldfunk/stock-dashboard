@@ -25,6 +25,7 @@ def test_research_tables_created_and_idempotent(db):
         "data_quality_daily", "research_hypothesis", "research_experiment",
         "research_result", "strategy_version", "strategy_deployment",
         "strategy_attribution", "decision_log", "prompt_registry", "llm_run",
+        "research_evidence", "research_action",
     }
     assert expected <= _tables()
     # 二次初始化不报错、不丢表

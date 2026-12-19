@@ -142,6 +142,31 @@
         {% else %}<div class="empty">暂无决策记录。</div>{% endif %}
         <div class="note">证据链：假设 → 实验 → 结果 → 策略 → 部署 → 归因 → 决策；空值不补 0。</div>
     </section>
+
+    <section>
+        <h2>6. 研究证据总账与下一步动作</h2>
+        <div class="note">分析脚本的真实 JSON 输出与执行动作统一入库；CLI：<code>python scripts/research_ledger.py show|next</code>；API：<code>/api/data/research/evidence</code>、<code>/api/data/research/actions</code>。只读展示。</div>
+        {% if evidence %}
+        <table style="margin-top:10px"><thead><tr><th>证据</th><th>项目</th><th>类型</th><th>时点</th><th>状态</th><th>结论</th></tr></thead><tbody>
+        {% for e in evidence %}
+        <tr><td>{{ e.get('id') }}</td><td>{{ e.get('program_id') or '-' }}</td>
+            <td>{{ e.get('kind') or '-' }}</td><td>{{ e.get('asof') or '-' }}</td>
+            <td><span class="tag">{{ e.get('status') or '-' }}</span></td>
+            <td>{{ (e.get('conclusion') or '')[:180] }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无研究证据记录。</div>{% endif %}
+        {% if actions %}
+        <table style="margin-top:10px"><thead><tr><th>优先级</th><th>动作</th><th>项目</th><th>状态</th><th>关联证据</th></tr></thead><tbody>
+        {% for a in actions %}
+        <tr><td>{{ a.get('priority') }}</td><td>{{ a.get('id') }}：{{ a.get('title') }}</td>
+            <td>{{ a.get('program_id') or '-' }}</td>
+            <td><span class="tag">{{ a.get('status') or '-' }}</span></td>
+            <td>{{ (a.get('evidence_ids') or [])|join(', ') or '-' }}</td></tr>
+        {% endfor %}
+        </tbody></table>
+        {% else %}<div class="empty">暂无下一步动作。</div>{% endif %}
+    </section>
 </div>
 </body>
 </html>

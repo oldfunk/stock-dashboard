@@ -2282,6 +2282,8 @@ async def research_page(request: Request):
     strategies = dao.list_strategies(limit=20)
     deployments = dao.list_deployments(limit=20)
     decisions = dao.list_decisions(limit=20)
+    evidence = dao.list_evidence(limit=50)
+    actions = dao.list_actions(limit=50)
     return templates.TemplateResponse(request, "research.html", {
         "request": request,
         "page_title": config.get('web', {}).get('page_title', '价值投资选股看板'),
@@ -2292,6 +2294,8 @@ async def research_page(request: Request):
         "strategies": strategies,
         "deployments": deployments,
         "decisions": decisions,
+        "evidence": evidence,
+        "actions": actions,
     })
 
 

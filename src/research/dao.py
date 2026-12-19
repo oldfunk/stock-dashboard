@@ -632,3 +632,134 @@ class ResearchDAO:
         d = dict(row)
         d["details"] = _loads(d.pop("details_json"), {})
         return d
+
+    # ── 研究证据总账 / 下一步动作（2026-12-19） ─────────────────────────────
+    def upsert_evidence(self, obj: Any) -> None:
+        d = _data(obj)
+        now = now_cn().isoformat()
+        with db_conn() as conn:
+            prev = conn.execute(
+                "SELECT created_at FROM research_evidence WHERE id = ?",
+                (d["id"],)).fetchone()
+            created = prev["created_at"] if prev else (
+                d.get("created_at") or now)
+            conn.execute("""
+                INSERT OR REPLACE INTO research_evidence
+                (id, program_id, kind, asof, status, conclusion,
+                 next_action_ids_json, script, command, data_source,
+                 metrics_json, artifacts_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                d["id"], d.get("program_id"), d.get("kind"), d.get("asof"),
+                d.get("status"), d.get("conclusion"),
+                _dumps(d.get("next_action_ids")),
+                d.get("script"), d.get("command"), d.get("data_source"),
+                _dumps(d.get("metrics")), _dumps(d.get("artifacts")),
+                created, d.get("updated_at") or now,
+            ))
+
+    @staticmethod
+    def _evidence_dict(row) -> dict:
+        d = dict(row)
+        d["next_action_ids"] = _loads(
+            d.pop("next_action_ids_json", None), [])
+        d["metrics"] = _loads(d.pop("metrics_json", None), {})
+        d["artifacts"] = _loads(d.pop("artifacts_json", None), [])
+        return d
+
+    def get_evidence(self, evidence_id: str) -> dict | None:
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM research_evidence WHERE id = ?",
+                (evidence_id,)).fetchone()
+        return self._evidence_dict(row) if row else None
+
+    def list_evidence(self, program_id: str | None = None,
+                      limit: int = 100) -> list[dict]:
+        sql = "SELECT * FROM research_evidence"
+        params: list = []
+        if program_id:
+            sql += " WHERE program_id = ?"
+            params.append(program_id)
+        sql += " ORDER BY updated_at DESC, id ASC LIMIT ?"
+        params.append(limit)
+        with db_conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._evidence_dict(row) for row in rows]
+
+    @staticmethod
+    def _action_dict(row) -> dict:
+        d = dict(row)
+        d["evidence_ids"] = _loads(d.pop("evidence_ids_json", None), [])
+        return d
+
+    def upsert_action(self, obj: Any) -> None:
+        d = _data(obj)
+        now = now_cn().isoformat()
+        with db_conn() as conn:
+            prev = conn.execute(
+                "SELECT created_at, completed_at FROM research_action "
+                "WHERE id = ?", (d["id"],)).fetchone()
+            created = prev["created_at"] if prev else (
+                d.get("created_at") or now)
+            completed = d.get("completed_at")
+            if completed is None and prev is not None:
+                completed = prev["completed_at"]
+            conn.execute("""
+                INSERT OR REPLACE INTO research_action
+                (id, program_id, priority, title, status,
+                 evidence_ids_json, owner, due_date, notes,
+                 created_at, updated_at, completed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                d["id"], d.get("program_id"), d.get("priority", 3),
+                d.get("title"), d.get("status", "open"),
+                _dumps(d.get("evidence_ids")), d.get("owner"),
+                d.get("due_date"), d.get("notes"),
+                created, d.get("updated_at") or now, completed,
+            ))
+
+    def get_action(self, action_id: str) -> dict | None:
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM research_action WHERE id = ?",
+                (action_id,)).fetchone()
+        return self._action_dict(row) if row else None
+
+    def list_actions(self, program_id: str | None = None,
+                     status: str | None = None,
+                     limit: int = 100) -> list[dict]:
+        sql = "SELECT * FROM research_action WHERE 1=1"
+        params: list = []
+        if program_id:
+            sql += " AND program_id = ?"
+            params.append(program_id)
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += (" ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, "
+                "priority ASC, id ASC LIMIT ?")
+        params.append(limit)
+        with db_conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._action_dict(row) for row in rows]
+
+    def update_action_status(self, action_id: str, status: str,
+                             notes: str | None = None) -> int:
+        now = now_cn().isoformat()
+        with db_conn() as conn:
+            row = conn.execute(
+                "SELECT completed_at, notes FROM research_action WHERE id = ?",
+                (action_id,)).fetchone()
+            if row is None:
+                return 0
+            completed = row["completed_at"]
+            if status == "done":
+                completed = completed or now
+            elif status == "open":
+                completed = None
+            new_notes = row["notes"] if notes is None else notes
+            return conn.execute(
+                "UPDATE research_action SET status = ?, notes = ?, "
+                "updated_at = ?, completed_at = ? WHERE id = ?",
+                (status, new_notes, now, completed, action_id)).rowcount

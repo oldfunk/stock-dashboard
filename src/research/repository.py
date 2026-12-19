@@ -28,6 +28,7 @@ RESEARCH_TABLES = frozenset({
     "data_quality_daily", "research_hypothesis", "research_experiment",
     "research_result", "strategy_version", "strategy_deployment",
     "strategy_attribution", "decision_log", "prompt_registry", "llm_run",
+    "research_evidence", "research_action",
 })
 
 _TABLE_RE = re.compile(

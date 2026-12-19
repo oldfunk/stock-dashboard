@@ -267,6 +267,33 @@ def research_market_states(limit: int = Query(30, ge=1, le=500)) -> dict:
     return {"items": items}
 
 
+@router.get("/research/evidence")
+def research_evidence(program_id: str = "",
+                      limit: int = Query(100, ge=1, le=500)) -> dict:
+    """研究证据总账（结构化脚本输出；调用方按 id/program_id 过滤）。"""
+    from src.research.dao import ResearchDAO
+    try:
+        items = ResearchDAO().list_evidence(program_id or None, limit)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[data-api] evidence 失败: {exc}")
+        items = []
+    return {"items": items}
+
+
+@router.get("/research/actions")
+def research_actions(program_id: str = "", status: str = "",
+                     limit: int = Query(100, ge=1, le=500)) -> dict:
+    """研究下一步动作（open 优先；可按 program/status 过滤）。"""
+    from src.research.dao import ResearchDAO
+    try:
+        items = ResearchDAO().list_actions(program_id or None,
+                                          status or None, limit)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"[data-api] actions 失败: {exc}")
+        items = []
+    return {"items": items}
+
+
 # ── 子项目数据契约（Issue #4–#8） ───────────────────────────────────────────
 
 @router.get("/benchmark")
