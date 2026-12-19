@@ -1,2 +1,2 @@
-1315
-# 2026-12-19 生产 worktree gate 实测 1315（vendor 1307 -> 1315 于 v0.12.51；v0.12.52 仅 verify-instance 轻量导入修复，计数不变）
+1329
+# 2026-12-19 生产 worktree gate 实测 1329（v0.12.53：L1 optimize 默认 rqalpha + L2 rqalpha 账户快照投影 +14 用例；vendor 1315 -> 1329）
