@@ -86,11 +86,26 @@ Phase 0 只读核查（2026-12-18/19，生产库）：
 - 验收：与生产 12-18 名单 27/27 精确复现；分档/失败门/行业/台账/字段期间敏感性/数据就绪输出；只读不改生产。
 - 结论：见 §1 与 Phase 0 报告；进入 Phase 1。
 
-### Phase 1：PIT 数据底座与口径复核（下一步，1-2 个迭代）
-1. **字段期间/新鲜度核查（P0）**：查清 `_find_latest_yjbb_date`/`enrich_financial_data`/快照当前字段为何是 2026-03-31、与 `financial_history` 2026-09-30 的差异；记录是数据源可用性问题、缓存问题还是期间口径问题。只做诊断/备忘；若要改数据源行为，需单独测试与评审，不夹带阈值调整。产出：短备忘录/issue + 回归测试（若修 bug）。
-2. **全市场 PIT 面板**：新增只读构建脚本（如 `scripts/h006_pit_panel.py`）与测试，产出一个不可变研究快照（表：universe 含退市/状态历史、财务公告日面板、价格/复权/停牌/涨跌停、估值字段、行业、基准；或明确列出无法获得的字段）。
-3. **数据审计报告**：覆盖、缺失、PIT 泄漏检查、退市样本数量、复权跳变、基准可用性；验收以“可从快照重跑且覆盖/缺口报告可复现”为准；不使用 2026-10 假数据。
-4. **预注册前冻结**：论文/制度材料阅读记录进 `investment-research-library.md`；H-006a-d 口径、样本、窗口、成本、检验在 `h-006-a-share-potential.md` 追加预注册节。
+### Phase 1：PIT 数据底座与口径复核（2026-12-19 完成）
+1. **字段期间/新鲜度核查（P0）**：已完成——`_find_latest_yjbb_date` 升序循环 bug 修复（动态候选降序 +3 回归），生产实测 `20260930`；见 P1-1。
+2. **全市场 PIT 面板**：已完成——`scripts/h006_pit_panel.py` + `tests/ops/test_h006_pit_panel.py`；只读源库构建不可变派生快照（`h006_panel_snapshot`/`universe`/`benchmark`/`audit`），**不写业务库**。规则：每年 6 月首个交易日；年报 `report_type='A'` 且 `report_date < asof`、`notice_date` 合法且 `report_date <= notice_date <= asof`，同报告期取 asof 前最后版本；市值=`price_raw*kline_daily.shares`（**不用** 被当前股本回填的 `financial_history.total_shares`）；前瞻收益=再平衡日 `close_adj` 至第 h 个交易日 `close_adj`，目标日无 bar/无价即 NULL。
+3. **数据审计**：生产快照 `h006-pit-20261219`（`data/snapshots/h006-pit-20261219.db`，17.53MB，sha256 `655e2509b7a2f2f0d62ff53f8eb887d5abb9bab7481e8b166dccddf98164c572`）：**39,781 行、10 个年度 cohort（2016-06-01 → 2025-06-03）、市值 2016:2,375 只 → 2025:5,351 只**；覆盖 `market_cap 99.99% / ep 100% / bp 99.99% / fcf_yield 99.99% / roe 99.59% / ocf_ni 84.40% / ret_250d 92.57% / dd_250d 96.62% / fwd_ret_250 98.96%`；`instrument.delist_date` 非空 **0**、退市样本缺失（survivorship_bias=1），行业/ST 为当前快照（非 PIT）；2016-10 前历史无全市场 daily_close/估值快照，本面板按历史年报+日线重建派生特征，缺失保持 NULL，不重建 2026-10 分析缺口。明细见生产 manifest 与 `research_evidence` `EV-H006-P2` metrics。
+4. **文献精读（Phase 2 前）**：`investment-research-library.md` §4.1 已记录 Liu/Stambaugh/Yuan (2019, JFE)、De Bondt & Thaler (1985, JF)、Amihud (2002, JFM) 与 2024 退市新规（3 A + 1 C；公开摘要/规则要点核实，全文逐页复刻仍待补）。A 级仅作假设与口径参考，本地结果不由文献背书。
+
+### Phase 1 预注册 v1（2026-12-19，Phase 2 首轮前冻结）
+- **样本**：面板 2016-2025 十个 6 月 cohort；active-only（退市缺失）；主检验 250 交易日，次检验 60/120；收益 winsorize 1%/99% within date（仅回归）；组合等权；缺失 complete-case / NULL 不插补。
+- **H-006a 小盘**：`small_ex_micro`（市值分位 10%-40%，剔除最小 10% 微盘壳）vs `large`（≥70%）；主统计=250d 等权多空差（block bootstrap by rebalance date，95% CI + Bonferroni 3 假设 CI，α=0.05/3）；同时报告 size_rank Fama-MacBeth 回归（控制 EP/BP/ROE/毛利/低负债/成交额/250d 动量/回撤深度）。
+- **H-006b 回撤**：`deep_dd`（250 日回撤深度分位 ≥80%）vs `shallow_dd`（≤20%）；回归控制 size/value/quality/liquidity/momentum；次组 `quality_intact`（ROE≥8、OCF/NI≥0.7、负债率≤65、净利增长≥0）内深回撤 vs 非深回撤（对照价值陷阱）。
+- **H-006c 小盘质量价值**：在 `small_ex_micro` 内复合分位 `mean(rank EP, BP, FCF yield, ROE, 毛利率, 低负债, OCF/NI)`（7 项齐全 complete-case），小盘内再分位 top 20% vs bottom 20%（多头/空头各约 180 只/年），250d 多空差；回归目标为该小盘内分位、控制 size/成交额/动量/回撤。
+- **H-006d 可执行性/成本**：年换手（相邻 cohort 成员替换率）long/short；一年期成本 `gross - one_way*(turnover_long+turnover_short)`，基准 15bp、压力 30bp；同时报 entry limit-like 比例与成交额中位数；缺失/L0 目标日不补价。
+- **预注册判据**：主假设 250d 需 95% 与 Bonferroni CI 同向排除 0、2016-2020 与 2021-2025 两半同号、且 15/30bp 成本后仍正向，才可称 `shadow_candidate`；否则 `inconclusive`/`rejected_opposite_direction`。**退市样本缺失下任何结果禁止 adopt、禁止改 S-BASE-v1**，只能作为 shadow/继续补数据依据。
+
+### Phase 2：首轮实证（2026-12-19；预注册脚本 `scripts/h006_pit_study.py`）
+- **H-006a**：250d 小盘（剔微盘）−大盘 **+2.88%**，CI95 [-4.85%, +11.58%]，Bonferroni CI [-5.65%, +13.98%]；两半 2016-2020 **-5.59%** / 2021-2025 **+11.35%**（符号翻转）；size_rank 回归系数 **+0.0302**（CI95 [-0.1146, +0.1474]，n_obs 35,550，与“小盘升水”方向相反且不显著）；60/120d 多空 +0.92%/+4.94%（CI 均跨 0）。→ **inconclusive**。
+- **H-006b**：250d 深回撤−浅回撤 **+1.98%**，CI95 [-6.03%, +11.46%]；两半 -2.72% / +6.67%；drawdown_depth 回归系数 +0.0125（CI95 [-0.0820, +0.1507]）；质量完好子组内深回撤−非深回撤 250d **-3.88%**（未显“优质错杀”升水；仅描述）。→ **inconclusive**。
+- **H-006c**：小盘内质量价值 top−bottom 250d **+2.74%**，CI95 [-4.77%, +10.01%]；两半 +8.95% / -3.47%；60/120d 为 -1.33%/-1.92%；小盘内分位回归 +0.0208（CI95 [-0.0621, +0.0976]，n_obs 8,085）。→ **inconclusive**。
+- **H-006d**：H-006a 换手 long/short 0.309/0.114，15bp/30bp 成本后 +2.82%/+2.75%；H-006b 0.784/0.735，+1.75%/+1.52%；H-006c 0.663/0.701，+2.53%/+2.33%；entry limit-like 比例 1.3%-3.3%，60 日成交额中位多头 0.48-0.84 亿元（H-006a 空头 2.37 亿元）。成本未推翻方向但 CI 均跨 0；容量/流动性约束显著。
+- **结论与下一步**：三个主假设均 **inconclusive**；全样本只有 10 个年度 cohort、active-only 幸存者偏差、行业/ST 非 PIT；不进入 Phase 3 影子、不 adopt、不改 S-BASE-v1。`ACT-H006-P12/P13` 完成，`ACT-H006-P2` 保持 open：先补**退市样本价格/状态、PIT 行业/ST、小盘基准**后复跑；补不齐时保持研究结论为“不足以支持策略”。
 
 ### Phase 2：预注册实证（Phase 1 通过后）
 - 方法：PIT 全市场、含退市样本；小盘分档与连续规模；价值/质量/流动性/反转控制；行业/时间固定效应；按日期聚类/block bootstrap；多重比较（Bonferroni/预注册主次假设）；样本内/滚动样本外；成本/冲击/涨跌停不可成交/T+1；基准多选（含小盘）；报告失败模式与 kill criteria 检查。
@@ -112,17 +127,17 @@ Phase 0 只读核查（2026-12-18/19，生产库）：
 - [x] **P0-2 真实数据只读运行**（生产库 `data/db/stock_dashboard.db`，asof 2026-12-18）：初筛 793 → 7 门 27（3.4%），校验 27/27 exact；分档通过率、首个失败门、行业集中度、历史台账、字段期间敏感性、数据就绪全部输出；详见 `h-006-phase0-20261219.md`。
 - [x] **P0-3 计划/进度文档**：本文件 + Phase 0 报告 + README/handoff/iteration-log/roadmap/研究资料库同步。
 - [x] **P1-1 字段期间/新鲜度核查与修复（2026-12-19）**：定位 `_find_latest_yjbb_date` 升序循环返回首个 >1000 行日期 → `20260331`；改为按当前日期生成已到期候选并降序探测、跳异常/≤1000 行、fail-closed +3 回归测试；生产实测返回 **`20260930`**。不改阈值/评分/卖出规则；周一 15:30 起筛选使用最新已披露报告期。证据/动作：`EV-H006-P0`、`ACT-H006-P11`(done)；详见 `docs/iteration-log/2026-12.md`。
-- [ ] **P1-2 PIT 面板与快照**：含退市 universe、公告日财务、估值/股本、停牌/涨跌停/ST 状态、复权、小盘基准；覆盖/缺口报告。
-- [ ] **P1-3 文献与预注册**：至少 2 篇 A/B + 1 份 C 精读记录；冻结 H-006a-d 口径/样本/检验/成本。
-- [ ] **P2 实证备忘录**：样本内/外、控制、CI、多重比较、成本/容量、失败模式、reject/shadow/adopt。
-- [ ] **P3 影子**：仅 P2 通过后；独立研究跟踪 ≥8 周，不代调 :8081。
+- [x] **P1-2 PIT 面板与快照（2026-12-19）**：`scripts/h006_pit_panel.py` + `tests/ops/test_h006_pit_panel.py`；生产快照 `h006-pit-20261219`（39,781 行 / 10 年度 cohort / 2016-2025），manifest 记 sha256/审计；退市样本 0（已显式标注 survivorship bias=true）、行业/ST 当前非 PIT；`ACT-H006-P12` done。
+- [x] **P1-3 文献与预注册（2026-12-19）**：`investment-research-library.md` §4.1 完成 3 篇 A（Liu/Stambaugh/Yuan、De Bondt & Thaler、Amihud）+1 C（2024 退市规则）公开摘要/规则要点记录；本文件“Phase 1 预注册 v1”冻结 H-006a-d 口径/样本/检验/成本；`ACT-H006-P13` done。
+- [x] **P2 首轮实证（2026-12-19，`scripts/h006_pit_study.py` + tests）**：H-006a/b/c 250d 多空 +2.88%/+1.98%/+2.74%，CI 均跨 0、两半均翻转或不同号；全部 **inconclusive**；证据 `EV-H006-P2`（保存完整 JSON/metrics）；`ACT-H006-P2` open（补退市/PIT 行业/ST/基准后复核）。
+- [ ] **P3 影子**：仅 P2 通过后；当前不允许启动。
 - [ ] **P4 决策**：规格版本/是否新增独立策略；S-BASE-v1 不自动改。
 
 **当前阻塞/风险**：
-- 退市样本（`instrument.delist_date` 非空 0）与 2026-10 前全市场日度估值/市值历史缺失；
-- 当前字段期间与最新财报不一致（2026-03-31 vs 2026-09-30）；
-- 历史 `screening_result` 只有 57 只唯一股票/5 个月，不能支撑 H-006 全市场结论；
-- 本轮开始前未做 A/B+C 精读与预注册，故 Phase 0 只作诊断，不作策略建议。
+- 退市样本价格/状态缺失（`instrument.delist_date` 非空 0；外部 akshare 退市行情拉取连接失败；退市名单元数据可得但不能代替价格）→ 幸存者偏差未解决，**Phase 2 结果仅首轮线索**；
+- 行业/ST 仅当前快照（非 PIT），市值用 kline 当日 shares（缺失 NULL）；样本 10 个 6 月 cohort，重叠宏观冲击与低时间序列功效；
+- 文献全文逐页复刻与本地复现仍待补；2026-10 分析缺口不重建；
+- 结果不支持任何策略改动：**不 adopt、不进 shadow、不改 S-BASE-v1、不碰 :8081/真实账户**。
 
 ## 8. 风险与失败模式
 
@@ -141,9 +156,20 @@ Phase 0 只读核查（2026-12-18/19，生产库）：
 python scripts/h006_funnel_diagnostics.py \
   --db data/db/stock_dashboard.db --config config/config.yaml \
   --asof 2026-12-18
-```
 
-研究快照/面板命令在 Phase 1 落地时追加，先保证可从不可变副本复跑。
+# Phase 1 PIT 面板快照（不可变派生快照 + manifest；约 3 分钟）
+python scripts/h006_pit_panel.py \
+  --db data/db/stock_dashboard.db --out-dir data/snapshots \
+  --snapshot-id h006-pit-20261219
+
+# Phase 2 首轮实证（只读快照）
+python scripts/h006_pit_study.py \
+  --snapshot data/snapshots/h006-pit-20261219.db --json > /tmp/h006-p2.json
+
+# 证据/动作总账同步（把 P2 结果入库并保留原始 JSON）
+python scripts/research_ledger.py sync --skip-h006 --h006-study-json /tmp/h006-p2.json
+python scripts/research_ledger.py next
+```
 
 ## 10. 关联文档
 
