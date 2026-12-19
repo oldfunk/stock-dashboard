@@ -18,7 +18,7 @@
 
 ## 2. 当前基线（2026-12-19 更新）
 
-- 工程：gate 母 **__GATE__** / vendor **__VENDOR__**（v0.12.52 verify-instance 无 venv 底座判断修复；v0.12.51 子项目 Issue #21 卖出纪律/计划事实校验 + verify 修复 + 全池 raw cron；v0.12.50 L1 默认收口 rqalpha + :8081 迁移（tag `21b3be3`）+ daily-check 降噪；12-19 preflight #19 + 自选池 Decimal 守卫 7 测试，迭代2 上下文预算/纸盘合规/H-004b +11 测试，H-006 Phase 0 脚本/测试 +3，研究证据总账/yjbb 修复 +10，基线 1716→1723→1734→1737→__GATE__；vendor 1295→1307→1315）；母 main 代码 `f74d282`（本轮 docs 同步）；生产 `:8081` 已 vendor v0.12.52（`engine.local.yaml executor=rqalpha` + 本实例 rq tick cron + 全池 raw cron + agent `--pool-limit 20`），本轮修复/脚本已部署。
+- 工程：gate 母 **1747** / vendor **1315**（v0.12.52 verify-instance 无 venv 底座判断修复；v0.12.51 子项目 Issue #21 卖出纪律/计划事实校验 + verify 修复 + 全池 raw cron；v0.12.50 L1 默认收口 rqalpha + :8081 迁移（tag `21b3be3`）+ daily-check 降噪；12-19 preflight #19 + 自选池 Decimal 守卫 7 测试，迭代2 上下文预算/纸盘合规/H-004b +11 测试，H-006 Phase 0 脚本/测试 +3，研究证据总账/yjbb 修复 +10，基线 1716→1723→1734→1737→1747；vendor 1295→1307→1315）；母 main 代码 `188fd08`（本轮 docs 同步）；生产 `:8081` 已 vendor v0.12.52（`engine.local.yaml executor=rqalpha` + 本实例 rq tick cron + 全池 raw cron + agent `--pool-limit 20`），本轮修复/脚本已部署。
 - 纸盘：NAV 12-18 **97,264.97（-2.74%）**，现金 93,981.97，持仓 002215 100 / 002648 100（仓位约 3.4%）；plan #39（12-21）pending 全 hold；12-14→18 共 3 笔成交（买2/卖1）、费用 15.38、换手 4.01%；本周 NAV +0.04% vs HS300 +0.02%。
 - 数据：活跃 A 股 **5527**；`financial_summary` **5527/5527**；`daily_close` 12-14→18 每天 **5527**；`kline_daily` 13 只缺在 allowlist；`sector_null=6`；`sh000922` 最新 12-18；2026-10 分析缺口不重建。
 - 分析：12-14→18 TopN AI 20/20、20/20、19/20、20/20、20/20；自选池 8/20（12 次 Decimal 崩溃，已修并部署）；12-16 候补 603998 成功但 Q0 仍 19/20 WARN；Q0 **PASS**；preflight 12-14→18 每天假 FAIL（#19 已修/部署/关闭）。

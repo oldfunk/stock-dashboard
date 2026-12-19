@@ -5,7 +5,7 @@
 
 ## 0. 当前方向（2026-12-19 更新，先读这四行）
 
-- 母项目 gate **__GATE__** / vendor **__VENDOR__**（含 12-19 preflight/Decimal + 迭代2 上下文预算/纸盘合规/H-004b + H-006 Phase 0 3 用例 + 研究证据总账/动作闭环/yjbb 最新期修复 10 用例；vendor v0.12.52 子项目 verify-instance 无 venv 底座判断修复，含 v0.12.51 卖出纪律/计划事实校验 Issue #21 + verify 底座修复 + 全池 raw cron）；Q0/Q1 **已完成**，Q2 进行中（12/26 到期）；纸盘 NAV **97,264.97**、现金 93,981.97、持仓 2 只（仓位 3.4%）；生产 `:8081` 已 vendor 子项目 **v0.12.52**（executor=rqalpha + 本实例 rq tick cron + 全池 raw cron + pool-limit 20）；Q3 纸盘纪律 12/15 已开始；周报见 `docs/weekly-report-20261219.md`。
+- 母项目 gate **1747** / vendor **1315**（含 12-19 preflight/Decimal + 迭代2 上下文预算/纸盘合规/H-004b + H-006 Phase 0 3 用例 + 研究证据总账/动作闭环/yjbb 最新期修复 10 用例；vendor v0.12.52 子项目 verify-instance 无 venv 底座判断修复，含 v0.12.51 卖出纪律/计划事实校验 Issue #21 + verify 底座修复 + 全池 raw cron）；Q0/Q1 **已完成**，Q2 进行中（12/26 到期）；纸盘 NAV **97,264.97**、现金 93,981.97、持仓 2 只（仓位 3.4%）；生产 `:8081` 已 vendor 子项目 **v0.12.52**（executor=rqalpha + 本实例 rq tick cron + 全池 raw cron + pool-limit 20）；Q3 纸盘纪律 12/15 已开始；周报见 `docs/weekly-report-20261219.md`。
 - 当前优先级：**P0 周一验证已部署的 preflight/Decimal 修复与 plan #39；P1 母侧只做 Q3 纸盘纪律的只读观察/周度审计与报告（paper-trading#21 已由子项目 v0.12.51 修复，母侧不代调 :8081）；P2 H-006 A 股小盘/非龙头/错杀研究（Phase 0 完成：12-18 初筛 793→7 门 27 精确复现、输出前5行业 25.22%→51.85%；证据总账 `/research` 第6节 + `scripts/research_ledger.py`；P1-1 yjbb 最新期已修并部署，下一个 open 动作 P1-2 PIT 全市场面板含退市/小盘基准、P1-3 文献预注册，不改 S-BASE-v1）与 H-003/H-004（H-004b 初步：80-90 档控制后仍 -7.6pp/-19.7pp；下一步 PIT 总回报/全市场/样本外，120/250 等 2027）**；上下文/仓库 #18 已收口；R6 blocked。
 - 交易频率不另设规则：母策略出信号、AI 遵循；新闻不进交易，政策/重大事件只进复核清单。**真实账户接管是终局，但不在本轮开工。**
 - 子项目：**只跟 tag**；`:8081` 的策略/代码/测试/发版归子项目，按母项目策略与分析报告做价值投资适配；母侧只维护 vendor tag、只读桥契约、verify/health 接口，不代调策略。
