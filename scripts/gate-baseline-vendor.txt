@@ -1,2 +1,2 @@
 1315
-# 2026-12-19 生产 worktree gate 实测 1315（1307 -> 1315；paper-trading v0.12.51 卖出纪律/计划事实校验 + verify 修复 + 全池 raw cron）
+# 2026-12-19 生产 worktree gate 实测 1315（vendor 1307 -> 1315 于 v0.12.51；v0.12.52 仅 verify-instance 轻量导入修复，计数不变）
