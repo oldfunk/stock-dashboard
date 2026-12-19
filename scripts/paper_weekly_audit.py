@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -26,6 +27,96 @@ def parse_plan_json(raw) -> dict:
         return data if isinstance(data, dict) else {}
     except (ValueError, TypeError):
         return {}
+
+
+def load_mother_signals(mother_db, dates: set[str]) -> dict:
+    """只读母库 `screening_result`：按 asof 日期取 signal 与 selected BUY。"""
+    out = {"signals": {}, "selected_buy": {}}
+    dates = sorted({str(d)[:10] for d in dates if d})
+    p = Path(mother_db) if mother_db else None
+    if not p or not p.is_file() or not dates:
+        return out
+    try:
+        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        marks = ",".join("?" * len(dates))
+        rows = conn.execute(
+            f"SELECT run_date, code, selected_for_ai, ai_trade_strategy "
+            f"FROM screening_result WHERE run_date IN ({marks})",
+            dates).fetchall()
+        conn.close()
+    except sqlite3.Error:
+        return out
+    selected_buy = {d: set() for d in dates}
+    for r in rows:
+        d = str(r["run_date"])[:10]
+        code = str(r["code"] or "").zfill(6)
+        raw = r["ai_trade_strategy"]
+        try:
+            t = json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+        except (ValueError, TypeError):
+            t = {}
+        sig = str((t or {}).get("signal") or "").upper() if isinstance(t, dict) else ""
+        out["signals"][(d, code)] = sig
+        if r["selected_for_ai"] and sig == "BUY":
+            selected_buy.setdefault(d, set()).add(code)
+    out["selected_buy"] = selected_buy
+    return out
+
+
+def _has_exit_justification(reason: str, action: dict) -> bool:
+    """母 signal=BUY/HOLD 时允许卖出的例外：止损/止盈/目标/论点/AVOID/风险。"""
+    text = str(reason or "")
+    if any(k in text for k in ("止损", "止盈", "目标价", "达到目标", "论点",
+                                "基本面", "AVOID", "风险")):
+        return True
+    return any(k in str(action.get(k) or "").lower()
+               for k in ("exit_type",) if action.get(k))
+
+
+def plan_compliance(plans: list[dict], signals_data: dict) -> dict:
+    """周度合规检查：卖侧违背母信号 + 计划池漏掉 selected BUY。
+
+    只读信号，不改计划；用于把“计划兑现率 100%”与“执行是否符合母方向”
+    分开看（2026-12-16 plan #36 在 BUY/区间内清仓 002215 的教训）。
+    """
+    signals = (signals_data or {}).get("signals") or {}
+    selected_buy = (signals_data or {}).get("selected_buy") or {}
+    sells = []
+    buys = []
+    pool_gaps = []
+    for p in plans:
+        if p.get("status") == "superseded":
+            continue
+        data = parse_plan_json(p.get("plan_json"))
+        asof = str(data.get("asof") or "")[:10]
+        actions = [a for a in (data.get("actions") or []) if isinstance(a, dict)]
+        action_syms = {str(a.get("symbol") or "").zfill(6) for a in actions}
+        for a in actions:
+            act = str(a.get("action") or "").lower()
+            code = str(a.get("symbol") or "").zfill(6)
+            sig = signals.get((asof, code))
+            reason = str(a.get("reason") or "")
+            if act == "sell" and sig in ("BUY", "HOLD") \
+                    and not _has_exit_justification(reason, a):
+                sells.append({"plan_id": p.get("id"),
+                              "plan_date": p.get("plan_date"),
+                              "symbol": code, "signal": sig,
+                              "reason": reason[:180]})
+            elif act == "buy" and sig is not None and sig != "BUY":
+                buys.append({"plan_id": p.get("id"),
+                             "plan_date": p.get("plan_date"),
+                             "symbol": code, "signal": sig or "EMPTY",
+                             "reason": reason[:180]})
+        if asof in selected_buy:
+            for code in sorted(selected_buy[asof] - action_syms):
+                pool_gaps.append({"plan_id": p.get("id"),
+                                  "plan_date": p.get("plan_date"),
+                                  "symbol": code, "asof": asof})
+    return {"available": bool(signals), "sells_against_mother": sells,
+            "buys_against_mother": buys, "pool_buy_gaps": pool_gaps,
+            "sell_count": len(sells), "buy_count": len(buys),
+            "pool_gap_count": len(pool_gaps)}
 
 
 def plan_stats(plans: list[dict], fills: list[dict]) -> dict:
@@ -91,7 +182,8 @@ def plan_stats(plans: list[dict], fills: list[dict]) -> dict:
     }
 
 
-def summarize(plans: list[dict], fills: list[dict], navs: list[dict]) -> dict:
+def summarize(plans: list[dict], fills: list[dict], navs: list[dict],
+              compliance: dict | None = None) -> dict:
     st = plan_stats(plans, fills)
     fees = sum(float(f.get(k) or 0) for f in fills
                for k in ("commission", "stamp_duty", "transfer_fee"))
@@ -115,6 +207,7 @@ def summarize(plans: list[dict], fills: list[dict], navs: list[dict]) -> dict:
         "nav_pct": ((nav1 / nav0 - 1.0) if nav0 and nav1 else None),
         "nav_start_at": first.get("timestamp"),
         "nav_end_at": last.get("timestamp"),
+        "mother_compliance": compliance or {},
     }
 
 
@@ -153,6 +246,31 @@ def render(s: dict, start: str, end: str) -> str:
                          f"{a['symbol']} | {a['action']} | {a['volume']} |")
     else:
         lines.append("无。")
+    comp = s.get("mother_compliance") or {}
+    if comp:
+        lines += ["", "## 母信号合规 / 计划池覆盖"]
+        if not comp.get("available"):
+            lines.append("- 母库信号不可用，跳过合规检查（不等于合规）。")
+        else:
+            lines.append(f"- 卖侧违背母信号：**{comp.get('sell_count', 0)}** 笔；"
+                         f"买侧违背：**{comp.get('buy_count', 0)}** 笔；"
+                         f"计划池漏 selected BUY：**{comp.get('pool_gap_count', 0)}** 个。")
+            if comp.get("sells_against_mother"):
+                lines += ["| 计划 | 日期 | 代码 | 母信号 | 摘要 |",
+                          "|---|---|---|---|---|"]
+                for x in comp["sells_against_mother"]:
+                    lines.append(f"| #{x['plan_id']} | {x['plan_date']} | "
+                                 f"{x['symbol']} | {x['signal']} | {x['reason']} |")
+            if comp.get("buys_against_mother"):
+                lines += ["| 计划 | 日期 | 代码 | 母信号 | 摘要 |",
+                          "|---|---|---|---|---|"]
+                for x in comp["buys_against_mother"]:
+                    lines.append(f"| #{x['plan_id']} | {x['plan_date']} | "
+                                 f"{x['symbol']} | {x['signal']} | {x['reason']} |")
+            if comp.get("pool_buy_gaps"):
+                lines.append("- 计划池漏掉的 selected BUY："
+                             + "、".join(f"#{x['plan_id']}:{x['symbol']}"
+                                         for x in comp["pool_buy_gaps"][:20]))
     return "\n".join(lines)
 
 
@@ -183,13 +301,18 @@ def main(argv=None) -> int:
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--mother-db", default=str(
+        ROOT / "data" / "db" / "stock_dashboard.db"))
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     end = args.end or date.today().isoformat()
     start = args.start or (date.fromisoformat(end)
                            - timedelta(days=max(1, args.days) - 1)).isoformat()
     plans, fills, navs = collect(start, end)
-    summary = summarize(plans, fills, navs)
+    asofs = {parse_plan_json(p.get("plan_json")).get("asof") for p in plans}
+    signals = load_mother_signals(args.mother_db, asofs)
+    compliance = plan_compliance(plans, signals)
+    summary = summarize(plans, fills, navs, compliance=compliance)
     if args.json:
         print(json.dumps({"start": start, "end": end, "summary": summary,
                           "plans": plans, "fills": fills},

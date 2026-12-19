@@ -39,9 +39,9 @@ Python 3.10+ · FastAPI + Jinja2 · SQLite (WAL) · AKShare + 腾讯行情 · AI
 
 ## 开工与交接
 
-开工前必须先读 `docs/handoff.md` + `docs/iteration-log.md` + `docs/architecture.md`。
+开工前必须先读 `docs/handoff.md` + `docs/iteration-log.md`（索引）+ 最新月账本 `docs/iteration-log/YYYY-MM.md` + `docs/architecture.md`；历史按月查，不整本加载；预算 ≤120KB / handoff ≤100 行（`python scripts/check_context_budget.py`）。
 
-收工后：重写 `docs/handoff.md` 三段（最后状态 + 下一步方向 + 已知隐患；历史交接区只追加不删），`docs/iteration-log.md` 勾掉 backlog 并追加当日条目（日期标题 + 改了什么 / 为什么 / 验证）。
+收工后：重写 `docs/handoff.md` 三段（最后状态 + 下一步方向 + 已知隐患；历史交接追加到 `docs/handoff-archive-2026.md`），在 `docs/iteration-log/YYYY-MM.md` 当前月追加当日条目（日期标题 + 改了什么 / 为什么 / 验证）。
 
 ## Git 工作流
 
@@ -62,7 +62,7 @@ Python 3.10+ · FastAPI + Jinja2 · SQLite (WAL) · AKShare + 腾讯行情 · AI
 
 ## 文档
 
-单一事实源：docs/architecture.md（架构真相源）、docs/iteration-log.md（迭代进程账）、docs/roadmap.md（总路线）。
+单一事实源：docs/architecture.md（架构真相源）、docs/iteration-log.md（月账本索引）+ docs/iteration-log/YYYY-MM.md（迭代进程账）、docs/roadmap.md（总路线）。
 
 ### 文档约定
 
