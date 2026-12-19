@@ -15,8 +15,15 @@
 
 ## 2. 验证与发布结果
 
-- 全量：<待回填>；
-- :8080 release-gate：<待回填>；verify-instance（expect 0.12.52）：<待回填>；
-- :8081 按 tag 干净 vendor（母仓 <待回填>）：母 gate <待回填> / vendor <待回填>；
-  verify-instance（expect 0.12.52）<待回填>（应显示 `[INFO] engine.executor=rqalpha`
-  与 `[OK] cron: rq tick（本实例 ...）`）。
+- 全量：Windows 本地 **1314 passed / 15 skipped**（Linux 生产 gate **1315 passed / 14 skipped**，见下）；
+- :8080 release-gate：**GO**（**1315 passed / 14 skipped**，repo hygiene PASS、ops check PASS
+  red=[]/warn=`qfq`、m3 daily-check red=0、data 门禁 PASS、面板五接口 200）、
+  重启后 health 200；verify-instance（expect 0.12.52）：**PASS**
+  （`[INFO] engine.executor=rqalpha`、`[OK] cron: rq tick（本实例 /home/nec/paper-trading）`）；
+- :8081 按 tag 干净 vendor（母仓 `6038044`，vendor squash `262ae72`/`85f9734`）：
+  母 gate **1737 passed**（下限 1737）/ vendor **1315 passed / 14 skipped**
+  （下限 1315）；verify-instance（expect 0.12.52）：**PASS**
+  （`[INFO] engine.executor=rqalpha`、`[OK] cron: rq tick（本实例
+  /home/nec/stock-dashboard/paper_trading）`、`/api/health healthy=true`）；
+  重启 health 200、`m3 daily-check` red=0（warn=周末 plan_chain/heartbeat）、
+  `ops check` red=[]/warn=[]、vendor 版本 0.12.52。

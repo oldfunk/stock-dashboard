@@ -1523,7 +1523,8 @@ def _ledger_apply(bridge, res: dict, today: str, *, dry: bool = False) -> dict:
 
     ev = res.get("evidence") or {}
     out = _ld.post_session(bridge.broker, ev, today=today,
-                           fp=str((res.get("fingerprint") or "")), dry_run=dry)
+                           fp=str((res.get("fingerprint") or "")), dry_run=dry,
+                           require_snapshot=True)
     if dry:
         out["nav"] = {"recorded": False, "reason": "dry_run"}
         return out
@@ -2832,6 +2833,12 @@ def main() -> None:
                     sys.exit(2)
                 acct_db = str(bridge.broker.db_path)
                 today = _date.today().isoformat()
+                try:
+                    # Phase L2 D：交易日开始先按业务日释放到期 T+1 冻结行
+                    # （空闲 tick 也执行：解冻是结算动作，不该等有意图才做）。
+                    bridge.broker.unfreeze_t1(today)
+                except Exception as _fz_exc:          # noqa: BLE001
+                    logger.warning(f"rq tick unfreeze_t1 失败（继续只读判定）：{_fz_exc}")
                 # 跨日未执行的意图先过期：意图是"某日某分钟的决定"，隔日补执行
                 # 等于拿昨天的决定交易今天的价格（不可归因），宁可让规则重触发。
                 expired = _q.expire_stale(acct_db, today)
@@ -2866,7 +2873,7 @@ def main() -> None:
                 # `runner.ledger_init_state`（交易所映射只判一次）。读不出就拒开
                 # 会话：拿"空账户"去交易是 11-05 P0 的另一半。
                 try:
-                    st0 = _rq.ledger_init_state(acct_db)
+                    st0 = _rq.ledger_init_state(acct_db, today=today)
                 except Exception as exc:            # noqa: BLE001
                     _beat(f"error: ledger_init: {type(exc).__name__}: {exc}", ok=False)
                     emit({"ok": False,
@@ -3650,14 +3657,14 @@ def main() -> None:
                                        split=args.split,
                                        slippage_fixed=slip_fixed, risk=risk_cfg,
                                        minutes_by_day=grid_minutes,
-                                       fee_cfg=tcfg)
+                                       fee_cfg=tcfg, engine=engine_name)
                 else:
                     out = grid_search(cfg, bars_by_sym, grid_days,
                                       args.grid, syms, value=args.value, fee=fee,
                                       initial_cash=args.cash, top=args.top,
                                       slippage_fixed=slip_fixed, risk=risk_cfg,
                                       minutes_by_day=grid_minutes,
-                                      fee_cfg=tcfg)
+                                      fee_cfg=tcfg, engine=engine_name)
                 # M2 可复现：网格/前向的全部变体共用同一数据快照，绑一次哈希
                 from paper_trading.engine.provenance import bars_fingerprint
 

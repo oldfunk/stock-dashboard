@@ -138,7 +138,7 @@ def run_research(bridge, *, grid: str = "ma_cross",
                            top=int(top), split=float(split),
                            slippage_fixed=float(tcfg.slippage_fixed),
                            risk=risk, minutes_by_day=minutes,
-                           min_trades=1)
+                           min_trades=1, engine=engine_name)
     verdict = classify(out, min_oos_trades=min_oos_trades)
     from paper_trading.engine.provenance import bars_fingerprint
 

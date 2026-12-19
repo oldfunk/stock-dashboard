@@ -56,7 +56,7 @@ def result():
     days, bars = _fixture_two_symbols()
     out = walk_forward({"rules": []}, bars, days, "ma_cross", ["600519", "000001"],
                        value=20000, fee=FeeModel(), initial_cash=100000,
-                       split=0.6, top=5)
+                       split=0.6, top=5, engine="legacy")
     assert not out.get("error"), out
     return out
 
@@ -108,7 +108,7 @@ def test_single_candidate_gaps_to_zero():
     closes = [10.0 if i < 25 else 10.0 + (i - 25) * 0.3 for i in range(90)]
     out = walk_forward({"rules": []}, {"600519": _bars(list(zip(days, closes)), "600519")},
                        days, "ma_cross", ["600519"], value=20000, fee=FeeModel(),
-                       initial_cash=100000, split=0.6, top=5)
+                       initial_cash=100000, split=0.6, top=5, engine="legacy")
     assert not out.get("error"), out
     assert out["n_tested"] >= 1
     assert out["overfit_gap_pct"] == 0.0

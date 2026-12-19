@@ -52,15 +52,75 @@ def trade_fee_split(t: dict) -> Optional[dict]:
             "transfer_fee": float(t.get("other_fees") or 0.0)}
 
 
-def post_session(broker, evidence: dict, *, today: str, fp: str = "",
-                 dry_run: bool = False) -> dict:
-    """把一次 rqalpha 会话的成交落到现网账本（G1）。
+def _snapshot_expected_issues(broker, entries: list[dict], snapshot: dict) -> list[dict]:
+    """写入前对账：快照的现金/持仓数量必须等于「当前账本 + 本次新成交」预期。
 
-    返回 `{posted, skipped, errors, ok}`。两道fail-loud：
+    2026-12-19 Phase L2：rqalpha 快照是 L1 权威，但若它与成交审计/账本不一致，
+    宁可停笔也不把一处未知差异写进账本（半本账最难归因）。
+    `entries` 只 include 本次真正要落账的成交（已幂等跳过的不会重复算）。
+    """
+    try:
+        broker.validate_rqalpha_snapshot(snapshot)
+        snap_cash = float(snapshot.get("cash"))
+        snap_positions: dict[str, int] = {}
+        for ob, info in (snapshot.get("positions") or {}).items():
+            sym = to_symbol(str(ob)) if "." in str(ob) else str(ob).strip().zfill(6)
+            qty = int((info or {}).get("quantity") or 0)
+            if qty > 0:
+                snap_positions[sym] = qty
+        cash = float(broker.get_cash())
+        positions = {p.symbol: int(p.total_volume)
+                     for p in broker.get_all_positions() if p.total_volume > 0}
+        for e in entries:
+            t = e["t"]
+            split = e["split"]
+            sym = to_symbol(str(t.get("symbol")))
+            vol = int(t.get("volume") or 0)
+            px = float(t.get("price") or 0.0)
+            amount = px * vol
+            if str(t.get("side")).upper() == "BUY":
+                cash -= (amount + float(split["commission"])
+                         + float(split["transfer_fee"]))
+                positions[sym] = positions.get(sym, 0) + vol
+            else:
+                cash += (amount - float(split["commission"])
+                         - float(split["stamp_duty"])
+                         - float(split["transfer_fee"]))
+                positions[sym] = positions.get(sym, 0) - vol
+                if positions[sym] <= 0:
+                    positions.pop(sym, None)
+        issues = []
+        if abs(cash - snap_cash) > 0.011:
+            issues.append({"why": "snapshot_cash_mismatch",
+                           "expected_cash": round(cash, 4),
+                           "snapshot_cash": round(snap_cash, 4)})
+        if positions != snap_positions:
+            issues.append({"why": "snapshot_positions_mismatch",
+                           "expected_positions": positions,
+                           "snapshot_positions": snap_positions})
+        return issues
+    except LedgerConsistencyError as exc:
+        return [{"why": "snapshot_invalid", "error": str(exc)}]
+    except Exception as exc:                      # noqa: BLE001
+        return [{"why": "snapshot_validation_error",
+                 "error": f"{type(exc).__name__}: {exc}"}]
+
+
+def post_session(broker, evidence: dict, *, today: str, fp: str = "",
+                 dry_run: bool = False,
+                 require_snapshot: bool = False) -> dict:
+    """把一次 rqalpha 会话的成交落到现网账本（G1+L2 快照投影）。
+
+    返回 `{posted, skipped, errors, ok}`。fail-loud 规则：
     * 任何一笔**缺费用分量** ⇒ 整批零写入（半本账最难归因）；
-    * 守卫失败（钱/仓不够）⇒ **停在这一笔**，后面的笔不写。
+    * 守卫失败（钱/仓不够）⇒ **停在这一笔**，后面的笔不写；
+    * 带 `account_snapshot` 时：先做写入前对账（当前账本+新成交 == 快照现金/持仓），
+      再按快照写 account.cash / positions 数量与可卖量 / t1_freeze 投影；
+      快照非法或对账不一致 ⇒ 整批不写（Phase L2，2026-12-19）；
+    * `require_snapshot=True` 且缺快照 ⇒ 有成交时 fail-closed（`rq day/tick` 路径）。
     """
     trades = (evidence or {}).get("trades") or []
+    snapshot = (evidence or {}).get("account_snapshot")
     posted, skipped, errors = [], [], []
     # 先整批验费用拆分：任何一笔缺分量就说明这份 evidence 不是当前格式
     # （旧会话产物/被截断），此时只落"能算清的那几笔"会得到半本账 ⇒ 整批拒绝。
@@ -74,6 +134,7 @@ def post_session(broker, evidence: dict, *, today: str, fp: str = "",
         logger.error("会话成交缺费用分量，整批拒绝落账：%d 笔", len(errors))
         return {"posted": [], "skipped": [], "errors": errors,
                 "ok": False, "today": today}
+    entries: list[dict] = []
     for i, t in enumerate(trades):
         # 2026-11-18：幂等键必须带**业务日**。`fp` 是配置指纹（跨日恒定）、`i`
         # 只是会话内成交序号——两者都不含日期，"某天的第 0 笔 000792 买 100"
@@ -87,19 +148,43 @@ def post_session(broker, evidence: dict, *, today: str, fp: str = "",
         # 本来就是 today，同日重放靠它去重。带 fp 的路径不查旧键——正是旧键
         # 跨日不可分辨，才需要这次修复。
         legacy = f"{BIZ_PREFIX}:{fp or today}:{i}:{t.get('symbol')}:{t.get('volume')}"
-        if _already_posted(broker, "rq:fill", biz_id) or (
-                not fp and _already_posted(broker, "rq:fill", legacy)):
+        already = (_already_posted(broker, "rq:fill", biz_id) or
+                   (not fp and _already_posted(broker, "rq:fill", legacy)))
+        entries.append({"i": i, "t": t, "split": splits[i],
+                        "biz_id": biz_id, "skip": already})
+    to_post = [e for e in entries if not e["skip"]]
+    if snapshot is not None:
+        issues = _snapshot_expected_issues(broker, to_post, snapshot)
+        if issues:
+            logger.error("rqalpha 快照与账本/成交预检不一致，整批拒落：%s", issues)
+            return {"posted": [], "skipped": [], "errors": issues,
+                    "ok": False, "today": today}
+    elif require_snapshot and to_post:
+        return {"posted": [], "skipped": [], "today": today,
+                "errors": [{"why": "snapshot_missing",
+                            "error": "evidence 缺 account_snapshot（rqalpha 会话未结算/版本变更？）"}],
+                "ok": False}
+    if snapshot is not None and not dry_run:
+        try:
+            broker.validate_rqalpha_snapshot(snapshot)
+        except LedgerConsistencyError as exc:
+            return {"posted": [], "skipped": [], "today": today,
+                    "errors": [{"why": "snapshot_invalid", "error": str(exc)}],
+                    "ok": False}
+    for e in entries:
+        t, split, biz_id = e["t"], e["split"], e["biz_id"]
+        if e["skip"]:
             skipped.append({"biz_id": biz_id, "why": "already_posted"})
             continue
         if dry_run:
-            posted.append({"biz_id": biz_id, "dry_run": True, **splits[i]})
+            posted.append({"biz_id": biz_id, "dry_run": True, **split})
             continue
         try:
             order = broker.apply_external_fill(
                 symbol=to_symbol(str(t.get("symbol"))),
                 direction=1 if str(t.get("side")).upper() == "BUY" else -1,
                 volume=int(t.get("volume") or 0), price=float(t.get("price") or 0.0),
-                **splits[i])
+                **split)
         except LedgerConsistencyError as exc:
             errors.append({"why": "ledger_inconsistent", "biz_id": biz_id,
                            "error": str(exc)})
@@ -115,11 +200,18 @@ def post_session(broker, evidence: dict, *, today: str, fp: str = "",
         broker.log_operation("rq:fill", {"biz_id": biz_id, "session": fp[:16]}, True,
                              {"date": today, "order_id": order.order_id},
                              None, None)
+    snapshot_projection = None
+    if (snapshot is not None and not dry_run and not errors):
+        try:
+            snapshot_projection = broker.apply_rqalpha_snapshot(snapshot, today=today)
+        except LedgerConsistencyError as exc:
+            errors.append({"why": "snapshot_projection_failed",
+                           "error": str(exc)})
     if not dry_run:
         for r in (evidence or {}).get("rejects") or []:
             broker.log_operation("rq:reject", r, False, r, None, None)
     return {"posted": posted, "skipped": skipped, "errors": errors,
-            "ok": not errors, "today": today}
+            "ok": not errors, "today": today, "snapshot": snapshot_projection}
 
 
 def _is_today(day: str) -> bool:
