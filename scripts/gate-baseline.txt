@@ -1,2 +1,2 @@
-1716
-# 2026-12-13 生产 worktree gate 实测 1716（1709 -> 1716；H-003 复权审计/分桶固定效应/coverage 索引 7 用例；vendor 1281）
+1723
+# 2026-12-19 生产 worktree gate 实测 1723（1716 -> 1723；preflight #19 +4、AI 终值 Decimal 守卫 +3；vendor 1295）

@@ -167,6 +167,14 @@ A股价值投资看板。生产实例跑在生产服务器的 systemd `stock-das
 
 ## 变更记录（Changelog）
 
+### 2026-12-19（周度复盘 12-14→18；preflight/Decimal 修复；纸盘 plan #36 复核）
+
+- **周报**：新增 `docs/weekly-report-20261219.md`。5/5 交易日 completed、5527 只/日、daily_close 5527/5527、Q0 PASS（仅 12-16 AI 19/20 WARN）；TopN AI **99/100**、自选池 **8/20**（12 次 `decimal.ConversionSyntax`）；候补 12-16 603998 成功；纸盘 NAV 97,222.35→**97,264.97（+0.04%）**、3 笔成交（买2/卖1）、费用 15.38、换手 4.01%；持仓 002215 100/002648 100、仓位 3.4%、plan #39（12-21）pending 全 hold；preflight 12-14..18 每天假 FAIL（stock-dashboard#19）。
+- **修复1（preflight #19）**：`feature/preflight-today-target`（f08d7d5d）并入 main（9fefcb5）：今天开市则默认目标今天、否则下一交易日；未来目标日缺计划只记 WARN；`hold` 不再报“未知 action”。测试夹具补 `row_factory`；4 条新测试通过；生产 gate 1723/1295 通过并部署，`preflight --strict` 实测 PASS（today=12-19、target=12-21、plan #39 pending），`stock-dashboard#19` 已关闭。
+- **修复2（AI 自选池 Decimal）**：`_enforce_intrinsic_discipline` 对 `roic_5y`/`fcf_5y`/`intrinsic_value` 文本做安全 Decimal 转换，文本估值跳过 C1/C2 标注、不再抛异常；新增 3 测试；修复 000504/002582/600418 自选池 12 次失败（35fa230）；生产 gate 通过并重启，3 条回归测试通过；周一 16:00 批次验证。
+- **纸盘异常**：plan #36（12-16）在母信号 BUY 且 6.79 在区间 5.50-7.00 内以“已用 1 笔买入额度”清仓 002215（#37 次日买回 6.77）；plan #35 同样臆测额度；#38/#39 仍有“今日已买入/T+1”日期混淆；15 只计划池漏 rank18/20 BUY（002128/600398）。已开 `paper-trading#21`，不改母策略。
+- **验证**：生产 gate 母 **1723** / vendor **1295** 通过；生产部署 `9fefcb5`、重启 `stock-dashboard.service`，三端口 200，`preflight --strict` PASS，Q0 PASS，Decimal 回归 3 测试通过；周报 `docs/weekly-report-20261219.md` 已入文档地图。待办：周一 16:00 核对自选池 000504/002582/600418 是否清零失败；Q2 12-26 到期、Q3 12/15 已开始、Q4 12/22 开始；`stock-dashboard#18` 文档上下文/仓库卫生仍开。
+
 ### 2026-12-16（交易上限假拒绝修复 + 空仓 verify 假红：子项目 v0.12.49）
 
 - **问题**：:8080 `agent_decisions` 近 10 日出现 127 条 `拒绝：超出单轮处理上限 8 条（仅审计，未执行）`，像被交易上限卡住。复核：全部是 `hold`（非订单）；根因是自研 L2 `AgentTrader._execute_actions` 的隐藏 `n_cap=max_orders_per_run+5=8`，历史 11-23 曾挡 `buy 600519 + sell 000426`，排序修复后仍会因前序 ≥8 卖单丢买单。

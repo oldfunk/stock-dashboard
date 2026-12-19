@@ -4,8 +4,9 @@
 > 文档分类（真相源 / 规程 / 设计 / 快照报告）见 `docs/README.md`——引用报告里的数字前先确认它是哪一类。
 > 每班收尾必须重写本文件（"最后状态"+"下一步方向"+"已知隐患"三段重写，"历史交接区"只追加不删），写完再 push + 简报。后一班只读它 + 账本当日条目就能接上。
 
-## 最后状态（2026-12-13：H-003 中性/PIT/分桶；S-BASE-v1 prompt schema；coverage 修复；Q0 PASS）
+## 最后状态（2026-12-19：周报；preflight/Decimal 修复；纸盘 plan #36 复核；Q0 PASS）
 
+- **周度运行（2026-12-14→18，详见 `docs/weekly-report-20261219.md`）**：5/5 日 completed、5527 只/日、daily_close 5527/5527、Q0 PASS（仅 12-16 AI 19/20 WARN）。TopN AI **99/100**；自选池 **8/20**（12 次 `decimal.ConversionSyntax`，000504×5/002582×4/600418×3，根因 `_enforce_intrinsic_discipline` 文本估值直接 Decimal，已修+3 测试；gate **1723**/vendor **1295** 通过并已部署/验证）；12-16 候补 **603998** 成功但 Q0 仍 19/20。纸盘 NAV 97,222.35→**97,264.97（+0.04%）**，HS300 +0.02%，3 笔成交、费用 15.38、换手 4.01%；当前 002215 100/002648 100、仓位 **3.4%**、现金 93,981.97；plan #39（12-21）pending 全 hold。**异常**：plan #36 在母信号 BUY/区间内以“已用买入额度”清仓 002215，次日 #37 回补；15 只计划池漏 rank18/20 BUY，已开 `paper-trading#21`。preflight 12-14..18 每天假 FAIL（`stock-dashboard#19`），修复已并入 main（`9fefcb5`）、gate 通过并部署；生产 `preflight --strict` 实测 PASS，`#19` 已关闭。
 - **交易上限假拒绝修复 + 空仓 verify：vendor v0.12.49（2026-12-16）**：:8080 `agent_decisions` 中大量 `拒绝：超出单轮处理上限 8 条` 来自自研 L2 `AgentTrader._execute_actions` 的隐藏 `n_cap=max_orders_per_run+5`（近 10 日 127 条全是 hold；历史 11-23 曾挡 buy 600519 + sell 000426，非 rqalpha L1）。v0.12.48 移除 n_cap、hold 全记持有不动、≥8 卖单后不再丢买单；`clean_mother_actions` 卖单不再占买单额度；面板 `/api/cond/tick` 日预算读配置 6（原硬编码 8）。v0.12.49 修 `verify-instance.sh`：空仓时 `minute_bars=0` 记 WARN 不再假 FAIL（:8081 12-16 卖 002215 后清仓）。`max_orders_per_run=3`、规则/条件日预算、事件复盘 LLM 预算和风控仓位/现金/T+1 保留。全量 **1295 passed / 14 skipped**；按 tag vendor（`d4e175c`），gate/verify 证据见 `docs/iteration-log.md` 12-16 条。**分类：自研 L2 编排/执行/验收脚本 bug，不是社区引擎 rqalpha L1**。
 - **审计复核与残余均已解决：vendor v0.12.47（2026-12-13 晚）**：v0.12.45 的 buy_zone 占位/PE/混合文本绕过、买入条件单未接母信号闸、AVOID 不撤销已挂买入条件、持有期窗口只看 30 根日线，由 v0.12.46 修复；无空格 PE/PB 残余由 v0.12.47 收口（Issue #19）。母侧按 tag 干净 vendor（v0.12.46 `e3f8e3f`、v0.12.47 `e34c6b3`），生产 :8081 与 :8080 统一 **0.12.47**；母侧独立复核子项目全量 **1291/14**、gate 母 **1716**/vendor **1291**、verify PASS、m3 red=0，证据见 `docs/audit-review-paper-trading-v01245-20261213.md` §7-§9。生产本地 v0.12.44/45 vendor 提交不推 origin。**流程问题**：审计/修复曾直接推 main；已加入 `subproject-protocol.md` §7.5 反模式，后续先 review 分支 + gate/verify 证据再合。
 - **只读桥性能修复（2026-12-13）**：`/api/data/coverage` 在 15.4M 行 `kline_daily` 上 30s 超时；新增 `idx_kline_code`（`COUNT(DISTINCT code)` 11s→1.3s）和部分索引 `idx_kline_null_adj`（`close_adj IS NULL` 20s→5ms），接口 **1.3s** 返回；架构 §9.6 的 19 个只读接口实测全部 200。生产库已建索引，schema 初始化已同步。
@@ -58,7 +59,7 @@
 - **子项目 v0.12.15 + 退避 hotfix**：`git subtree pull` v0.12.15；gate 母 **1623** / vendor **1150**；:8081 版本 0.12.15、`/api/health healthy=true`、三端口 200。`verify-instance` 只剩 `minute_bars=0` FAIL（源无 000848/002215 12-04 bars，手动 sync 仍 0）；`prices_ready=True/today_pnl=-34.01/health/version` 均 OK。母侧 cron 三条 tick（09:30 / 17:45 / 18-20）已加 `PAPER_AI_BACKOFF_MINUTES=30`；subproject issue **#13** 已回复。
 - **基准/数据**：`benchmark_daily` 12-04 已覆盖 000001/399001/399006/sh000300；`sh000922` 已由腾讯兜底刷新到 12-04（5432.61）；`sector` NULL（sector+sector_csrc 都空）**6/5527**；`financial_summary` **5527/5527、缺 0**；`kline_daily` 13 只无记录 + 4 只 stale 全部在 17 只 allowlist 内。
 - **issue 状态**：母 **#15 已关闭**（12-04 20/20 补跑完成）；**#16 母侧已落地**（模型/时间/退避），纸盘 :8081 已同步 NIM，`:8080` 仍需子项目同步；#14 数据契约、#13 部署 v0.12.2 仍开。子项目 #12（basis）v0.12.10 已修，12-04 成交确认；#13（退避可配置）已回复；#9/#7/#3 仍开；#11 已修但开。
-- **门禁**：母 **1716** / vendor **1295**（代码 `bf609a9`，vendor v0.12.49/tag `d4e175c`；含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性/复权审计/分桶 + coverage 索引 + 审计修复/条件单双闸）；生产 main 同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1723** / vendor **1295**（代码 `9fefcb5`，vendor v0.12.49/tag `d4e175c`；含 preflight/Decimal 修复；含 S1 数据源策略 + S2-S5 缺口台账/行业兜底/ROE原因/B3/成交量口径 + 运维探针/金丝雀/开盘预检/母库备份 + R5 研究页/R6 快照审计 + 每周归因/漂移 + AI 批次限速/超时/尝试台账/候补补位 + 筛选漏斗台账/报告 + 主列表动态化/历史页 + 研究/提交规程 + R6-lite/H-003 行业/市值/日期中性/复权审计/分桶 + coverage 索引 + 审计修复/条件单双闸）；生产 main 同步后 Q0 PASS；三端口 200。
 
 ### 12-03 基线（历史，保留）
 
@@ -180,9 +181,9 @@
 
 > **开发路线见 `docs/roadmap.md`「2026-11-24 起」与 `docs/value-project-roadmap.md`（Q0–Q5）**；P0 详细工序见 `docs/remediation-20261121.md`。
 
-1. **12-17（周四）交易窗口**：plan **#45 pending**、freshness 以 12-16 定稿为准；开盘前 08:10 canary、08:20 preflight 自动跑，09:00 分钟线启动；只读核对三端口 200、`install_mother_agent_cron.sh --check` **16 条**、Q0 PASS、备份 integrity ok。16:00 AI 批次后核对 `ai_analysis_attempt`（成功/失败/超时/熔断）与 `source=reserve` 实际补位；复跑 `scripts/q0_acceptance.py`。**子项目 v0.12.49 已 vendor**：开盘前只读核对 :8081 版本 0.12.49、`agent.local.yaml` 仍仅 `rebalance_enabled=false`；17:45 新计划的买入条件应同时通过母信号闸。另：母侧 `preflight` 常报“无计划 FAIL”是它检查下一交易日（次日计划要到前一日 17:45 才生成）的时序误报，待母侧修脚本；不是 :8081 plan #34/#45 缺失。
-2. **H-003/H-004 研究（进行中）**：R6-lite 快照 2571 条候选；行业/市值/run_date 中性已做，20 日 -1.05pp/1SD（CI -1.80~-0.34pp）、60 日 +1.16pp（CI 跨 0）；下一步 PIT 总回报、全市场对照，120/250 日等 2027 年初。无研究备忘录不改 S-BASE-v1 阈值/仓位。
-3. **AI 可靠性（观察中）**：12-10 21/23、12-11 19/23（选中 18/20），失败主因超时；新参数 2/3/300/40/4 + 尝试台账/候补已上线，12-14 16:00 首次验证 reserve 补位；失败原因看 `ai_analysis_attempt`，不静默重跑。
+1. **12-21（周一）交易窗口**：plan **#39 pending**（12-21，15 个动作全 hold、`conditions=[]`）、freshness 1.0、持仓 002215 100 / 002648 100。本轮两项修复已部署（`9fefcb5`/`35fa230`，gate 1723/1295，preflight 实测 PASS）；开盘前只读核对 08:20 preflight PASS、09:30 tick 0 成交预期、16:00 AI 批次自选池 000504/002582/600418 是否恢复、17:45 新计划与条件单、Q0。`agent.local.yaml` 仍仅 `rebalance_enabled=false`。
+2. **纸盘计划质量（paper-trading#21，P1）**：plan #36 在母 BUY/区间内以“已用买入额度”清仓 002215，次日 #37 回补（费用 15.38、往返净约 -8.35）；plan #35 同样臆测额度；#38/#39 在 v0.12.49 后仍有“今日已买入/T+1”日期混淆。需子项目加卖侧纪律（母 BUY/HOLD 无 stop/target/AVOID/论点破坏时拒绝常规清仓）+ 摘要额度断言校验 + 日期上下文；并确认 `universe_limit=15` 是否漏 rank18/20 BUY（002128/600398）。
+3. **H-003/H-004 研究（暂缓，Q2 12-26 到期）**：H-003 初步止于 12-13（评分不预测 20/60 日超额、中性后 H1/H2 方向翻转、80-90 档 -5.5pp、PIT 审计剔除跳变后结论不变）；下一步 H-004b（80-90 价值陷阱/拥挤）、PIT 总回报/全市场对照，120/250 日等 2027 年。无研究备忘录不改 S-BASE-v1 阈值/仓位。
 4. **AI #15 已关闭**：12-04 补跑完成；后续按 12-07 正常批次观察，不再单独补跑。
 5. **Q0 稳定验收（已完成 2026-12-05）**：`scripts/q0_acceptance.py` 首次 FAIL 仅 cron 漂移，重装后 **PASS**；A2 三日 freshness 1.0/0.8667/0.8、F1 五日内 4 ok + 11-30 degraded（历史）、B1 三端口/服务通过。剩 12-07 开市预检与 12-08 计划。
 6. **Q1 数据可信（已完成 2026-12-07）**：见 `docs/q1-acceptance-20261207.md`。A2 1.0/1.0/0.8667、daily_close 建表以来 **99.66%**、财务 5527/5527、BJ 行业 320/321、B3 PASS；13 无 K 线 + 4 stale 全在 17 只 allowlist，2026-10 已登记不重建。G1 PASS，Q2（12/08 起）可进入。
@@ -195,7 +196,7 @@
 
 ## 已知隐患
 
-- **002215 条件单 #2 状态残留（2026-12-13 复核）**：`conditional_orders` 有效期 2026-12-10 已过，但 status 仍为 `armed`；`ConditionalOrders.pending()` 会按 expiry 过滤，**不会在 12-14 触发**。建议子项目在下次维护时用其 `expire_due`/重置工具清理；母侧不写子项目库。
+- **002215 条件单 #2 状态残留（2026-12-13 复核；已解决）**：`conditional_orders` 有效期 2026-12-10 已过，v0.12.46 部署后已由子项目 `expire_due` 标 `expired`（12-13），不再常亮 armed；无风险。
 - **F1 20:55 刷新已改为保留旧稿（2026-12-03 修复，2026-12-04 首次线上验证）**：12-03 旧逻辑把回退稿覆盖 AI 正文；修复后刷新失败只记 `news_review_run=degraded`。12-04 16:29 首跑 `llm_empty`，回退稿 2808 字（asof 12-03）；20:55 刷新仍空，20:57 日志“保留当日已有笔记”，`ai_journal.updated_at` 仍是 16:29——防覆盖生效；12-05 用 Nemotron 重新生成 12-04 笔记：run=ok，1593 字、7/7、3 引用、0 建议、asof 12-04、`paper:bridge`；`check_news_review`/eval 通过，fallback 已替换。
 - **子项目 basis 白名单拦住合法买入（2026-12-02/03 实录，paper-trading#12，已修）**：v0.12.10 增加 `ai_trade_strategy.* -> screening.ai_trade_strategy.*` 归一化；v0.12.15 已 vendor 到 :8081，12-04 plan #28 成交 **002215 100@6.69**；issue #12 等子项目关闭。
 - **12-04 AI 补跑完成（mother #15 已关闭）**：`screening_result` 20/20 策略、`ai_failed=0`；`pipeline_progress` 20/0；`run_log.analyzed_count=20`；`stock_analysis_history` 12-05 20/20；模型 NIM Nemotron。根因 `max_tokens=6000`（reasoning 吃满、content=0）→ 16000→**98304**；4 只数字抽检 1-2 处偏离（002709/920156/601872/002192），保留未阻断；`ai_analysis_log` 12-04 仅 9 条，token 统计少 11 条。
