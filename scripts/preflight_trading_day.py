@@ -5,7 +5,7 @@
 现金/挂单/服务/cron 是否正常、数据 asof 是否最新。不写库、不调 LLM、不下单。
 
 用法：
-  python scripts/preflight_trading_day.py                 # 下一交易日
+  python scripts/preflight_trading_day.py                 # 今天（交易日）/ 下一交易日
   python scripts/preflight_trading_day.py --date 2026-12-07
   python scripts/preflight_trading_day.py --json
   python scripts/preflight_trading_day.py --strict        # WARN 也失败
@@ -49,12 +49,28 @@ def is_open(conn, d: str) -> bool:
     return bool(r and r["is_open"])
 
 
+def default_target(conn, today: str) -> str | None:
+    """默认目标日：今天是交易日就查今天，否则查下一交易日。
+
+    08:20 cron 在交易日早上要核对的是**今天**的计划；旧实现一律查下一交易日，
+    而下一交易日的计划要当晚 17:45–20:30 才生成，于是每个交易日早上固定
+    假 FAIL（stock-dashboard#19）。
+    """
+    if is_open(conn, today):
+        return today
+    return next_trading_day(conn, today)
+
+
 def check_actions(conn, actions: list) -> tuple[list, list]:
     failures, warnings = [], []
     for a in actions:
         side = a.get("action")
         sym = a.get("symbol")
         vol = int(a.get("volume") or 0)
+        if side == "hold":
+            # 计划里的 hold 是明确的不动作，不是未知 action（#19 的另一半：
+            # 每天 14–29 条 "未知 action hold" 噪音把真告警埋掉）。
+            continue
         p = conn.execute(
             "select total_volume,available_volume from positions where symbol=?",
             (sym,)).fetchone()
@@ -75,12 +91,17 @@ def check_actions(conn, actions: list) -> tuple[list, list]:
     return failures, warnings
 
 
-def check_plan(paper, d: str, latest: str) -> tuple[dict, list, list]:
+def check_plan(paper, d: str, latest: str,
+               allow_missing: bool = False) -> tuple[dict, list, list]:
     failures, warnings = [], []
     r = paper.execute(
         "select id,plan_date,status,plan_json,created_at from agent_plans "
         "where plan_date=? order by id desc limit 1", (d,)).fetchone()
     if not r:
+        # 未来交易日的计划要当晚 17:45–20:30 才生成：默认目标为今天时缺计划是
+        # 真缺口（失败）；目标为未来日时只记 WARN，交给当晚/次日复核。
+        if allow_missing:
+            return {}, [], ["无计划（目标日尚未生成计划）"]
         return {}, ["无计划"], warnings
     plan = {"id": r["id"], "plan_date": r["plan_date"],
             "status": r["status"], "created_at": r["created_at"]}
@@ -120,7 +141,7 @@ def main(argv=None) -> int:
     db = ro(DB)
     paper = ro(PAPER)
     today = date.today().isoformat()
-    target = args.date or next_trading_day(db, today)
+    target = args.date or default_target(db, today)
     failures, warnings = [], []
     report = {"today": today, "target": target, "failures": failures,
               "warnings": warnings}
@@ -141,7 +162,8 @@ def main(argv=None) -> int:
     except Exception as e:
         failures.append(f"纸盘交易日历读取失败: {e}")
 
-    plan, pf, pw = check_plan(paper, target, latest)
+    plan, pf, pw = check_plan(paper, target, latest,
+                              allow_missing=(target != today))
     report["plan"] = plan
     failures += pf
     warnings += pw

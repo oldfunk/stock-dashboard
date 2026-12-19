@@ -59,3 +59,47 @@ def test_preflight_rejects_odd_lot_buy(tmp_path):
     _, failures, _ = p.check_plan(conn, "2026-12-07", "2026-12-04")
     conn.close()
     assert any("100 股" in x for x in failures)
+
+
+def test_default_target_prefers_today_when_trading_day(tmp_path):
+    """08:20 cron 在交易日早上核对今天（#19：旧默认查下一交易日，固定假 FAIL）。"""
+    c = sqlite3.connect(tmp_path / "dash.db")
+    c.execute("CREATE TABLE trading_calendar (market_id TEXT, trade_date TEXT,"
+              " is_open INTEGER)")
+    c.executemany("INSERT INTO trading_calendar VALUES ('CN',?,?)",
+                  [("2026-12-18", 1), ("2026-12-19", 0), ("2026-12-21", 1)])
+    c.commit()
+    assert p.default_target(c, "2026-12-18") == "2026-12-18"
+    assert p.default_target(c, "2026-12-19") == "2026-12-21"
+    c.close()
+
+
+def test_preflight_ignores_hold_actions(tmp_path):
+    """计划里的 hold 是明确不动作，不应刷成 '未知 action hold' 警告。"""
+    path = _paper(tmp_path)
+    _plan(path, [{"action": "hold", "symbol": "000848"}])
+    conn = p.ro(path)
+    _, failures, warnings = p.check_plan(conn, "2026-12-07", "2026-12-04")
+    conn.close()
+    assert failures == []
+    assert warnings == []
+
+
+def test_preflight_missing_plan_for_future_target_is_warning(tmp_path):
+    """未来交易日的计划当晚才生成：目标日不是今天时缺计划只记 WARN。"""
+    path = _paper(tmp_path)
+    conn = p.ro(path)
+    plan, failures, warnings = p.check_plan(conn, "2026-12-07", "2026-12-04",
+                                            allow_missing=True)
+    conn.close()
+    assert plan == {}
+    assert failures == []
+    assert any("无计划" in x for x in warnings)
+
+
+def test_preflight_missing_plan_for_today_is_failure(tmp_path):
+    path = _paper(tmp_path)
+    conn = p.ro(path)
+    _, failures, _ = p.check_plan(conn, "2026-12-07", "2026-12-04")
+    conn.close()
+    assert any("无计划" in x for x in failures)
