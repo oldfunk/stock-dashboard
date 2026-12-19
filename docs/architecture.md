@@ -165,6 +165,7 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 | `llm_task` / `llm_run` / `prompt_registry` | 研究线 LLM 任务/运行/提示词登记（当前 0 行） |
 | `fx_rate_daily` | 汇率日频（研究 OS 脚手架，当前 0 行） |
 | `decision_log` / `strategy_version` / `strategy_deployment` / `strategy_attribution` | 策略与决策脚手架（当前 0 行） |
+| `research_evidence` / `research_action` | 研究证据总账（脚本真实 JSON/结论/来源/产物）与下一步动作（open/done/blocked/cancelled）；`scripts/research_ledger.py sync|show|next|done` 写入/查询，`/research` 第 6 节只读展示；不写业务表 |
 
 ### 4.5 运维与进度
 
@@ -192,7 +193,7 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 | # | 数据源 | 函数 | 状态 | 兜底链 |
 |---|---|---|---|---|
 | S1 | 腾讯批量行情 | `fetch_tencent_batch` | 主用 | 新浪 → AKShare + 自算 |
-| S2 | 业绩报表 | `stock_yjbb_em` 经 `_find_latest_yjbb_date` | 主用 | C2 东财直连 `_fetch_eastmoney_direct` |
+| S2 | 业绩报表 | `stock_yjbb_em` 经 `_find_latest_yjbb_date`（按当前日期降序探测最新可用期；2026-12-19 修升序先返回 Q1） | 主用 | C2 东财直连 `_fetch_eastmoney_direct` |
 | S3 | 财务摘要 | `stock_financial_abstract_ths`（并发+7天缓存） | 主用 | 无（失败即缺数，`onboard` 重试） |
 | S4 | 利润表 | `stock_profit_sheet_by_report_em` | **已挂** | C2.5 东财 `_fetch_eastmoney_roic_fcf` |
 | S5 | 现金流表 | `stock_cash_flow_sheet_by_report_em` | **已挂** | C2.5 东财 `_fetch_eastmoney_roic_fcf` |
@@ -327,7 +328,7 @@ AI 分析用用户自带 Key（`/llm` 页配置 + 面板队列执行），面板
 - `/api/data/screening` `/watchlist` `/stock/{code}` `/universe/search` `/universe/size`
 - `/api/data/market_state` `/market_index` `/outcomes`
 - `/api/data/benchmark` `/benchmark/{code}` `/calendar` `/coverage`
-- `/api/data/research/hypotheses|experiments|decisions|market_states`
+- `/api/data/research/hypotheses|experiments|decisions|market_states|evidence|actions`
 - `/api/paper/status|nav|fills`（母站读纸盘账本，E1；块级降级）
 - 母站页面/设置：`/selections` 历史选股（只读）；`GET/POST /api/ai/limits` 每日批次限速（写 `config/local.yaml`，下一批次生效）。
 - 原则：只读、稳定 JSON 契约、缺失不抛错（子项目可静默回退）。

@@ -454,6 +454,9 @@ def _run_pipeline(mock_hist):
         patch.object(orch_mod, "RunLogDAO"), \
         patch("src.collector.akshare_fetcher.collect_historical_financial_data",
               mock_hist), \
+        patch("src.collector.dividend_fetcher.refresh_dividend_history"), \
+        patch("src.collector.dividend_fetcher.backfill_dividend_years",
+              return_value={"stocks": 0}), \
         patch("src.collector.akshare_fetcher.rebuild_financial_summaries"), \
         patch("src.collector.akshare_fetcher.enrich_financial_data"), \
         patch("src.collector.akshare_fetcher.fetch_tencent_batch", return_value=[]), \

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from src.models import database as db_mod
-from src.research import collectors
+from scripts import research_collectors as collectors
 from src.research.ledger import LedgerError, ResearchLedger
 
 

@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.models.database import db_conn, init_database  # noqa: E402
-from src.research import collectors  # noqa: E402
+from scripts import research_collectors as collectors  # noqa: E402
 from src.research.dao import ResearchDAO  # noqa: E402
 from src.research.ledger import LedgerError, ResearchLedger  # noqa: E402
 

@@ -157,7 +157,7 @@ def collect_h004b_json(rep: dict, source_path: str = "") -> dict:
         "script": "scripts/h004b_bucket_controls.py",
         "command": "python scripts/h004b_bucket_controls.py --json"
                    + (f"  # source={source_path}" if source_path else ""),
-        "data_source": source_path or "study snapshot",
+        "data_source": rep.get("db") or source_path or "study snapshot",
         "artifacts": ["docs/h-004b-20261219.md"],
         "next_action_ids": ["ACT-H004-PIT"],
     }
@@ -189,7 +189,7 @@ def collect_h003_json(rep: dict, source_path: str = "") -> dict:
         "script": "scripts/value_strategy_study.py",
         "command": "python scripts/value_strategy_study.py --json"
                    + (f"  # source={source_path}" if source_path else ""),
-        "data_source": source_path or "study snapshot",
+        "data_source": rep.get("db") or source_path or "study snapshot",
         "artifacts": ["docs/h-003-preliminary-20261213.md"],
         "next_action_ids": ["ACT-H004-PIT"],
     }
