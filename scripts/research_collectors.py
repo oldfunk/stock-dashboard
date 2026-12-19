@@ -230,6 +230,16 @@ def h006_study_conclusion(rep: dict) -> str:
     )
 
 
+def _study_evidence_status(verdicts: dict) -> str:
+    vals = list((verdicts or {}).values())
+    if vals and all(str(v).startswith("rejected") for v in vals):
+        return "rejected"
+    if any(str(v).startswith("shadow_candidate") for v in vals):
+        # 仍带 survivorship bias，不写成 supported；保留研究候选状态。
+        return "diagnostic"
+    return "inconclusive"
+
+
 def collect_h006_study_json(rep: dict, snapshot_path: str = "") -> dict:
     if not isinstance(rep, dict) or "results" not in rep \
             or "verdicts_250d" not in rep:
@@ -238,7 +248,7 @@ def collect_h006_study_json(rep: dict, snapshot_path: str = "") -> dict:
     src = snapshot_path or snap.get("path") or "h006-pit snapshot"
     return {
         "id": "EV-H006-P2", "program_id": "H-006", "kind": "pit-study",
-        "asof": None, "status": "inconclusive",
+        "asof": None, "status": _study_evidence_status(rep.get("verdicts_250d")),
         "conclusion": h006_study_conclusion(rep),
         "metrics": rep,
         "script": "scripts/h006_pit_study.py",

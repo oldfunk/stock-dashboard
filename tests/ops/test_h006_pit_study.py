@@ -134,8 +134,31 @@ def test_collect_study_mapping():
     }
     ev = collectors.collect_h006_study_json(rep, "/snap/x.db")
     assert ev["id"] == "EV-H006-P2" and ev["program_id"] == "H-006"
-    assert ev["metrics"] == rep
+    assert ev["metrics"] == rep and ev["status"] == "inconclusive"
     assert "H-006a" in ev["conclusion"] and "+2.88%" in ev["conclusion"]
     assert "survivorship" in ev["conclusion"]
     with pytest.raises(ValueError):
         collectors.collect_h006_study_json({})
+
+
+def test_verdict_edges_and_study_status_mapping():
+    good = {"diff": 0.03, "ci_bonf": [0.01, 0.05],
+            "halves": {"2016_2020": 0.02, "2021_2025": 0.04}}
+    cost = {"net_base_15bp": 0.01, "net_stress_30bp": 0.005}
+    assert study._verdict(good, cost) == "shadow_candidate_survivorship_biased"
+    assert study._verdict(good, {"net_base_15bp": -0.01,
+                                 "net_stress_30bp": 0.0}) == \
+        "inconclusive_cost_or_robustness"
+    assert study._verdict({**good, "halves": {"2016_2020": -0.01,
+                                               "2021_2025": 0.04}}, cost) == \
+        "inconclusive"
+    assert study._verdict({**good, "ci_bonf": [-0.06, -0.01]}, cost) == \
+        "rejected_opposite_direction"
+    assert study._verdict({"diff": None}, cost) == \
+        "inconclusive_insufficient_sample"
+    assert collectors._study_evidence_status(
+        {"H-006a": "rejected_opposite_direction"}) == "rejected"
+    assert collectors._study_evidence_status(
+        {"H-006a": "shadow_candidate_survivorship_biased"}) == "diagnostic"
+    assert collectors._study_evidence_status(
+        {"H-006a": "inconclusive"}) == "inconclusive"

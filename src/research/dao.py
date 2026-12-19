@@ -702,9 +702,16 @@ class ResearchDAO:
                 "WHERE id = ?", (d["id"],)).fetchone()
             created = prev["created_at"] if prev else (
                 d.get("created_at") or now)
-            completed = d.get("completed_at")
-            if completed is None and prev is not None:
-                completed = prev["completed_at"]
+            status = d.get("status", "open")
+            if status == "done":
+                completed = d.get("completed_at")
+                if completed is None and prev is not None:
+                    completed = prev["completed_at"]
+                if completed is None:
+                    completed = now
+            else:
+                # 非 done 状态不得残留 completed_at（否则 reopen 后审计误判已完成）。
+                completed = None
             conn.execute("""
                 INSERT OR REPLACE INTO research_action
                 (id, program_id, priority, title, status,

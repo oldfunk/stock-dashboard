@@ -403,7 +403,8 @@ def build_panel(db_path: str | Path = DEFAULT_DB,
                 start_cal = max(0, ri - 249)
                 denom = ri - start_cal + 1
                 lo = bisect_left(ds, cal[start_cal])
-                cov = sum(1 for d in ds[lo:idx + 1] if d <= rd)
+                # ds 升序且 ds[idx]==rd；区间内 bar 数即 idx-lo+1（避免 O(250) 扫描）。
+                cov = idx - lo + 1
                 amt60 = _mean(amts[max(0, idx - 59):idx + 1]) if idx >= 59 else None
                 entry_ret = None
                 if idx > 0 and raws[idx - 1] and raws[idx - 1] > 0 and raw > 0:

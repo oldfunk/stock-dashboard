@@ -130,6 +130,7 @@ def test_build_panel_pit_features_returns_and_manifest(tmp_path):
     assert a["market_cap"] == pytest.approx(a["price_raw"] * 1000.0)
     assert a["ep"] == pytest.approx(0.6 / a["price_raw"])
     assert a["bp"] == pytest.approx(6000.0 / a["market_cap"])
+    assert a["bar_coverage_250d"] == 1.0
     assert a["fwd_ret_60"] == pytest.approx(
         (10.0 + (idx + 60) * 0.02) / (10.0 + idx * 0.02) - 1.0, abs=1e-6)
     assert a["entry_limit_like"] == 0

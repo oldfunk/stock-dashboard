@@ -76,6 +76,16 @@ def test_action_seed_done_not_reset_and_copy_safe(db):
     assert [a["id"] for a in opens] == ["ACT-T0", "ACT-T2"]
 
 
+def test_reopen_action_clears_completed_at(db):
+    ledger = ResearchLedger()
+    row = ledger.record_action(**_act(id="ACT-REOPEN", status="done"))
+    assert row["completed_at"] is not None
+    reopened = ledger.record_action(**_act(id="ACT-REOPEN", status="open",
+                                           title="重新打开"))
+    assert reopened["status"] == "open"
+    assert reopened["completed_at"] is None
+
+
 def test_ledger_validation_fail_closed(db):
     ledger = ResearchLedger()
     with pytest.raises(LedgerError):
