@@ -117,6 +117,8 @@ agent:
 # 规则引擎（盘中量化执行层；与 LLM 分工：引擎负责择时执行，LLM 负责选股与策略）
 engine:
   enabled: false          # 总开关：false 时守护进程拒绝启动（显式开启才盘中自动交易）
+  # 执行底座：rqalpha（生产默认，L1 撮合/T+1/费用走框架）；legacy 仅作显式回滚
+  executor: rqalpha
   # 回测底座：rqalpha=默认（v0.12.12 起）；legacy=自研 Backtester 回滚开关
   backtest_engine: rqalpha
   interval_sec: 60        # 盘中轮询间隔（秒）

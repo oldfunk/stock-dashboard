@@ -192,7 +192,19 @@ def test_sync_data_includes_holdings_outside_pool(monkeypatch, tmp_path):
 
 def test_run_daily_skips_without_fresh_bars(monkeypatch, tmp_path):
     b = _fake_bridge(monkeypatch, str(tmp_path), [])  # 源端无新数据
+    cfg = tmp_path / "legacy.yaml"
+    cfg.write_text("engine:\n  executor: legacy\n", encoding="utf-8")
+    b.config_path = str(cfg)                         # 旧 MA runner 仅 legacy 可用
     b.data_db.upsert_bars([mkbar("600519", i, 10 + i) for i in range(30)])  # 旧数据
     res = b.run_daily(["600519"])
     assert res.get("skipped") == "no-fresh-bars"
     assert res["orders_executed"] == 0
+
+
+def test_run_daily_refuses_default_rqalpha(monkeypatch, tmp_path):
+    """默认底座 rqalpha：旧 MA 日线 runner 必须 fail-closed，不绕框架撮合。"""
+    b = _fake_bridge(monkeypatch, str(tmp_path), [])
+    b.data_db.upsert_bars([mkbar("600519", i, 10 + i) for i in range(30)])
+    res = b.run_daily(["600519"])
+    assert res["ok"] is False and "rqalpha" in res["error"]
+    assert b.broker.get_all_positions() == []

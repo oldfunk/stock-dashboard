@@ -49,6 +49,27 @@ def test_backup_status_freshness_and_missing(tmp_path):
     assert stale["ok"] is False and "未更新" in stale["reason"]
 
 
+def test_ops_heartbeat_requires_rq_tick_only_when_rqalpha(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(
+        "paper_trading.utils.heartbeat.probe",
+        lambda **kw: seen.append(kw) or {
+            "checks": {}, "unhealthy": [], "healthy": True})
+
+    def _run(executor):
+        cfg = tmp_path / f"{executor}.yaml"
+        cfg.write_text(f"engine:\n  executor: {executor}\n", encoding="utf-8")
+        (tmp_path / executor).mkdir(exist_ok=True, parents=True)
+        b = _bridge(tmp_path / executor)
+        b.config_path = str(cfg)
+        ops.build_status(b, backup_dir=tmp_path / "bk", check_quote=False,
+                         heartbeat_path=tmp_path / "hb.json")
+        return seen[-1].get("thresholds") or {}
+
+    assert _run("rqalpha").get("rq_tick") == 900
+    assert "rq_tick" not in _run("legacy")
+
+
 def test_ops_passes_engine_enabled_flag_to_heartbeat(monkeypatch, tmp_path):
     from datetime import datetime
 

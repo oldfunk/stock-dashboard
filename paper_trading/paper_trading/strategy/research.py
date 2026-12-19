@@ -112,7 +112,7 @@ def run_research(bridge, *, grid: str = "ma_cross",
     fee = FeeModel.from_trading_config(tcfg)
     risk = full.get("risk") or {}
     minutes = {}
-    engine_name = str(cfg.get("backtest_engine") or "legacy")
+    engine_name = str(cfg.get("backtest_engine") or "rqalpha")
     if grid in INTRADAY_GRIDS:
         from paper_trading.engine.backtest import load_minutes
 

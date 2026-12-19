@@ -243,9 +243,12 @@ def close_prices(db, symbols, today: str, *, require_today: bool = True) -> dict
 
 
 def executor_from_config(cfg) -> str:
-    """读执行底座（G3）。只认 `legacy|rqalpha`，别的值直接抛——静默降级到旧线是事故。"""
+    """读执行底座（G3）。只认 `legacy|rqalpha`，别的值直接抛——静默降级到旧线是事故。
+
+    缺省按 `rqalpha`：rqalpha 已成为默认执行底座，`legacy` 只能显式配置。
+    """
     raw = str((cfg.get("executor") if isinstance(cfg, dict)
-               else getattr(cfg, "executor", None)) or "legacy").strip().lower()
+               else getattr(cfg, "executor", None)) or "rqalpha").strip().lower()
     if raw not in ("legacy", "rqalpha"):
         raise ValueError(f"engine.executor 只能是 legacy|rqalpha，收到 {raw!r}")
     return raw

@@ -325,14 +325,16 @@ def test_close_prices_refuses_stale_bar_when_require_today(tmp_path):
 # ============================================================ G3 执行底座开关
 def test_executor_key_is_in_defaults_whitelist(tmp_path, monkeypatch):
     """`engine.executor` 必须列进 DEFAULTS：白名单过滤会把没列的键**静默丢掉**（T45 点过的坑）。"""
-    assert "executor" in DEFAULTS and DEFAULTS["executor"] == "legacy"
-    (tmp_path / "cfg.yaml").write_text("engine:\n  executor: rqalpha\n", encoding="utf-8")
+    assert "executor" in DEFAULTS and DEFAULTS["executor"] == "rqalpha"
+    assert DEFAULTS["backtest_engine"] == "rqalpha"
+    (tmp_path / "cfg.yaml").write_text("engine:\n  executor: legacy\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    assert load_engine_config(config_path="cfg.yaml")["executor"] == "rqalpha"
+    assert load_engine_config(config_path="cfg.yaml")["executor"] == "legacy"
+    assert load_engine_config(config_path="none.yaml")["executor"] == "rqalpha"
 
 
 @pytest.mark.parametrize("raw,expect", [("legacy", "legacy"), ("RQAlpha ", "rqalpha"),
-                                        (None, "legacy"), ("", "legacy")])
+                                        (None, "rqalpha"), ("", "rqalpha")])
 def test_executor_from_config_defaults_and_case(raw, expect):
     assert ld.executor_from_config({"executor": raw}) == expect
 
@@ -382,9 +384,11 @@ def test_ledger_decide_prefers_explicit_flags_over_config(broker, tmp_path, monk
 
 
 def test_ledger_decide_legacy_config_does_not_write(broker, tmp_path, monkeypatch):
-    """默认（legacy）时 `rq day` 一个子都不落——现网账本仍由旧线独占。"""
+    """显式 legacy 回滚时 `rq day` 一个子都不落——现网账本仍由旧线独占。"""
     monkeypatch.chdir(tmp_path)
-    br = SimpleNamespace(broker=broker, config_path=str(tmp_path / "none.yaml"))
+    (tmp_path / "legacy.yaml").write_text("engine:\n  executor: legacy\n",
+                                          encoding="utf-8")
+    br = SimpleNamespace(broker=broker, config_path=str(tmp_path / "legacy.yaml"))
     from paper_trading.cli import _ledger_decide
     assert _ledger_decide(SimpleNamespace(ledger=None, no_ledger=False, today=TODAY),
                           br) is False
@@ -392,7 +396,7 @@ def test_ledger_decide_legacy_config_does_not_write(broker, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("cfg,avail,expect_ex,expect_err", [
-    ({}, True, "legacy", None),
+    ({}, True, "rqalpha", None),
     ({"executor": "legacy"}, False, "legacy", None),      # 旧线不需要 rqalpha
     ({"executor": "rqalpha"}, True, "rqalpha", None),
     # M3 切换后新语义（分层架构）：engine 进程只判定+入队（queue 纯 sqlite），
@@ -426,28 +430,31 @@ def test_engine_daemon_exits_2_on_unknown_executor(tmp_path):
     assert "只能是 legacy|rqalpha" in (r.stdout + r.stderr)
 
 
-def test_legacy_key_absent_and_explicit_produce_identical_book(tmp_path):
-    """§5.2 的回退回归：`executor: legacy` 与"根本没有这个键"必须产出逐位一致的账本。"""
+def test_default_executor_rqalpha_and_explicit_legacy_rollback(tmp_path):
+    """默认底座=rqalpha（缺键也走 rqalpha 落账）；legacy 只能显式配置回滚。"""
     from paper_trading.cli import _ledger_decide
 
-    books = []
-    for idx, cfg_text in enumerate(("", "engine:\n  executor: legacy\n")):
-        home = tmp_path / f"book{idx}"
+    scenarios = []
+    for name, cfg_text, want_write in (
+        ("default", "engine:\n", True),
+        ("legacy", "engine:\n  executor: legacy\n", False),
+    ):
+        home = tmp_path / name
         home.mkdir()
-        (home / "config.yaml").write_text(cfg_text or "engine:\n", encoding="utf-8")
+        (home / "config.yaml").write_text(cfg_text, encoding="utf-8")
         b = PaperBroker(db_path=str(home / "paper_account.db"),
                         config=TradingConfig(initial_cash=CASH))
         br = SimpleNamespace(broker=b, config_path=str(home / "config.yaml"))
-        # ① 底座判定（rq day 的落账决定）② 旧线当天的成交与收盘 NAV
         assert _ledger_decide(SimpleNamespace(ledger=None, no_ledger=False, today=TODAY),
-                              br) is False
+                              br) is want_write
         b.apply_external_fill(symbol="000651", direction=1, volume=1000, price=37.58,
                               commission=9.395, transfer_fee=0.3758)
         b.record_nav(b.get_nav({"000651": 37.9}))
-        books.append({t: [_strip_clock(r) for r in rows(b, t)]
-                      for t in ("account", "positions", "orders", "fills",
-                                "nav_history", "t1_freeze")})
-    assert books[0] == books[1]
+        scenarios.append({t: [_strip_clock(r) for r in rows(b, t)]
+                          for t in ("account", "positions", "orders", "fills",
+                                    "nav_history", "t1_freeze")})
+    # 两本账的旧线记账结果逐位一致：回滚开关只影响"谁写入"，不改账本口径
+    assert scenarios[0] == scenarios[1]
 
 
 #: 逐位比对时剥掉的"写入时刻"列：两次跑必然隔几毫秒，其余字段一个不许差
@@ -643,3 +650,54 @@ def test_flip_watch_with_mother_uses_named_range(data_db, monkeypatch):
     assert seen["since"] == "2026-10-01"                  # 参照从指名起点取
     assert seen["watch"]["today"] == date(2026, 10, 15)   # 审计终点=指名终点，不是真今天
     assert seen["watch"]["since"] == date(2026, 10, 1)
+
+
+# ============================================================ L1 收口：手动 CLI / 旧入口
+def test_manual_cli_order_queues_under_rqalpha(tmp_path, monkeypatch):
+    """rqalpha 底座下手动 buy/sell 不得直接走自研 PaperBroker.submit_order。"""
+    import paper_trading.cli as hb
+
+    cfg = tmp_path / "rq.yaml"
+    cfg.write_text("engine:\n  executor: rqalpha\n", encoding="utf-8")
+    b = hb.TradingBridge(data_db=str(tmp_path / "d.db"),
+                         account_db=str(tmp_path / "a.db"),
+                         config_path=str(cfg),
+                         secrets_path=str(tmp_path / "s.json"))
+    b.data_db.upsert_stock_names({"000651": "格力电器"})
+    res = b.place_order("000651", "buy", 100, price=37.0)
+    assert res["ok"] is True and res.get("queued_rq") is True
+    assert res["status"] == "queued_rq" and "intent_id" in res
+    with sqlite3.connect(str(tmp_path / "a.db")) as c:
+        assert c.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM fills").fetchone()[0] == 0
+        row = c.execute("SELECT symbol, side, volume, rule_ref, status"
+                        " FROM rq_intents").fetchone()
+    assert row == ("000651", "BUY", 100, "manual", "queued")
+
+
+def test_manual_cli_order_fails_closed_on_bad_executor(tmp_path):
+    import paper_trading.cli as hb
+
+    cfg = tmp_path / "bad.yaml"
+    cfg.write_text("engine:\n  executor: nope\n", encoding="utf-8")
+    b = hb.TradingBridge(data_db=str(tmp_path / "d.db"),
+                         account_db=str(tmp_path / "a.db"),
+                         config_path=str(cfg),
+                         secrets_path=str(tmp_path / "s.json"))
+    b.data_db.upsert_stock_names({"000651": "格力电器"})
+    res = b.place_order("000651", "buy", 100, price=37.0)
+    assert res["ok"] is False and "无法判定" in res["error"]
+    with sqlite3.connect(str(tmp_path / "a.db")) as c:
+        assert c.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
+
+
+def test_legacy_main_entry_refuses_default_rqalpha(tmp_path):
+    """旧 main.py 入口不得在默认 rqalpha 底座下偷偷跑自研撮合。"""
+    from paper_trading.main import PaperTradingEngine
+
+    cfg = tmp_path / "rq.yaml"
+    cfg.write_text("engine:\n  executor: rqalpha\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="rqalpha"):
+        PaperTradingEngine(data_db=str(tmp_path / "d.db"),
+                           account_db=str(tmp_path / "a.db"),
+                           config_path=str(cfg))

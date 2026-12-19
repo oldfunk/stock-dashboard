@@ -13,7 +13,9 @@
 ④ `cond_loop`    已成交的条件单必须 filled（11-17 的 queued_rq 事故）；
 ⑤ `engine_crash` engine.log 当日 `crashed` 扫描（11-17 刷 250 次仍全绿）；
 ⑥ `tick_stall`   rq_tick.log 当日 `InitPositionError` / `IdleSpin` 扫描
-                （11-18 每跳 0 退出但全天 0 成交）。
+                （11-18 每跳 0 退出但全天 0 成交）；
+⑦ `quotes`       engine.log / rq_tick.log 当日 `行情源无数据` 扫描
+                （12-14 10:51 行情源空窗只留在日志里，收盘核对全绿）。
 
 全部只读：开库一律 `mode=ro`，不写 `op_log`，不碰状态目录。
 """
@@ -438,6 +440,51 @@ def check_tick_stall(account_db, today: str, *, sample: int = 3) -> dict:
     return item("tick_stall", "tick 会话拒开扫描", "green", f"{today} 无拒开/空转")
 
 
+def check_quote_source(account_db, today: str, *, limit: int = 5) -> dict:
+    """行情源空窗扫描（2026-12-14 观察项派生）。
+
+    12-14 10:51 engine.log 记了 `"error": "行情源无数据"`、quotes=0，但当天
+    daily-check 全绿、收盘报告也看不出——日志里有真相，门禁看不见。判据：
+    engine.log / rq_tick.log 的 today 段出现 `行情源无数据` ⇒ warn（钱没动，
+    但规则/条件当轮无法判定；必须进入收盘报告，连续出现才升级排查）。
+
+    只认当天：历史空窗不该让之后每个交易日都黄（与 engine_crash/tick_stall
+    同款纪律）。日志是追加写的，按行首日期切换"当前业务日"。
+    """
+    base = Path(str(account_db)).resolve().parent
+    logs = [base / "engine.log", base / "rq_tick.log"]
+    existing = [p for p in logs if p.exists()]
+    if not existing:
+        return item("quotes", "行情源空窗扫描", "skip", "engine.log / rq_tick.log 不存在")
+    hits: list[str] = []
+    for log in existing:
+        cur = ""
+        try:
+            with log.open(encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    s = ln.lstrip()
+                    if s.startswith("[20") and len(s) > 11 and s[5] == "-" and s[8] == "-":
+                        cur = s[1:11]
+                    elif s.startswith('{"ts": "'):
+                        cur = s[8:18]
+                    if cur != today or "行情源无数据" not in ln:
+                        continue
+                    hits.append(ln.strip()[:220])
+                    if len(hits) >= limit:
+                        break
+        except OSError as exc:                  # noqa: BLE001 - 读不了要说出来
+            return item("quotes", "行情源空窗扫描", "warn",
+                        f"读 {log.name} 失败：{type(exc).__name__}: {exc}")
+        if len(hits) >= limit:
+            break
+    if hits:
+        return item("quotes", "行情源空窗扫描", "warn",
+                    f"{today} 行情源无数据 ≥{len(hits)} 行：{hits[0]}",
+                    on_red="查当时数据源可用性（akshare/母库/网络）；"
+                           "连续多日出现再看是否要切主备源")
+    return item("quotes", "行情源空窗扫描", "green", f"{today} 无行情源空窗")
+
+
 def check_action_funnel(account_db, today: str) -> dict:
     """交易动作终态（2026-11-23 事故派生，T102）。
 
@@ -516,7 +563,7 @@ def daily_check(*, data_db, account_db, symbols: list, today: str, cfg,
                 broker=None, work_expected: Optional[bool] = None,
                 raw_gate: bool = True,
                 engine_enabled: Optional[bool] = None) -> dict:
-    """全套每日核对 = `m3 verify` 的 12 项 + 本模块 3 项，一个退出码。"""
+    """全套每日核对 = `m3 verify` 的 12 项 + 本模块 7 项，一个退出码。"""
     from paper_trading.utils import m3_verify
 
     base = (m3_verify.verify_all(broker=broker, data_db=data_db, symbols=symbols,
@@ -533,6 +580,7 @@ def daily_check(*, data_db, account_db, symbols: list, today: str, cfg,
         check_action_funnel(account_db, today),
         check_engine_crashes(account_db, today),
         check_tick_stall(account_db, today),
+        check_quote_source(account_db, today),
     ]
     reds = [i for i in items if i["status"] == "red"]
     items.sort(key=lambda i: m3_verify.STATUS_ORDER.get(i["status"], 9))

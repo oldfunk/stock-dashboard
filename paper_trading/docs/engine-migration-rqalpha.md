@@ -159,3 +159,18 @@ engine:
 - 每周至少一次 Gate 记录（通过/不通过 + 数字）；
 - 从本文件生效起，**不再给自研 L1 增加新功能**；修 bug 仅限阻断性；
 - G2 撮合细化继续排在 G1-3/G1-4 之后，避免在旧 L1 上重复投入。
+
+## 9. 2026-12-19 收口：:8081 实盘切 rqalpha
+
+- 2026-12-19 周度审计发现 :8081 虽配置 `backtest_engine=rqalpha`，但执行侧
+  无 `engine.local.yaml`/rq tick cron，计划单仍走 legacy 自研撮合，属立项
+  约束未落实；用户批准全部迁移工作后当日（周六）切换。
+- 默认收口：`DEFAULTS`/`executor_from_config` 默认 rqalpha；手动 CLI 单入
+  意图队列；`run_daily`/`main.py` 旧入口、默认/面板/研究回测均 fail-closed
+  或显式 legacy 回滚；:8081 写入 `engine.local.yaml` 并新增隔离 rq tick cron。
+- 账本保留为 **L2 镜像**：只有 rqalpha 成交 evidence 能写账（`post_session`），
+  T+1/NAV SQLite 供面板/审计/期初对齐；副本 parity 已验证真实 :8081 账本
+  卖 002215 100 股的成交/费用/现金/持仓逐项一致（见
+  `docs/release-v0.12.50.md` §3）。
+- 回滚：显式 `executor: legacy` + 注释 rq tick cron（禁止双活）；legacy 回测
+  保留一个 release 后归档。

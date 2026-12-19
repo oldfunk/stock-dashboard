@@ -88,9 +88,9 @@ def test_fees_floor_applies_on_small_ticket(conn):
     assert mv.check_fees(conn, TradingConfig(), TODAY)["status"] == "green"
 
 
-def test_fees_warn_when_no_fills(conn):
+def test_fees_skip_when_no_fills(conn):
     r = mv.check_fees(conn, TradingConfig(), TODAY)
-    assert r["status"] == "warn"           # 0 笔不许报成"通过"
+    assert r["status"] == "skip"           # 0 笔无成交可验，不是异常；不许报成"通过"
 
 
 # ---------- T+1 ----------
@@ -373,7 +373,7 @@ def test_verify_all_no_rollback_for_non_money_red(broker, data_db):
     """钱类全绿、只有行情台账红（unflipped）⇒ 红但不触发回退标志。"""
     conn = sqlite3.connect(str(broker.db_path))
     conn.row_factory = sqlite3.Row
-    add_nav(conn)                                  # nav 绿；无成交 ⇒ fees 只 warn
+    add_nav(conn)                                  # nav 绿；无成交 ⇒ fees 为 skip
     conn.close()
     res = mv.verify_all(broker=broker, data_db=data_db, symbols=["000651"],
                         today=TODAY, cfg=TradingConfig(), days=10)

@@ -10,9 +10,12 @@ from paper_trading.strategy.research import (classify, intraday_days,
 
 
 def _bridge(tmp_path):
+    cfg = tmp_path / "legacy-engine.yaml"
+    cfg.write_text("engine:\n  executor: legacy\n  backtest_engine: legacy\n",
+                   encoding="utf-8")
     b = hb.TradingBridge(data_db=str(tmp_path / "data.db"),
                          account_db=str(tmp_path / "acct.db"),
-                         config_path="/nonexistent.yaml",
+                         config_path=str(cfg),
                          secrets_path=str(tmp_path / "s.json"))
     bars = [Bar(symbol="600519",
                 timestamp=datetime(2025, 1, 1) + timedelta(days=i),

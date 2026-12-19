@@ -111,8 +111,16 @@ python -m paper_trading.cli data qfq-check --json
 
 **rqalpha 底座操作面（M3）**：
 
+- 默认执行底座：`config.yaml`/`engine/config.py` 的 `executor` 均为 `rqalpha`；
+  `legacy` 只能显式配置回滚（必须同时注释 `rq tick`，禁止双活）。
 - 判定与执行分离：`engine --once` 每分钟跑规则/条件单，只把意图入队 `rq_intents`；
   `rq tick` 每 5 分钟起 rqalpha 会话（`frequency=1m`）消费队列、撮合、落账。
+- **每个 rqalpha 实例都需要自己的 `rq tick` cron（:8080 与 :8081 各自目录/账本/状态隔离）**；
+  `deploy/install-instance-cron.sh` 默认安装 rq tick（`RQ_PYTHON` 指向 rq-engine venv），
+  `deploy/verify-instance.sh` 会按本实例根目录核对 rq tick cron。
+- 手动 CLI `buy/sell` 在 rqalpha 下不直接撮合：`TradingBridge.place_order` 经同一套
+  RiskManager 后写入 `rq_intents`（`rule_ref=manual`），由 `rq tick` 成交；旧 `run`/
+  `main.py` 自研 MA 日线入口在 rqalpha 下 fail-closed 拒绝。
 - 状态目录固定 `var/rq_state/live`；期初现金/持仓/T+1 冻结从 `paper_account.db` 读，
   会话内 `POST_BEFORE_TRADING`/`POST_SYSTEM_RESTORED` 对齐冻结。
 - 每日核对：`python -m paper_trading.cli m3 daily-check --json`（只读）；

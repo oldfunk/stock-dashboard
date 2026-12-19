@@ -210,9 +210,16 @@ def build_status(bridge, *, backup_dir: Optional[str] = None,
         engine_enabled = bool(engine_cfg.get("enabled"))
     except Exception:                       # noqa: BLE001 - 配置坏按 fail-closed
         engine_enabled = None
-    executor = str(engine_cfg.get("executor") or "legacy")
-    hp = hb.probe(now=now, engine_enabled=engine_enabled,
-                  path=Path(heartbeat_path) if heartbeat_path else None)
+    executor = str(engine_cfg.get("executor") or "rqalpha").strip().lower()
+    _hb_path = Path(heartbeat_path) if heartbeat_path else None
+    hb_th = {}
+    if executor == "rqalpha":
+        # 2026-12-19：切到 rqalpha 后必须看消费跳；与 m3 verify / health 同口径
+        hb_th["rq_tick"] = hb.RQ_TICK_THRESHOLD
+        if hb.age("minute", path=_hb_path) is not None:
+            hb_th["minute"] = hb.MINUTE_THRESHOLD
+    hp = hb.probe(thresholds=hb_th or None, now=now,
+                  engine_enabled=engine_enabled, path=_hb_path)
     bad = hp.get("unhealthy") or []
     checks.append(_check(
         "heartbeat", "cron/守护进程心跳",

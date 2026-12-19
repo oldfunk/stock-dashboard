@@ -1823,7 +1823,7 @@ def _backtest_payload(bridge, days: int, symbols, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     fee = _fee_of(cfg_path)
-    engine_name = str(cfg.get("backtest_engine") or "legacy")
+    engine_name = str(cfg.get("backtest_engine") or "rqalpha")
     minutes_by_day = {}
     if any(str(r.get("type") or "") in INTRADAY_TYPES
            for r in (cfg.get("rules") or [])):
@@ -1930,7 +1930,7 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     minutes = {}
-    engine_name = str(cfg.get("backtest_engine") or "legacy")
+    engine_name = str(cfg.get("backtest_engine") or "rqalpha")
     if grid in INTRADAY_GRIDS:
         minutes = load_minutes(bridge.data_db, syms, day_list)
     from paper_trading.utils.config import load_config
@@ -1977,7 +1977,7 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
     if not bars_by_sym:
         return False, {}, "本地没有日线数据，请先同步（sync）"
     minutes = {}
-    engine_name = str(cfg.get("backtest_engine") or "legacy")
+    engine_name = str(cfg.get("backtest_engine") or "rqalpha")
     if grid in INTRADAY_GRIDS:
         minutes = load_minutes(bridge.data_db, syms, day_list)
     from paper_trading.utils.config import load_config

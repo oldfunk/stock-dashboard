@@ -290,6 +290,46 @@ def test_tick_stall_green_without_log_or_hits(tmp_path):
     assert dc.check_tick_stall(b.db_path, TODAY)["status"] == "green"
 
 
+def test_quote_source_warns_on_today_empty_quotes(tmp_path):
+    """12-14 10:51 的形状：engine.log 记 `行情源无数据`、quotes=0，
+    但 daily-check 全绿——必须变成收盘报告里的黄，不许静默。"""
+    b = _acct(tmp_path)
+    log = Path(str(b.db_path)).parent / "engine.log"
+    log.write_text(
+        f"[{TODAY} 10:51:18] [INFO] [paper_trading.engine.runner] engine/rules: "
+        "{'ts': 'T', 'quotes': 0, 'error': '行情源无数据'}\n",
+        encoding="utf-8")
+    it = dc.check_quote_source(b.db_path, TODAY)
+    assert it["status"] == "warn", it
+    assert "行情源无数据" in it["detail"]
+
+
+def test_quote_source_warns_on_json_ts_line(tmp_path):
+    """engine.log 里也有 `{"ts": "..."}` 形态的单行 JSON。"""
+    b = _acct(tmp_path)
+    log = Path(str(b.db_path)).parent / "engine.log"
+    log.write_text(
+        '{"ts": "' + TODAY + 'T10:51:02.942773", "rules": {"error": "行情源无数据"}}\n',
+        encoding="utf-8")
+    assert dc.check_quote_source(b.db_path, TODAY)["status"] == "warn"
+
+
+def test_quote_source_ignores_previous_day(tmp_path):
+    b = _acct(tmp_path)
+    log = Path(str(b.db_path)).parent / "engine.log"
+    log.write_text("[2026-01-01 10:51:18] [INFO] error: 行情源无数据\n"
+                   f"[{TODAY} 09:31:00] [INFO] 正常\n", encoding="utf-8")
+    assert dc.check_quote_source(b.db_path, TODAY)["status"] == "green"
+
+
+def test_quote_source_skip_without_logs_and_green_when_clean(tmp_path):
+    b = _acct(tmp_path)
+    assert dc.check_quote_source(b.db_path, TODAY)["status"] == "skip"
+    log = Path(str(b.db_path)).parent / "rq_tick.log"
+    log.write_text(f"[{TODAY} 09:32:05.000000] DEBUG: 正常开会话\n", encoding="utf-8")
+    assert dc.check_quote_source(b.db_path, TODAY)["status"] == "green"
+
+
 # ---------- tick 接线（bece5d8 之后，2026-11-18）----------
 def test_tick_outcome_sequence_closes_conditional(tmp_path):
     """契约层：resolve_outcomes → 补 session → apply_outcomes 必须把条件单标 filled。

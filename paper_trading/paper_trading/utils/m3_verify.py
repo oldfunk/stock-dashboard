@@ -78,7 +78,9 @@ def check_fees(conn, cfg, today: str) -> dict:
                     money=True, on_red="回退")
     fills = _rows(conn, "SELECT * FROM fills WHERE substr(timestamp,1,10)=?", (today,))
     if not fills:
-        return item("fees", "成交费用三件套重算", "warn", "当天没有成交可验（0 笔）",
+        # 无交易日没有成交可验，不是异常（原判 warn 导致每个空仓日都报黄，
+        # 与 nav 的"未到点 warn"一样变成固定噪音）；有成交时仍逐分重算。
+        return item("fees", "成交费用三件套重算", "skip", "当天没有成交可验（0 笔）",
                     money=True, on_red="回退")
     bad = []
     for f in fills:

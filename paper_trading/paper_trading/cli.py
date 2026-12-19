@@ -483,6 +483,14 @@ class TradingBridge:
                     out[p.symbol] = bars[-1].close
         return out
 
+    def executor_kind(self) -> str:
+        """当前执行底座；读不出直接抛（调用方 fail-closed）。"""
+        from paper_trading.engine.config import load_engine_config
+        from paper_trading.integration.rq_engine.ledger import executor_from_config
+
+        return executor_from_config(load_engine_config(
+            getattr(self, "config_path", None)))
+
     def run_daily(self, symbols: list[str]) -> dict:
         """
         执行每日结算流程（Run-Daily）。
@@ -494,6 +502,14 @@ class TradingBridge:
             执行结果摘要
         """
         logger.info(f"=== TradingBridge Run-Daily started at {datetime.now().isoformat()} ===")
+        try:
+            _ex = self.executor_kind()
+        except Exception as exc:          # noqa: BLE001 - 底座不明 fail-closed
+            return {"ok": False, "error": f"执行底座无法判定（fail-closed）：{exc}"}
+        if _ex != "legacy":
+            return {"ok": False, "error": (
+                "executor=rqalpha：旧 MA 日线 runner 已停用（避免绕开 rqalpha "
+                "自研撮合）；请使用 agent/engine/rq tick 执行路径")}
 
         # 1. 更新行情 + 名称（复用 sync，与 sync 命令同一口径）
         self.sync_data(symbols)
@@ -706,6 +722,27 @@ class TradingBridge:
         ok, reason = self.risk.check_signal(signal, price, cash, positions, nav.total_value)
         if not ok:
             return {"ok": False, "error": f"Risk rejected: {reason}"}
+
+        try:
+            ex = self.executor_kind()
+        except Exception as exc:          # noqa: BLE001 - 底座不明 fail-closed
+            return {"ok": False, "error": f"执行底座无法判定（fail-closed）：{exc}"}
+        if ex == "rqalpha":
+            # rqalpha 底座下手动单也必须走框架路径：入意图队列，由 rq tick
+            # 的分钟会话撮合并落账；禁止直接调用自研 PaperBroker.submit_order。
+            from paper_trading.integration.rq_engine.queue import enqueue
+
+            biz = enqueue(str(self.broker.db_path), symbol,
+                          "BUY" if dir_value == 1 else "SELL", volume,
+                          rule_ref="manual",
+                          detail={"price": price, "source": "cli_manual"})
+            return {"ok": True, "order_id": None, "symbol": symbol,
+                    "direction": direction, "volume": volume, "price": price,
+                    "status": "queued_rq", "intent_id": biz, "queued_rq": True,
+                    "commission": 0.0, "stamp_duty": 0.0,
+                    "transfer_fee": 0.0}
+        if ex != "legacy":
+            return {"ok": False, "error": f"执行底座非法：{ex}"}
 
         order = Order(
             symbol=symbol,
@@ -2365,6 +2402,12 @@ def main() -> None:
             else:
                 with run_lock(args.lock_file):
                     res = bridge.run_daily(syms)
+                if res.get("ok") is False:
+                    bridge.broker.log_operation(
+                        "run", {"symbols": syms, "pool_source": note}, False,
+                        {"error": res.get("error")}, None, None)
+                    emit(res, ok=False, error=res.get("error"))
+                    sys.exit(3)
                 res["pool_source"] = note
                 nav = res.get("nav") or {}
                 bridge.broker.log_operation(
@@ -2378,13 +2421,19 @@ def main() -> None:
             with run_lock(args.lock_file):
                 r = bridge.place_order(args.symbol, "buy", args.volume, args.price)
                 st = bridge.get_status()
+                _res = {"status": r.get("status"), "error": r.get("error")}
+                if r.get("queued_rq"):
+                    _res.update({"queued_rq": True, "intent_id": r.get("intent_id"),
+                                 "ref_price": r.get("price")})
+                else:
+                    _res.update({"filled_price": r.get("price"),
+                                 "commission": r.get("commission"),
+                                 "stamp_duty": r.get("stamp_duty"),
+                                 "transfer_fee": r.get("transfer_fee")})
                 bridge.broker.log_operation(
                     "buy", {"symbol": args.symbol, "volume": args.volume,
                             "price": args.price},
-                    r.get("ok", False),
-                    {"status": r.get("status"), "error": r.get("error"),
-                     "filled_price": r.get("price"), "commission": r.get("commission"),
-                     "stamp_duty": r.get("stamp_duty"), "transfer_fee": r.get("transfer_fee")},
+                    r.get("ok", False), _res,
                     st["cash"], st["total_value"])
                 emit(r, ok=r.get("ok", False), error=r.get("error"))
                 if not r.get("ok"):
@@ -2394,13 +2443,19 @@ def main() -> None:
             with run_lock(args.lock_file):
                 r = bridge.place_order(args.symbol, "sell", args.volume, args.price)
                 st = bridge.get_status()
+                _res = {"status": r.get("status"), "error": r.get("error")}
+                if r.get("queued_rq"):
+                    _res.update({"queued_rq": True, "intent_id": r.get("intent_id"),
+                                 "ref_price": r.get("price")})
+                else:
+                    _res.update({"filled_price": r.get("price"),
+                                 "commission": r.get("commission"),
+                                 "stamp_duty": r.get("stamp_duty"),
+                                 "transfer_fee": r.get("transfer_fee")})
                 bridge.broker.log_operation(
                     "sell", {"symbol": args.symbol, "volume": args.volume,
                              "price": args.price},
-                    r.get("ok", False),
-                    {"status": r.get("status"), "error": r.get("error"),
-                     "filled_price": r.get("price"), "commission": r.get("commission"),
-                     "stamp_duty": r.get("stamp_duty"), "transfer_fee": r.get("transfer_fee")},
+                    r.get("ok", False), _res,
                     st["cash"], st["total_value"])
                 emit(r, ok=r.get("ok", False), error=r.get("error"))
                 if not r.get("ok"):
@@ -3536,7 +3591,7 @@ def main() -> None:
                 emit(r, ok=not r.get("error"), error=r.get("error"))
                 return
             if args.engine_command in ("optimize", "walkforward"):
-                engine_name = str(cfg.get("backtest_engine") or "legacy")
+                engine_name = str(cfg.get("backtest_engine") or "rqalpha")
                 bundle = (getattr(args, "bundle", None)
                           or str(Path.home() / ".rqalpha" / "bundle"))
                 days_n = int(args.days)
@@ -3623,7 +3678,7 @@ def main() -> None:
             if not syms:
                 emit(None, ok=False, error="规则集为空或未指定 --symbols")
                 sys.exit(2)
-            engine_name = str(cfg.get("backtest_engine") or "legacy")
+            engine_name = str(cfg.get("backtest_engine") or "rqalpha")
             qfq_gate = _qfq_gate(syms, args.days)
             bars_by_sym, all_days = {}, set()
             for s in syms:

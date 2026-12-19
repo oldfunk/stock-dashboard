@@ -43,7 +43,10 @@ def _bridge(tmp, bars):
 
     f1 = tempfile.mktemp(suffix=".db", dir=tmp)
     f2 = tempfile.mktemp(suffix=".db", dir=tmp)
-    b = hb.TradingBridge(data_db=f1, account_db=f2, config_path="/nonexistent.yaml",
+    cfg = Path(tmp) / "legacy-engine.yaml"
+    cfg.write_text("engine:\n  executor: legacy\n  backtest_engine: legacy\n",
+                   encoding="utf-8")
+    b = hb.TradingBridge(data_db=f1, account_db=f2, config_path=str(cfg),
                         secrets_path=str(Path(tmp) / "s.json"))
     b.data_db.upsert_bars(bars)
     b.llm_save("custom", "https://x/v1", "m", "k")  # fake 源，chat 由单测替换

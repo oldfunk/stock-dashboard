@@ -2910,4 +2910,46 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     无分钟线；`verify-instance.sh` 对交易日 `minute_bars=0` 判 FAIL；
   - 修复：检查 `positions where total_volume>0`，0 持仓时 WARN 跳过；
     非交易日/盘前保留 WARN，有持仓仍严格 FAIL；
-  - 新增源级回归测试；全量 **1295 passed / 14 skipped**；发布 v0.12.49。
+  - 新增源级回归测试；全量 **1295 passed / 14 skipped**；发布 v0.12.49
+    （tag `d4e175c`）；
+  - :8080 release-gate **GO**、verify **PASS**；:8081 按 tag vendor
+    （母仓 `6e5e80b`）：母 **1716** / vendor **1295**，verify **PASS**
+    （空仓 minute WARN）、m3 verify/daily-check red=0。
+
+- [x] **T210 daily-check 降噪与行情源空窗扫描（审计分支 cfe9130，纳入 v0.12.50）**：
+  - 复核分支 diff：无成交日 `fees` 三项为 0 改 skip（原每天固定 warn 噪音）；
+    新增 `check_quote_source` 扫 `engine.log`/`rq_tick.log` 当日
+    `行情源无数据` 空窗（12-14 10:51 漏报项）；
+  - targeted 67 passed，合入 main；全量随 v0.12.50 收口。
+
+- [x] **T211 L1 执行底座默认收口（2026-12-19，v0.12.50）**：
+  - 周度审计确认：:8080 实盘走 rqalpha，但 :8081 无 `engine.local.yaml`/
+    无 rq tick cron/`rq_intents=0`，计划单仍走 legacy `PaperBroker.submit_order`；
+    另有手动 CLI 单直撮、run_daily/main.py 旧入口、strategy compare 硬编码
+    legacy 回测、`engine/config.py` 默认 legacy 等残留 —— 立项约束未收口；
+  - 修复：DEFAULTS 与 `executor_from_config` 缺省切 rqalpha（config.yaml 补
+    `executor: rqalpha`）；CLI 手动单在 rqalpha 下入 `rq_intents`
+    （`rule_ref=manual`）并 fail-closed 未知底座；`run_daily`/`main.py` 在
+    rqalpha 下拒绝旧自研撮合；`strategy compare`/dashboard/CLI/research 回测
+    默认 rqalpha，legacy 仅显式回滚；`ops check` 在 rqalpha 下检查 rq_tick
+    （及已安装 minute）心跳；`verify-instance` 校验本实例 rq tick cron，
+    `install-instance-cron.sh` 默认装 rq tick（RQ_PYTHON）；
+  - 保留项（用户 2026-12-19 批准全部迁移）：PaperBroker 持久账本/T+1/NAV
+    作为 L2 镜像（唯一写入=rqalpha 成交 evidence），RiskManager 为框架缺口
+    保留件，legacy 回滚开关仅显式可达；
+  - 回归测试锁定默认/失败路径/手动队列/旧入口拒绝/ops 心跳；全量
+    **1307 passed / 14 skipped**。
+
+- [x] **T212 :8081 迁移 rqalpha 实盘执行（2026-12-19，v0.12.50）**：
+  - 切换前隔离副本 parity：真实 :8081 账本副本（cash 93,981.97，002215/
+    002648 各 100）→ rqalpha 1m 会话 2026-12-18 09:31 卖 002215 100 成交
+    6.70、费 5.3417（佣 5/印 0.335/过户 0.0067）、fills=1/rejects=0 →
+    `post_session` 落单 16、现金 94,646.63、持仓只剩 002648 100，逐笔一致；
+    `rq tick` 空队列返回 idle 并写心跳；
+  - 生产切换：备份账本 → 写入 `paper_trading/engine.local.yaml`
+    （`executor: rqalpha`）→ crontab 增加 :8081 专属
+    `rq tick`（rq-engine venv，日志 `rq_tick.log`，state 在 vendor `var/`）→
+    vendor v0.12.50 + 重启服务；
+  - 验收：:8081 verify-instance expect 0.12.50 PASS（含 rq tick cron 检查）、
+    executor=rqalpha、m3 daily-check red=0、ops check red=[]、rq tick 首跳/心跳
+    正常；不放宽任何风控/数据闸。

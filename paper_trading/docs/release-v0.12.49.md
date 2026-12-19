@@ -15,4 +15,13 @@
 
 ## 2. 验证与发布结果
 
-- 全量 **`<待填>`**；发布后回填。
+- 全量 **1295 passed / 14 skipped**；
+- :8080 release-gate **GO**（1295 passed / 14 skipped、repo hygiene PASS）、
+  `verify-instance --expect 0.12.49` **PASS**；
+- :8081 按 tag vendor（母仓 `6e5e80b`）：母 gate **1716 passed**、
+  vendor **1295 passed / 14 skipped**；重启后 `verify-instance --expect
+  0.12.49` **PASS**（仅空仓 `minute_bars=0` WARN）；
+  `m3 verify` red=0 / warn=1、`m3 daily-check` red=0；:8080 `ops check`
+  red=[]、warn=`qfq`；
+- :8081 空仓原因：12-16 09:31 卖出 002215 100@6.79，持仓为 0、现金 97,215.01；
+  服务 health healthy、prices_ready=true、NAV 正常。
