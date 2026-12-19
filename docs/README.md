@@ -87,6 +87,7 @@
 | `release-v0.12.47.md` | v0.12.47 无空格 PE/PB 区间残余收口 |
 | `release-v0.12.48.md` | v0.12.48 交易上限假拒绝/隐藏上限修复 + 同批研究修复 |
 | `release-v0.12.49.md` | v0.12.49 空仓实例 verify-instance 分钟线假红修复 |
+| `release-v0.12.50.md` | v0.12.50 L1 执行底座收口 + :8081 rqalpha 实盘迁移 |
 | `strategy-cadence-weekly.md` | 周频调仓（可选频率策略）设计、执行闸、配置与回滚 |
 | `shadow-value-20261213.md` | 影子价值组合：母 BUY+buy_zone 在 2026-07~12 的模拟结果 |
 | `shadow-cost-20261213.md` | 影子组合成本/容量敏感性：双边滑点、0.10 元压力、持仓数量 |

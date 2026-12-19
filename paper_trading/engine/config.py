@@ -26,14 +26,14 @@ LOCAL_FILE = "engine.local.yaml"
 
 DEFAULTS = {
     "enabled": False,
-    # T47-G3 执行底座开关：legacy=旧自研撮合（默认，切换前的现网真相），
-    # rqalpha=rqalpha 会话成交直接落账。
+    # T47-G3 执行底座开关：rqalpha=默认（撮合/成交/费用由框架承担），
+    # legacy=旧自研撮合，仅作显式回滚开关（不写该键也按 rqalpha）。
     # **必须列在这里**：`load_engine_config` 用 DEFAULTS 当白名单过滤，
     # 不列进来配置里写了也会被静默丢掉（T45 runbook 专门点过这个坑）。
-    "executor": "legacy",
-    # P0（2026-12-01）：回测底座开关。legacy=自研 Backtester（默认，切换前口径）；
-    # rqalpha=engine/rq_backtest.py（自研规则 + 框架撮合）。P1 parity 未过前默认 legacy。
-    "backtest_engine": "legacy",
+    "executor": "rqalpha",
+    # P0（2026-12-01）：回测底座开关。rqalpha=默认（engine/rq_backtest.py，
+    # 自研规则 + 框架撮合）；legacy=自研 Backtester 回滚开关（必须显式）。
+    "backtest_engine": "rqalpha",
     "interval_sec": 60,
     "universe": "auto",        # auto=规则未点名时用本地股票池；list=必须逐条点名
     "universe_max": 50,        # auto 模式最多订阅多少只（防一次拉爆行情源）

@@ -111,6 +111,32 @@ python spikes/arch_map_scan.py .        # 当前实测 84 模块 / 24,316 行（
 | `agent/schedule.py` | `AGENTS.md:58` 明说生产不再读该队列，但 `cli.py:2050/2063` 仍提供 `agent schedule list/set` 兼容 | **不是死码**（有意的兼容面），别顺手删 |
 | `integration/analysis.py`、`llm/presets.py` | 分别经 `integration/__init__.py:8`、`llm/__init__.py:8` 再导出在用 | **误判撤回**（见开头的方法误差） |
 
+## 5.1 2026-12-19 更新：L1 执行底座收口与 :8081 迁移
+
+> 本节覆盖上方 2026-10-29 快照中的“迁移状态”列（旧表保留作历史记录）。
+
+- **两实例执行底座**：:8080 与 :8081 均为 `engine.executor=rqalpha`，各自独立
+  rq tick cron（:8081 2026-12-19 补装，state/log 与 :8080 隔离）。
+- **默认值**：`engine/config.py` DEFAULTS 与 `executor_from_config` 缺省均为
+  rqalpha；`legacy` 只能显式配置回滚（回滚时必须同步停 rq tick，禁止双活）。
+- **旧自研撮合出口收口**：
+  - 手动 CLI `buy/sell` 在 rqalpha 下入 `rq_intents`（`rule_ref=manual`），
+    由 rq tick 分钟会话撮合；
+  - `TradingBridge.run_daily`（旧 MA 日线 run/cron-run）与 `main.py` 遗留
+    入口在 rqalpha 下 fail-closed 拒绝；
+  - `strategy/compare.py`、dashboard/CLI/research 回测默认路由 rqalpha，
+    legacy `Backtester` 仅显式回滚（保留一个 release）。
+- **L2 账本镜像（用户 2026-12-19 批准全部迁移工作）**：
+  - 撮合/成交价/费用/拒单/T+1 约束由 rqalpha 会话承担（`execution evidence`）；
+  - `broker/paper_broker.py` 的持久 SQLite 账本/T+1/NAV 作为 **L2 镜像**保留：
+    唯一写入入口是 `apply_external_fill` / `post_session`（吃 rqalpha 成交
+    evidence），供面板、审计、风控预算与 `ledger_init_state` 读回框架；
+  - 禁止在 rqalpha 下直接 `submit_order`（CLI/agent/engine/cond 入口已互锁），
+    legacy 撮合代码只作显式回滚路径；镜像口径由副本 parity + release-gate 校验。
+- **保留的 L2 / 框架缺口**：`RiskManager`（下单前风控判定，登记保留件）、
+  规则/条件单/AI 编排、数据供给、巡检/面板/op_log；`engine/backtest.py` 旧回测
+  仅显式回滚。
+
 ## 6. 测试盲区（启发式 + 人工核对）
 
 工具口径：72 模块里 **51 个**被某个测试文件（45 个 `test_*.py`，当前 499 用例）

@@ -24,7 +24,7 @@ MUT = [
      'if entry == today and avail != 0:',
      'if False:'),
     ("⑥无成交时费用检查报绿",
-     'return item("fees", "成交费用三件套重算", "warn", "当天没有成交可验（0 笔）",',
+     'return item("fees", "成交费用三件套重算", "skip", "当天没有成交可验（0 笔）",',
      'return item("fees", "成交费用三件套重算", "green", "当天没有成交可验（0 笔）",'),
 ]
 

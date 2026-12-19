@@ -30,6 +30,10 @@ def panel(tmp_path):
                             path=str(tmp_path / "s.json"))
     token = json.loads(secrets.read_text(encoding="utf-8"))["admin_token"]
 
+    # 面板 Handler 用默认 config.yaml；单测显式走 legacy 回滚回测底座（不依赖 rq-worker 外部 venv）
+    (Path.cwd() / "config.yaml").write_text(
+        "engine:\n  executor: legacy\n  backtest_engine: legacy\n",
+        encoding="utf-8")
     b = TradingBridge(data_db=data_db, account_db=acct_db,
                       config_path="/nonexistent.yaml",
                       secrets_path=str(tmp_path / "s.json"))

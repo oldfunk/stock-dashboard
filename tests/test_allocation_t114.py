@@ -104,6 +104,7 @@ def _mkcfg(tmp_path, allocations) -> str:
         "strategy": {"active": "general", "short_window": 20,
                      "long_window": 60, "allocations": allocations},
         "risk": {"max_single_order_value": 30000},
+        "engine": {"executor": "legacy", "backtest_engine": "legacy"},
     }
     p = tmp_path / "config.yaml"
     p.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")

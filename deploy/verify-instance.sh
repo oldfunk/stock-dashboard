@@ -85,13 +85,40 @@ if [ "$TRADING_DAY" = "1" ] && [ "$(date +%H%M)" -lt 0940 ]; then
     PREOPEN=1
 fi
 
-# 3) cron（只匹配任务特征，不绑定具体路径）
+# 3b) 当前执行底座（rqalpha 默认；legacy 只能显式回滚）
+EXECUTOR=""
+if [ -n "${PY:-}" ]; then
+    EXECUTOR=$(cd "$ROOT" && "$PY" - "$ROOT/config.yaml" <<'PY' 2>/dev/null || true
+import sys
+from paper_trading.engine.config import load_engine_config
+from paper_trading.integration.rq_engine.ledger import executor_from_config
+try:
+    print(executor_from_config(load_engine_config(sys.argv[1])))
+except Exception:
+    print("unknown")
+PY
+)
+    [ -n "$EXECUTOR" ] && echo "[INFO] engine.executor=$EXECUTOR"
+fi
+
+# 3) cron（只匹配任务特征，不绑定具体路径；rq tick 必须指向本实例根目录）
 if command -v crontab >/dev/null 2>&1; then
     CRON=$(crontab -l 2>/dev/null || true)
     printf '%s\n' "$CRON" | grep -q 'agent tick' \
         && ok "cron: agent tick" || bad "crontab 缺少 agent tick"
     printf '%s\n' "$CRON" | grep -q 'calendar sync' \
         && ok "cron: calendar sync" || warn "crontab 缺少 calendar sync（周六同步）"
+    if [ "$EXECUTOR" = "rqalpha" ]; then
+        if printf '%s\n' "$CRON" | grep -F "cd $ROOT" | grep -q 'rq tick'; then
+            ok "cron: rq tick（本实例 $ROOT）"
+        else
+            bad "crontab 缺少本实例 rq tick（executor=rqalpha：意图队列无人消费）"
+        fi
+    elif [ "$EXECUTOR" = "legacy" ]; then
+        warn "executor=legacy（显式回滚底座），不要求 rq tick cron"
+    else
+        warn "executor 无法判定（${EXECUTOR:-empty}），跳过 rq tick cron 检查"
+    fi
     if printf '%s\n' "$CRON" | grep -Fq "$ROOT/deploy/m3_minute_intraday.sh"; then
         ok "cron: 本实例 m3_minute_intraday.sh"
     elif printf '%s\n' "$CRON" | grep -Fq "PT_ROOT='$ROOT'"; then

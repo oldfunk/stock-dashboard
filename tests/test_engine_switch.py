@@ -20,9 +20,12 @@ from paper_trading.models import Bar  # noqa: E402
 def _bridge(tmp_path):
     import paper_trading.cli as hb
 
+    cfg = tmp_path / "legacy-engine.yaml"
+    cfg.write_text("engine:\n  executor: legacy\n  backtest_engine: legacy\n",
+                   encoding="utf-8")
     return hb.TradingBridge(data_db=str(tmp_path / "d.db"),
                             account_db=str(tmp_path / "a.db"),
-                            config_path="/nonexistent.yaml",
+                            config_path=str(cfg),
                             secrets_path=str(tmp_path / "s.json"))
 
 

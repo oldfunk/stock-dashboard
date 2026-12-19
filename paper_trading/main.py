@@ -1,4 +1,9 @@
-"""主入口：自动化调度与结算。"""
+"""遗留主入口：自研 MA 日线调度（**仅 legacy 回滚底座可用**）。
+
+生产路径已迁到 `python -m paper_trading.cli agent/engine/rq tick`（执行底座
+rqalpha）；这里保留是为了显式 legacy 回滚与老单测，默认 rqalpha 下
+`PaperTradingEngine` 直接拒绝启动，禁止绕开框架在自研撮合上下单。
+"""
 from __future__ import annotations
 
 import argparse
@@ -47,6 +52,19 @@ class PaperTradingEngine:
         self.broker = PaperBroker(account_db, config)
         self.portfolio = Portfolio(self.broker)
         self.risk = RiskManager()
+        from paper_trading.engine.config import load_engine_config
+        from paper_trading.integration.rq_engine.ledger import executor_from_config
+
+        try:
+            _ex = executor_from_config(load_engine_config(config_path))
+        except Exception as exc:            # noqa: BLE001 - 底座不明 fail-closed
+            raise RuntimeError(f"执行底座无法判定（fail-closed）：{exc}") from exc
+        if _ex != "legacy":
+            raise RuntimeError(
+                "executor=rqalpha：paper_trading.main 旧 MA 日线入口已停用"
+                "（禁止绕开 rqalpha 自研撮合）；请使用 "
+                "paper_trading.cli agent tick / engine --once / rq tick")
+        self.config_path = config_path
         from paper_trading.strategy.registry import (
             StrategyConfigError, build_from_config,
         )
@@ -182,6 +200,7 @@ def main() -> None:
                         help="股票代码列表")
     parser.add_argument("--data-db", default="data.db", help="行情数据库路径")
     parser.add_argument("--account-db", default="paper_account.db", help="账户数据库路径")
+    parser.add_argument("--config", default="config.yaml", help="配置文件路径")
     parser.add_argument("--full", action="store_true", help="全量更新行情")
     parser.add_argument("--initial-cash", type=float, default=1_000_000.0,
                         help="初始资金")
@@ -192,6 +211,7 @@ def main() -> None:
         data_db=args.data_db,
         account_db=args.account_db,
         config=config,
+        config_path=args.config,
     )
 
     if args.full:

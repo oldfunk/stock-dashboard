@@ -5,7 +5,7 @@
 > 迭代时不得遗忘这里的事项；未完成的 P0 不进入下一里程碑。
 
 - 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
-- 当前版本：**v0.12.49**（2026-12-16；交易上限假拒绝/隐藏上限修复 + 空仓 verify 假红修复；**1295 passed / 14 skipped**）
+- 当前版本：**v0.12.50**（2026-12-19；L1 执行底座收口 + :8081 rqalpha 实盘迁移 + daily-check 降噪/行情源空窗；**1307 passed / 14 skipped**）
 - 策略研究进行中：文献初步调研、数据/偏差、因子/样本外、影子组合；研究结论不限制 :8081 执行母信号
 - 当前迭代计划：**`docs/development-plan-20261128.md`**（G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13；周节奏见 §8）
 - 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
@@ -335,3 +335,4 @@
 | 2026-12-13 | 未发版 | 研究 | **:8080 规则基线样本外**：MA 样本内第 1 名 OOS +0.09%、oracle +1.19%；RSI 0/5 OOS 为正、decision=reject；不写生产；全量 **1292 passed / 14 skipped**。 |
 | 2026-12-16 | v0.12.48 | 执行上限修复 | **n_cap 假拒绝收口**：移除 hold 截断/≥8 卖单丢买单；`clean_mother_actions` 卖单不占买单额度；面板条件 tick 日预算读配置；纳入影子组合双边滑点；全量 **1294 passed / 14 skipped**。 |
 | 2026-12-16 | v0.12.49 | 部署验收修复 | **空仓 verify 假红**：`verify-instance.sh` 无持仓时 minute_bars=0 记 WARN 而非 FAIL；空仓/非交易日/盘前不误判，有持仓仍严格；全量 **1295 passed / 14 skipped**。 |
+| 2026-12-19 | v0.12.50 | L1/迁移收口 | **默认 rqalpha**：`engine/config.py` DEFAULTS 与 `executor_from_config` 缺省切 rqalpha；手动 CLI 单入队列、run_daily/main.py 旧入口 fail-closed、`strategy compare`/面板/研究回测默认走 rqalpha；ops/verify/install cron 补 rq_tick 心跳/互锁；合并 daily-check 降噪+行情源空窗；**:8081 迁 rqalpha**（engine.local+cron+副本 parity+verify）；全量 **1307 passed / 14 skipped**。 |

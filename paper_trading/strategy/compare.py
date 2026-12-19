@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Optional
 
 from paper_trading.engine.backtest import Backtester, FeeModel, buy_and_hold, metrics
+from paper_trading.engine.config import load_engine_config
 
 
 def _rule(symbols: list[str], short: int, long: int) -> dict:
@@ -23,12 +24,21 @@ def _rule(symbols: list[str], short: int, long: int) -> dict:
 
 
 def _run(bars_by_sym: dict, days: list[str], rule: dict, fee, risk: dict,
-         cash: float) -> dict:
+         cash: float, *, engine: str = "rqalpha", fee_cfg=None,
+         data_db: str = "data.db", bundle: Optional[str] = None) -> dict:
     cfg = {"rules": [rule], "min_ticket_cny": 0.0,
            "max_orders_per_day": 0, "max_turnover_per_day": 0.0}
-    res = Backtester(cfg, fee=fee, slippage_pct=0.0,
-                     slippage_fixed=0.01, risk=risk).run(
-        bars_by_sym, days, initial_cash=cash)
+    if engine == "rqalpha":
+        from paper_trading.engine.rq_client import run_backtest
+
+        res = run_backtest(
+            cfg, bars_by_sym, days, initial_cash=cash, fee=fee,
+            fee_cfg=fee_cfg, risk=risk, slippage_pct=0.0,
+            slippage_fixed=0.01, data_db=data_db, bundle=bundle)
+    else:
+        res = Backtester(cfg, fee=fee, slippage_pct=0.0,
+                         slippage_fixed=0.01, risk=risk).run(
+            bars_by_sym, days, initial_cash=cash)
     m = metrics(res, len(days))
     bench = buy_and_hold(bars_by_sym, days, cash, fee)
     if bench:
@@ -71,7 +81,12 @@ def compare_default(bridge, *, days: int = 120,
     from paper_trading.utils.config import load_config
 
     cfg = load_config(bridge.config_path)
-    fee = FeeModel.from_trading_config(cfg["trading_config"])
+    ecfg = load_engine_config(getattr(bridge, "config_path", None))
+    engine = str(ecfg.get("backtest_engine") or "rqalpha").strip().lower()
+    if engine not in ("rqalpha", "legacy"):
+        return {"ok": False, "error": f"回测底座非法：{engine!r}（只认 rqalpha|legacy）"}
+    tcfg = cfg["trading_config"]
+    fee = FeeModel.from_trading_config(tcfg)
     risk = dict(cfg.get("risk") or {})
     cash0 = float(cash or 100000.0)
     cut = max(1, int(len(eval_days) * 0.7))
@@ -84,6 +99,8 @@ def compare_default(bridge, *, days: int = 120,
                  "short": 20, "long": 60},
                 {"name": "ma5_20_legacy", "label": "旧默认 MA5/20",
                  "short": 5, "long": 20}]
+    data_db = str(getattr(bridge.data_db, "db_path", "data.db"))
+    bundle = getattr(bridge, "bundle", None)
     out_variants = []
     for v in variants:
         rule = _rule(list(bars_by_sym), v["short"], v["long"])
@@ -92,7 +109,13 @@ def compare_default(bridge, *, days: int = 120,
             if len(wdays) < 20:
                 runs[wname] = {"error": f"交易日不足（{len(wdays)} < 20）"}
                 continue
-            runs[wname] = _run(bars_by_sym, wdays, rule, fee, risk, cash0)
+            try:
+                runs[wname] = _run(
+                    bars_by_sym, wdays, rule, fee, risk, cash0,
+                    engine=engine, fee_cfg=tcfg, data_db=data_db, bundle=bundle)
+            except Exception as exc:        # noqa: BLE001 - 底座失败 fail-closed
+                return {"ok": False,
+                        "error": f"回测底座 {engine} 执行失败：{type(exc).__name__}: {exc}"}
         out_variants.append({**v, "runs": runs})
 
     # 同窗口对照：全窗口总收益/回撤/夏普/费用
@@ -117,6 +140,7 @@ def compare_default(bridge, *, days: int = 120,
                                      if cut < len(eval_days) else None)},
         "symbols": sorted(bars_by_sym), "missing": missing,
         "initial_cash": cash0,
+        "engine": engine,
         "fee_model": "config.yaml trading 段（佣金/印花税/过户费）",
         "risk": risk or "未配置（回测器默认）",
         "variants": out_variants,
