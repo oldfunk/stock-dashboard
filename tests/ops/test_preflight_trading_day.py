@@ -64,6 +64,7 @@ def test_preflight_rejects_odd_lot_buy(tmp_path):
 def test_default_target_prefers_today_when_trading_day(tmp_path):
     """08:20 cron 在交易日早上核对今天（#19：旧默认查下一交易日，固定假 FAIL）。"""
     c = sqlite3.connect(tmp_path / "dash.db")
+    c.row_factory = sqlite3.Row
     c.execute("CREATE TABLE trading_calendar (market_id TEXT, trade_date TEXT,"
               " is_open INTEGER)")
     c.executemany("INSERT INTO trading_calendar VALUES ('CN',?,?)",
