@@ -95,17 +95,21 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
               fee: FeeModel, initial_cash: float, slippage_pct: float,
               minutes_by_day: Optional[dict], slippage_fixed: float = 0.01,
               risk: Optional[dict] = None,
-              engine: str = "legacy",
+              engine: str = "rqalpha",
               data_db: str = "data.db", bundle: Optional[str] = None,
               fee_cfg=None) -> dict:
-    """跑一组规则并返回可比较的指标（样本内/样本外同一口径）。"""
+    """跑一组规则并返回可比较的指标（样本内/样本外同一口径）。
+
+    2026-12-19：默认引擎 = rqalpha；legacy 仅显式传参回滚，未知值 fail-closed。
+    """
     trial = dict(cfg)
     trial["rules"] = rules
     trial.setdefault("min_ticket_cny", 1000)
     trial.setdefault("max_orders_per_day", 10 ** 6)
     trial["max_turnover_per_day"] = 0
     intraday = any(str(r.get("type") or "") in INTRADAY_TYPES for r in rules)
-    if engine == "rqalpha":
+    eng = str(engine or "").strip().lower()
+    if eng == "rqalpha":
         from paper_trading.engine.rq_backtest import RqBacktester
 
         res = RqBacktester(
@@ -114,7 +118,7 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
             risk=risk, data_db=data_db, bundle=bundle).run(
                 bars_by_sym, days, initial_cash=initial_cash,
                 minutes_by_day=minutes_by_day if intraday else None)
-    else:
+    elif eng == "legacy":
         res = Backtester(trial, fee=fee, slippage_pct=slippage_pct,
                          slippage_fixed=slippage_fixed, risk=risk,
                          max_volume_participation=float(
@@ -126,6 +130,8 @@ def _evaluate(cfg: dict, rules: list[dict], bars_by_sym: dict, days: list[str],
                              or 0.0)).run(
             bars_by_sym, days, initial_cash=initial_cash,
             minutes_by_day=minutes_by_day if intraday else None)
+    else:
+        raise ValueError(f"optimize.engine 只能是 rqalpha|legacy，收到 {engine!r}")
     m = metrics(res, len(days))
     bench = buy_and_hold(bars_by_sym, days, initial_cash, fee)
     bench_ret = bench.get("total_return_pct", 0.0)
@@ -153,7 +159,7 @@ def grid_search(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
                 top: int = 10,
                 minutes_by_day: Optional[dict] = None,
                 min_trades: int = 1,
-                engine: str = "legacy",
+                engine: str = "rqalpha",
                 data_db: str = "data.db", bundle: Optional[str] = None,
                 fee_cfg=None) -> dict:
     """对单个网格做参数搜索；返回按超额收益排序的变体结果。
@@ -236,7 +242,7 @@ def walk_forward(cfg: dict, bars_by_sym: dict[str, list], days: list[str],
                  top: int = 5, split: float = 0.6,
                  minutes_by_day: Optional[dict] = None,
                  min_trades: int = 1,
-                 engine: str = "legacy",
+                 engine: str = "rqalpha",
                  data_db: str = "data.db", bundle: Optional[str] = None,
                  fee_cfg=None) -> dict:
     """样本内选参数 → 样本外检验（walk-forward）。

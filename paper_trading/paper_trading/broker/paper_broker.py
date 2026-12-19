@@ -1,6 +1,7 @@
 """本地模拟撮合引擎。"""
 from __future__ import annotations
 
+import math
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -549,6 +550,159 @@ class PaperBroker:
                     "BUY" if order.direction == 1 else "SELL", vol, sym, px,
                     commission + stamp_duty + transfer_fee)
         return order
+
+    @staticmethod
+    def _normalize_rqalpha_snapshot(snapshot: dict, today: Optional[str] = None
+                                    ) -> tuple[float, dict[str, dict], str]:
+        """校验并归一 rqalpha 账户快照 -> `(cash, {sym6: info}, today_iso)`。"""
+        if not isinstance(snapshot, dict):
+            raise LedgerConsistencyError("rqalpha 快照非法：不是 JSON object")
+        if snapshot.get("error"):
+            raise LedgerConsistencyError(
+                f"rqalpha 账户快照采集失败：{snapshot.get('error')}")
+        if "cash" not in snapshot or "positions" not in snapshot:
+            raise LedgerConsistencyError("rqalpha 快照缺少 cash/positions")
+        try:
+            cash = float(snapshot.get("cash"))
+        except (TypeError, ValueError) as exc:
+            raise LedgerConsistencyError(f"rqalpha 快照 cash 非法：{snapshot.get('cash')!r}") from exc
+        if not math.isfinite(cash):
+            raise LedgerConsistencyError("rqalpha 快照 cash 非有限数")
+        raw_pos = snapshot.get("positions")
+        if not isinstance(raw_pos, dict):
+            raise LedgerConsistencyError("rqalpha 快照 positions 不是对象")
+        norm: dict[str, dict] = {}
+        for ob, info in raw_pos.items():
+            if not isinstance(info, dict):
+                raise LedgerConsistencyError(f"rqalpha 快照持仓 {ob!r} 非法")
+            code = str(ob).split(".")[0].strip().zfill(6)
+            if not code.isdigit() or len(code) != 6:
+                raise LedgerConsistencyError(f"rqalpha 快照持仓代码非法：{ob!r}")
+            try:
+                qty = int(info.get("quantity") or 0)
+                if "closable" in info:
+                    closable = int(info.get("closable") or 0)
+                else:
+                    closable = qty - int(info.get("non_closable") or 0)
+                avg_price = float(info.get("avg_price") or 0.0)
+                last_price = float(info.get("last_price") or 0.0)
+            except (TypeError, ValueError) as exc:
+                raise LedgerConsistencyError(
+                    f"rqalpha 快照持仓 {code} 字段非法：{info!r}") from exc
+            if qty < 0 or closable < 0 or closable > qty:
+                raise LedgerConsistencyError(
+                    f"rqalpha 快照持仓 {code} 数量非法：quantity={qty} closable={closable}")
+            if not (math.isfinite(avg_price) and math.isfinite(last_price)):
+                raise LedgerConsistencyError(f"rqalpha 快照持仓 {code} 价格非有限数")
+            if qty == 0:
+                continue
+            if code in norm:
+                raise LedgerConsistencyError(f"rqalpha 快照重复持仓代码：{code}")
+            norm[code] = {
+                "quantity": qty, "closable": closable,
+                "avg_price": avg_price, "last_price": last_price,
+            }
+        today_iso = str(today or datetime.now().date().isoformat())[:10]
+        return cash, norm, today_iso
+
+    def validate_rqalpha_snapshot(self, snapshot: dict, *,
+                                  today: Optional[str] = None) -> bool:
+        """只做结构与数值校验（不写库）；供 post_session 在写入前 fail-closed。"""
+        self._normalize_rqalpha_snapshot(snapshot, today)
+        return True
+
+    def apply_rqalpha_snapshot(self, snapshot: dict, *,
+                               today: Optional[str] = None) -> dict:
+        """把 rqalpha 会话结算后的账户快照写成账本权威投影（Phase L2）。
+
+        现金、持仓数量、T+1 可卖量以框架快照为唯一来源（不再自研公式重算）；
+        `avg_cost`（含费成本）/`entry_day`/`peak_price` 仍由成交审计维护为成本
+        元数据（rqalpha `init_positions` 不带历史成本）；未解冻 `t1_freeze` 按
+        `quantity - closable` 重建并保留已有待解冻日期（只在框架已可卖时解冻）。
+        """
+        cash, norm, today_iso = self._normalize_rqalpha_snapshot(snapshot, today)
+        now_iso = datetime.now().isoformat()
+        with self._connect() as conn:
+            existing_rows = conn.execute(
+                "SELECT symbol, total_volume, available_volume, avg_cost,"
+                " entry_day, peak_price FROM positions").fetchall()
+            existing = {str(r["symbol"]): dict(r) for r in existing_rows}
+            pending_rows = conn.execute(
+                "SELECT id, symbol, volume, freeze_date, unfreeze_date"
+                " FROM t1_freeze WHERE is_unfrozen = 0 ORDER BY id").fetchall()
+            pending_by_sym: dict[str, list[dict]] = {}
+            for r in pending_rows:
+                pending_by_sym.setdefault(str(r["symbol"]), []).append(dict(r))
+
+            cur = conn.execute("UPDATE account SET cash = ? WHERE id = 1", (cash,))
+            if cur.rowcount == 0:
+                raise LedgerConsistencyError("账本 account 行不存在，无法写入快照")
+
+            keep: list[str] = []
+            for sym, info in norm.items():
+                qty = int(info["quantity"])
+                closable = int(info["closable"])
+                ex = existing.get(sym)
+                if ex:
+                    avg_cost = float(ex.get("avg_cost") or 0.0)
+                    entry_day = str(ex.get("entry_day") or today_iso)
+                    peak = float(ex.get("peak_price") or 0.0)
+                else:
+                    avg_cost = (info["avg_price"] or info["last_price"] or 0.0)
+                    entry_day = today_iso
+                    peak = max(avg_cost, info["last_price"] or 0.0)
+                if peak <= 0:
+                    peak = max(avg_cost, info["last_price"] or 0.0)
+                conn.execute(
+                    """INSERT INTO positions
+                       (symbol, total_volume, available_volume, avg_cost,
+                        last_update, entry_day, peak_price)
+                       VALUES (?,?,?,?,?,?,?)
+                       ON CONFLICT(symbol) DO UPDATE SET
+                         total_volume=excluded.total_volume,
+                         available_volume=excluded.available_volume,
+                         avg_cost=excluded.avg_cost,
+                         last_update=excluded.last_update,
+                         entry_day=excluded.entry_day,
+                         peak_price=excluded.peak_price""",
+                    (sym, qty, closable, avg_cost, now_iso, entry_day, peak))
+                keep.append(sym)
+            if keep:
+                marks = ",".join("?" for _ in keep)
+                conn.execute(f"DELETE FROM positions WHERE symbol NOT IN ({marks})", keep)
+            else:
+                conn.execute("DELETE FROM positions")
+
+            all_syms = sorted(set(pending_by_sym) | set(norm))
+            next_unfreeze = next_trading_day(
+                date.fromisoformat(today_iso), self._holidays(), steps=1).isoformat()
+            for sym in all_syms:
+                info = norm.get(sym)
+                qty = int(info["quantity"]) if info else 0
+                closable = int(info["closable"]) if info else 0
+                frozen = max(0, qty - closable)
+                rows = pending_by_sym.get(sym) or []
+                if frozen <= 0:
+                    conn.execute(
+                        "UPDATE t1_freeze SET is_unfrozen = 1"
+                        " WHERE symbol = ? AND is_unfrozen = 0", (sym,))
+                    continue
+                future_dates = [str(r["unfreeze_date"]) for r in rows
+                                if str(r.get("unfreeze_date") or "") > today_iso]
+                unfreeze = min(future_dates) if future_dates else next_unfreeze
+                conn.execute(
+                    "DELETE FROM t1_freeze WHERE symbol = ? AND is_unfrozen = 0",
+                    (sym,))
+                conn.execute(
+                    """INSERT INTO t1_freeze
+                       (symbol, volume, freeze_date, unfreeze_date, is_unfrozen)
+                       VALUES (?,?,?,?,0)""",
+                    (sym, frozen, today_iso, unfreeze))
+        frozen_out = {s: int(info["quantity"]) - int(info["closable"])
+                      for s, info in norm.items()
+                      if int(info["quantity"]) > int(info["closable"])}
+        return {"ok": True, "today": today_iso, "cash": cash,
+                "positions": len(norm), "frozen": frozen_out}
 
     def _execute_buy(
         self, order: Order, price: float, amount: float,

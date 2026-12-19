@@ -4,7 +4,7 @@
 
 Local event-driven paper trading framework for A-share markets. Pure local operation, no third-party broker API required.
 
-**当前执行队列**：`docs/development-plan-20261128.md`（引擎迁移已完成；G2-4 影子观察 → G3 归因/数据 → G4 运维安全 → G5 v0.13；下一阶段周路线见该文件 §8）；里程碑与进度真相源：`docs/ROADMAP.md`；交付证据：`docs/WORKER.md`；长线母库：`docs/TODO-p5-p7.md`；文档地图：`docs/README.md`。
+**当前执行队列**：`docs/development-plan-20261128.md`（引擎迁移已完成；G2-4 影子观察 → G3 归因/数据 → G4 运维安全 → G5 v0.13；下一阶段周路线见该文件 §8）与 `docs/engine-boundary-plan-20261219.md`（2026-12-19 引擎边界收口：L1 默认口子已堵、L2 账本快照投影已落地、L3 旧引擎拆除在回滚观察窗口后执行）；里程碑与进度真相源：`docs/ROADMAP.md`；交付证据：`docs/WORKER.md`；长线母库：`docs/TODO-p5-p7.md`；文档地图：`docs/README.md`。
 
 ## Hard Rules
 
@@ -15,12 +15,21 @@ Local event-driven paper trading framework for A-share markets. Pure local opera
    安全门禁/运维）自研合理**；任何"当前做法与立项约束冲突"的发现必须
    **显式上报用户**，禁止静默沿用。安全门禁（尺度/偏离/条件/止损/接线）
    是 L2 的一部分且**必须保持 fail-closed**。
+   **2026-12-19 用户原则（当前口径，详见 `docs/engine-boundary-plan-20261219.md`）**：
+   用开源引擎（rqalpha）的目的是**降低开发难度**，不是追求开源占比或零自研；
+   本项目（A 股本地事件驱动纸盘 + 母项目价值分析 + AI 交易员）市面上没有现成
+   替代品，**该自研的业务层/策略层/风控安全门禁/数据适配/审计必须继续自研**；
+   **最终目标 = 稳定运行 + 盈利**，判断标准是长期维护成本、可靠性、是否服务
+   盈利，不是比例。已完成的 rqalpha L1 迁移（撮合/成交价/费用/持仓数量/可卖量/
+   回测数值）继续生效；L2 账本落账以 rqalpha `POST_SETTLEMENT` 快照为权威投影，
+   `PaperBroker` 保留含费成本/`entry_day`/`peak_price` 成本元数据与持久化镜像；
+   L3 拆除旧自研引擎按回滚观察窗口执行，不永久背 legacy 包袱。
 0.1 **决策原则（2026-12-13）**：禁止抠字眼式机械执行。任何“完全/必须/一律”
    先拆目标、边界、例外、责任；分析与执行分层；数据缺失/过期/区间异常
    fail-closed；用户要求与硬风控冲突先说明。见 `docs/decision-principles.md`。
 1. **Never fabricate market data** — always fetch via `AkshareFetcher` or read from local SQLite
 2. **Never bypass risk checks** — all orders must go through `RiskManager`
-3. **T+1 is mandatory** — `available_volume` must be 0 for same-day buys; `unfreeze_t1()` only runs on next settlement
+3. **T+1 is mandatory** — `available_volume` must be 0 for same-day buys; frozen shares only released on the next trading day (`unfreeze_t1` at business-day start / rqalpha before_trading), never same-day
 4. **Costs are real** — commission (0.025%, min 5 CNY), stamp duty (0.05% sell-side), transfer fee (0.001%) must be deducted
 5. **Slippage is configurable** — default 0.01 CNY fixed or 0.1% percentage
 6. **Never claim "verified" without actual execution evidence** — manual step-by-step verification ≠ live verification
@@ -123,6 +132,12 @@ python -m paper_trading.cli data qfq-check --json
   `main.py` 自研 MA 日线入口在 rqalpha 下 fail-closed 拒绝。
 - 状态目录固定 `var/rq_state/live`；期初现金/持仓/T+1 冻结从 `paper_account.db` 读，
   会话内 `POST_BEFORE_TRADING`/`POST_SYSTEM_RESTORED` 对齐冻结。
+- **L2 账本快照投影（v0.12.53）**：rqalpha 在 `POST_SETTLEMENT` 采账户快照写入
+  evidence；`ledger.post_session` 先验费用三分量/幂等/与“当前账本+本次成交”对账
+  （不一致整批拒绝），再以快照投影现金/持仓数量/可卖量/T+1 冻结；`rq tick` 开盘
+  按业务日释放到期 T+1 行；成本元数据（含费 `avg_cost`/`entry_day`/`peak_price`）
+  由成交审计维护。`apply_external_fill` 仅作审计/成本元数据写入与 legacy 兼容，
+  不再决定最终现金/数量/可卖量。
 - 每日核对：`python -m paper_trading.cli m3 daily-check --json`（只读）；
   钱类红用 `python -m paper_trading.cli m3 verify --json`，红即按 §5.1 回退。
 - 回退开关：`engine.local.yaml` 的 `executor` 切回 `legacy`，或注释 cron 里的

@@ -4,11 +4,11 @@
 > **每次迭代开始前先读本文件，完成后回来勾选复选框并补一行进度记录。**
 > 迭代时不得遗忘这里的事项；未完成的 P0 不进入下一里程碑。
 
-- 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
-- 当前版本：**v0.12.52**（2026-12-19；verify-instance 无 venv 第二实例底座判断改为轻量 config 导入；承接 v0.12.51 Issue #21；**1314 passed / 15 skipped（Windows）**）
+- 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；**2026-12-19 L1/L2 引擎边界收口（v0.12.53：optimize 默认 rqalpha + 账本 rqalpha 会话快照投影）**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
+- 当前版本：**v0.12.53**（2026-12-19；L1 optimize 默认 rqalpha + 边界审计 + L2 账本 rqalpha 账户快照投影；承接 v0.12.52；**1328 passed / 15 skipped（Windows）**）
 - 策略研究进行中：文献初步调研、数据/偏差、因子/样本外、影子组合；研究结论不限制 :8081 执行母信号
-- 当前迭代计划：**`docs/development-plan-20261128.md`**（G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13；周节奏见 §8）
-- 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
+- 当前迭代计划：**`docs/development-plan-20261128.md`** + **`docs/engine-boundary-plan-20261219.md`**（L1/L2 已落地，L3 回滚观察窗口后执行；G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13）
+- 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**（L3 观察窗口后拆除旧 legacy）；**2026-12-19 用户原则：开源引擎降难度、必要自研、服务稳定与盈利，不纠结占比**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
 - 相关：`README.md`（用法）、`AGENTS.md`（Agent 硬约束）、`docs/README.md`（文档地图）
 
 ---
@@ -337,4 +337,5 @@
 | 2026-12-16 | v0.12.49 | 部署验收修复 | **空仓 verify 假红**：`verify-instance.sh` 无持仓时 minute_bars=0 记 WARN 而非 FAIL；空仓/非交易日/盘前不误判，有持仓仍严格；全量 **1295 passed / 14 skipped**。 |
 | 2026-12-19 | v0.12.50 | L1/迁移收口 | **默认 rqalpha**：`engine/config.py` DEFAULTS 与 `executor_from_config` 缺省切 rqalpha；手动 CLI 单入队列、run_daily/main.py 旧入口 fail-closed、`strategy compare`/面板/研究回测默认走 rqalpha；ops/verify/install cron 补 rq_tick 心跳/互锁；合并 daily-check 降噪+行情源空窗；**:8081 迁 rqalpha**（engine.local+cron+副本 parity+verify）；全量 **1307 passed / 14 skipped**。 |
 | 2026-12-19 | v0.12.51 | :8081 纪律 | **卖出纪律/事实校验（Issue #21）**：`sell_violation` + `classify_exit_type` 双闸（计划 clean + 执行 `_mother_sell_block`）拒绝非 AVOID 无止损/止盈/论点破坏的常规清仓；canonical `prices` 校验不采信 AI 自报；`time_anchor`/`today_activity`/`execution_limits` + `plan_claim_issues`；`universe_limit` 15→20；修 v0.12.50 verify-instance EXECUTOR bash 命令替换坑 + `install-instance-cron` 全池 raw cron；全量 **1314/15（Windows；Linux 生产 gate 1315/14）**。 |
-| 2026-12-19 | v0.12.52 | 验收修复 | **verify-instance 第二实例底座判断**：:8081 vendor 根无 venv 回退系统 python3 缺 numpy，EXECUTOR 块改只导入轻量 `engine.config`（同缺省/合法值语义）；:8081 verify 应显示 `engine.executor=rqalpha` + `cron: rq tick` OK；全量 **<待回填>**。 |
+| 2026-12-19 | v0.12.52 | 验收修复 | **verify-instance 第二实例底座判断**：:8081 vendor 根无 venv 回退系统 python3 缺 numpy，EXECUTOR 块改只导入轻量 `engine.config`（同缺省/合法值语义）；:8081 verify 实测 `engine.executor=rqalpha` + `cron: rq tick` OK；:8080/:8081 gate GO/PASS；全量 **1314/15（Windows；Linux 生产 gate 1315/14）**。 |
+| 2026-12-19 | v0.12.53 | 引擎边界 L1/L2 | **L1 默认收口**：`optimize.py` 默认 `engine="rqalpha"`、未知值 `ValueError` fail-closed；显式 legacy 回滚调用方传配置值；新增只读 `scripts/legacy_boundary_audit.py --strict`（提交点/legacy 出口可见）。**L2 账本快照投影**：`mod_entry` 在 `POST_SETTLEMENT` 采集 rqalpha 账户快照（现金/持仓/可卖/最新价）入 evidence；`ledger.post_session` 写入前对账（当前账本+本次新成交==快照现金/持仓，非法/不一致整批拒落）后由 `PaperBroker.apply_rqalpha_snapshot` 投影现金/数量/可卖/T+1 冻结；含费 `avg_cost`/`entry_day`/`peak_price` 成本元数据保留；`rq tick` 开盘按业务日释放到期 T+1；`ledger_init_state(today=)` 剔除到期冻结；`record_close_nav` 读投影后账本。单元 11 项（`tests/test_snapshot_projection.py`）+ 副本 parity：卖 002215 100@6.70（费 5.3417、现金 94646.63）与买 002648 100@25.47（费 5.02547、现金 91429.948、200 股/可卖 100/冻结 100、总资产 97322.948）均与框架一致、重放幂等；跨日/状态丢失/`ledger reset-state` 副本演练通过；全量 **1328/15（Windows；Linux 生产 gate 待回填）**；发布部署证据待回填。 |

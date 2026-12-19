@@ -41,8 +41,10 @@
 
 ## 背景速读（开工前必读，按序）
 
-0. `docs/founding-mandate.md` —— **立项约束偏差记录（必读第 1 位）**：本项目
-   立项要求"用成熟开源量化项目搭建"，当前为自研，结论待用户拍板
+0. `docs/founding-mandate.md` + `docs/engine-boundary-plan-20261219.md` ——
+   **立项约束与 2026-12-19 当前原则（必读第 1 位）**：rqalpha 已接管实盘撮合/
+   回测；当前原则=开源降难度、必要自研、服务稳定与盈利（不纠结占比）；L1/L2 已
+   落地（v0.12.53），L3 观察窗口后拆旧引擎
 1. `docs/incident-2026-10-27.md` —— 刚发生的交易事故复盘（尺度污染，已冲正）
 2. `docs/TODO-code-review-20261027.md` —— R0–R9 全量审查清单与结论（**已知问题都在这**，你的价值是找它没覆盖的）
 3. `AGENTS.md` —— 项目硬规则（数据不许编造、fail-closed、可审计……）
@@ -2967,7 +2969,13 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
   - 修复：只导入 `paper_trading.engine.config.load_engine_config`，按相同语义
     判定（缺省 rqalpha / legacy|rqalpha 合法 / 其他 unknown），不依赖 numpy；
   - 验证：Windows 本地 **1314 passed / 15 skipped**（verify 功能测试在
-    Linux gate 运行）；发布 v0.12.52；生产证据 **<待回填>**。
+    Linux gate 运行）；发布 v0.12.52（tag `4650c4f`）；:8080 release-gate **GO**
+    （1315/14、ops red=[]/warn=qfq、m3 red=0、面板五接口 200）、verify-instance
+    0.12.52 **PASS**（executor=rqalpha、本实例 rq tick cron OK）、重启 health 200；
+    :8081 按 tag vendor（母仓 `6038044`、gate 母 1737 / vendor 1315）、
+    verify-instance 0.12.52 **PASS**（executor=rqalpha + rq tick cron OK）、
+    m3 daily-check red=0（warn=周末 plan_chain/heartbeat）、ops red=[]/warn=[]、
+    重启 health 200。
 
 - [x] **T213 :8081 卖出纪律/计划事实校验 + verify-instance 底座修复（Issue #21，v0.12.51）**：
   - 修复 v0.12.50 verify-instance 的 EXECUTOR bash 命令替换 heredoc 运行时
@@ -2996,3 +3004,31 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     1315）、verify-instance 0.12.51 PASS（executor 检查因系统 python3 缺 numpy
     仍 WARN，v0.12.52 修）、agent cron `--pool-limit 20`、m3 daily-check red=0
     （warn=周末 plan_chain/heartbeat）、ops red=[]/warn=[]、health 200。
+
+- [x] **T215 引擎边界 L1/L2：optimize 默认 rqalpha + 账本 rqalpha 账户快照投影（2026-12-19，v0.12.53）**：
+  - 原则（用户 2026-12-19）：开源引擎降低开发难度，不追求占比/零自研；业务/
+    策略/风控门禁/适配/审计继续自研；目标=稳定运行+盈利。计划
+    `docs/engine-boundary-plan-20261219.md`。
+  - L1：`optimize._evaluate/grid_search/walk_forward` 默认 `engine="rqalpha"`，
+    仅显式 `"legacy"` 走自研；未知值 `ValueError`；CLI/dashboard/research 的
+    legacy 回滚分支传配置 engine 值；新增只读 `scripts/legacy_boundary_audit.py
+    --strict`（默认值/config.yaml/optimize 默认全 rqalpha，列 submit_order/
+    legacy/Backtester 点）与 `tests/test_legacy_boundary.py`。
+  - L2：`account_snapshot.py` 读框架 `stock_account`；`mod_entry` 在
+    `POST_SETTLEMENT` 写 evidence `account_snapshot`（无事件/异常写 error）；
+    `ledger.post_session` 先验费用三分量/幂等，再做写入前对账（账本+新成交==
+    快照现金/持仓，不一致/非法整批拒落）并 `PaperBroker.apply_rqalpha_snapshot`
+    投影现金/持仓数量/可卖量/`t1_freeze`；成本元数据（含费 `avg_cost`/
+    `entry_day`/`peak_price`）保留；`require_snapshot=True` 有成交缺快照拒落。
+    `ledger_init_state(today=)` 剔到期冻结；`rq tick` 开盘释放到期 T+1；
+    `record_close_nav` 读投影后账本。
+  - 测试/副本：`tests/test_snapshot_projection.py` 11 项；真实 :8081 账本副本
+    2026-12-18 rqalpha 1m 买卖双场景 parity：卖 002215 100@6.70 费 5.3417→
+    现金 94,646.63、剩 002648 100；买 002648 100@25.47 费 5.02547→现金
+    91,429.948、002648 200 股/可卖 100/冻结 100（2026-12-21 解冻）、总资产
+    97,322.948，重放幂等 `posted=[]`；跨日 `unfreeze_t1` + 状态重建通过；
+    `ledger reset-state` 副本演练：状态目录 `live.pre-reset-20261219-210100`、
+    op_log 留痕、money_untouched 现金 93,981.97351/持仓 200。
+  - 本地全量 **1328 passed / 15 skipped**（Windows；Linux gate 待回填）；
+    发布 v0.12.53（tag 待回填）；部署/两实例验证/首日观察证据见
+    `docs/release-v0.12.53.md` §4（发布后回填）；L3 拆除待回滚观察窗口。

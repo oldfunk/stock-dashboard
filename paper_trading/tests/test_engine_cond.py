@@ -400,7 +400,7 @@ def test_walk_forward_splits_and_reports():
                            volume=1000) for d, c in zip(days, closes)]}
     out = walk_forward({"rules": []}, bars, days, "ma_cross", ["600519"],
                         value=10000, fee=FeeModel(), initial_cash=100000,
-                        split=0.6, top=3)
+                        split=0.6, top=3, engine="legacy")
     assert not out.get("error"), out
     sp = out["split"]
     assert sp["in_days"] + sp["oos_days"] == len(days)
@@ -416,7 +416,8 @@ def test_walk_forward_too_short():
     from paper_trading.engine.optimize import walk_forward
 
     out = walk_forward({"rules": []}, {}, ["2026-01-0%d" % i for i in range(1, 6)],
-                        "ma_cross", ["600519"], fee=FeeModel())
+                        "ma_cross", ["600519"], fee=FeeModel(),
+                        engine="legacy")
     assert "error" in out and "样本太短" in out["error"]
 
 
@@ -425,7 +426,7 @@ def test_intraday_grid_needs_minutes():
     from paper_trading.engine.backtest import FeeModel
 
     out = grid_search({"rules": []}, {"600519": []}, ["2026-05-04"], "vwap_dev",
-                      ["600519"], fee=FeeModel())
+                      ["600519"], fee=FeeModel(), engine="legacy")
     assert "error" in out and "分钟" in out["error"]
 
 
@@ -447,7 +448,8 @@ def test_intraday_grid_runs_with_minutes():
              c * 0.998, c, 1000.0, c * 1000.0)
             for i, c in enumerate([10, 10, 10, 9.0, 8.5, 8.0, 7.5, 7.0])]
     out = grid_search({"rules": []}, bars, days, "vwap_dev", ["000001"],
-                      value=10000, fee=FeeModel(), minutes_by_day=mins, top=3)
+                      value=10000, fee=FeeModel(), minutes_by_day=mins, top=3,
+                      engine="legacy")
     assert not out.get("error"), out
     assert out["intraday"] is True and out["intraday_days"] == 2
     assert out["variants"] > 0 and len(out["top"]) <= 3
@@ -471,13 +473,15 @@ def test_grid_search_ranks_by_excess():
                            open=c, high=c * 1.01, low=c * 0.99, close=c,
                            volume=1000) for d, c in zip(days, closes)]}
     out = grid_search({"rules": []}, bars, days, "ma_cross", ["600519"],
-                      value=10000, fee=FeeModel(), initial_cash=100000)
+                      value=10000, fee=FeeModel(), initial_cash=100000,
+                      engine="legacy")
     assert out["variants"] > 0 and out["benchmark_pct"] is not None
     assert out["top"] == sorted(out["top"], key=lambda x: x["excess_pct"],
                                 reverse=True)
     assert all(t["trades"] >= 1 for t in out["top"])
     assert set(GRIDS) >= {"ma_cross", "rsi_zone", "trailing_stop"}
-    bad = grid_search({"rules": []}, bars, days, "ma_cross", [], fee=FeeModel())
+    bad = grid_search({"rules": []}, bars, days, "ma_cross", [], fee=FeeModel(),
+                      engine="legacy")
     assert "error" in bad
 
 
@@ -500,7 +504,8 @@ def test_grid_drops_zero_trade_variants():
                            open=c, high=c * 1.01, low=c * 0.99, close=c,
                            volume=1000) for d, c in zip(days, closes)]}
     out = grid_search({"rules": []}, bars, days, "ma_cross", ["600519"],
-                      value=10000, fee=FeeModel(), initial_cash=100000)
+                      value=10000, fee=FeeModel(), initial_cash=100000,
+                      engine="legacy")
     assert out["dropped_no_trade"] > 0
     for t in out["top"]:
         assert t["trades"] >= 1, "0 笔成交的变体不得参与排名"
@@ -508,5 +513,5 @@ def test_grid_drops_zero_trade_variants():
     # 允许显式放宽（min_trades=0）时它们会回来
     out0 = grid_search({"rules": []}, bars, days, "ma_cross", ["600519"],
                        value=10000, fee=FeeModel(), initial_cash=100000,
-                       min_trades=0)
+                       min_trades=0, engine="legacy")
     assert out0["variants"] > out["variants"]

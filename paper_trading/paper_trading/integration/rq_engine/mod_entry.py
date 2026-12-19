@@ -11,6 +11,7 @@ import logging
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import Optional
 
 from rqalpha.const import POSITION_DIRECTION
 from rqalpha.core.events import EVENT
@@ -25,6 +26,13 @@ logger = logging.getLogger(__name__)
 from paper_trading.integration.rq_engine.store import RawDayBarStore
 
 from paper_trading.integration.rq_engine.data_source import PaperDataSource
+
+
+def stock_account_snapshot(env, today: str = "") -> dict:
+    """会话结算后的 rqalpha 权威账户快照（委托 account_snapshot 模块）。"""
+    from .account_snapshot import stock_account_snapshot as _snap
+
+    return _snap(env, today, long_key=POSITION_DIRECTION.LONG)
 
 
 class PtPaperMod(AbstractMod):
@@ -43,6 +51,8 @@ class PtPaperMod(AbstractMod):
         self._init_align: dict = {}
         self._frozen_align: dict = {}
         self._positions_landed: dict = {}
+        #: Phase L2：POST_SETTLEMENT 后的框架账户权威快照（进 evidence）
+        self._account_snapshot: Optional[dict] = None
 
     # -- 事件采集（G-T13-7/8 的证据来源）----
     def _count(self, event):
@@ -348,6 +358,15 @@ class PtPaperMod(AbstractMod):
                 continue
             env.event_bus.add_listener(ev, lambda e: self._apply_t1_freeze(env, mod_config))
             registered.append(ev_name)
+        # Phase L2：结算后快照。挂不到事件 = 不能拿框架状态落账，显式留下异常原因，
+        # 由 post_session/require_snapshot 侧 fail-loud，不允许静默缺快照。
+        ps_ev = getattr(EVENT, "POST_SETTLEMENT", None)
+        if ps_ev is not None:
+            env.event_bus.add_listener(
+                ps_ev, lambda e: self._capture_account_snapshot(env, mod_config))
+        else:
+            self._account_snapshot = {
+                "error": "EVENT.POST_SETTLEMENT 不存在（rqalpha 版本变了？）"}
         if dict(getattr(mod_config, "init_frozen", None) or {}) and not registered:
             # 有要冻的仓却没有能挂对齐的事件 ⇒ 不许"先跑着再说"：框架会当成
             # 全额可卖，T+0 卖出合规风险由这一跳承担（T72 审的正是这条语义）。
@@ -357,6 +376,15 @@ class PtPaperMod(AbstractMod):
                 f"EVENT 里没有 POST_BEFORE_TRADING/POST_SYSTEM_RESTORED"
                 f"（框架版本变了？），T+1 冻结无处可挂："
                 f"{sorted(mod_config.init_frozen)}")
+
+    def _capture_account_snapshot(self, env, mod_config) -> None:
+        """POST_SETTLEMENT 后采集框架账户快照；异常写进 evidence 不静默。"""
+        try:
+            today = str(getattr(mod_config, "today", "") or "")[:10]
+            self._account_snapshot = stock_account_snapshot(env, today=today)
+        except Exception as exc:                     # noqa: BLE001
+            self._account_snapshot = {
+                "error": f"{type(exc).__name__}: {exc}"}
 
     def tear_down(self, code, exception=None):
         ev = getattr(self._mc, "evidence", "") if self._mc else ""
@@ -379,6 +407,7 @@ class PtPaperMod(AbstractMod):
             "init_align": self._init_align,
             "frozen_align": self._frozen_align,
             "positions_landed": self._positions_landed,
+            "account_snapshot": self._account_snapshot,
             "exit_code": str(getattr(code, "value", code)),
             "exception": str(exception) if exception else None,
         }, ensure_ascii=False, indent=1), encoding="utf-8")

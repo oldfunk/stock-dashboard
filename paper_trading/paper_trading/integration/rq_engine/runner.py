@@ -165,7 +165,7 @@ def reconcile_init_positions(expected: dict, parsed: Any, known) -> dict:
     return {"kept": kept, "unsupported": unsupported, "dropped_silently": dropped}
 
 
-def ledger_init_state(account_db) -> dict:
+def ledger_init_state(account_db, today: Optional[str] = None) -> dict:
     """账本 → 框架期初三件套（现金 / 持仓 / T+1 冻结），**唯一口径**。
 
     为什么收成一条函数：`rq tick`、`spikes/_p0_scene.py` 与四场景 e2e 原先各抄
@@ -176,6 +176,11 @@ def ledger_init_state(account_db) -> dict:
 
     读不出账本就抛：调用方拿它当会话起点，"读不到 ⇒ 空账户"是 11-05 P0 的
     另一半（框架按空仓拒卖、按虚高现金放行买单）。
+
+    `today`（2026-12-19 Phase L2）：按业务日把已到 `t1_freeze.unfreeze_date` 的
+    冻结量从 `init_frozen` 里剔除（只读计算，不改库）——快照投影下框架自己会
+    在 before_trading 解冻，若拿昨日账本 available=0 去重新注入冻结，会把本应
+    可卖的仓又冻住；不传 today 保持旧行为兼容。
     """
     import contextlib
     import sqlite3
@@ -187,14 +192,30 @@ def ledger_init_state(account_db) -> dict:
         if row is None:
             raise ValueError(f"账本 {account_db} 里读不到 account.cash")
         out["cash"] = float(row[0])
+        due: dict[str, int] = {}
+        if today:
+            try:
+                has_t1 = c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table'"
+                    " AND name='t1_freeze'").fetchone()
+                if has_t1:
+                    for sym, vol in c.execute(
+                            "SELECT symbol, volume FROM t1_freeze"
+                            " WHERE is_unfrozen = 0 AND unfreeze_date <= ?",
+                            (str(today)[:10],)):
+                        sym6 = str(sym).split(".")[0].zfill(6)
+                        due[sym6] = due.get(sym6, 0) + int(vol or 0)
+            except sqlite3.Error:
+                due = {}
         for sym, tot, avail in c.execute(
                 "SELECT symbol, total_volume, available_volume FROM positions"
                 " WHERE total_volume > 0 ORDER BY symbol"):
             ob = to_order_book_id(sym)
             tot_i, avail_i = int(tot), int(avail)
             out["positions"][ob] = tot_i
-            if tot_i > avail_i:
-                out["frozen"][ob] = tot_i - avail_i
+            frozen_i = max(0, tot_i - avail_i) - due.get(str(sym).zfill(6), 0)
+            if frozen_i > 0:
+                out["frozen"][ob] = frozen_i
     return out
 
 

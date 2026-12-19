@@ -137,6 +137,36 @@ python spikes/arch_map_scan.py .        # 当前实测 84 模块 / 24,316 行（
   规则/条件单/AI 编排、数据供给、巡检/面板/op_log；`engine/backtest.py` 旧回测
   仅显式回滚。
 
+## 5.2 2026-12-19 二次更新：L1 默认收口 + L2 账本快照投影（v0.12.53）
+
+> 原则：开源引擎降难度、必要自研（业务/策略/风控门禁/适配/审计）、服务稳定 +
+> 盈利，不纠结占比。详见 `docs/engine-boundary-plan-20261219.md`。
+
+- **L1 默认口子已堵**：`engine/optimize.py` 的 `_evaluate`/`grid_search`/
+  `walk_forward` 默认 `engine="rqalpha"`，只有显式 `"legacy"` 才走自研回测，
+  未知值 `ValueError` fail-closed；新增只读 `scripts/legacy_boundary_audit.py
+  --strict` 审计默认值、legacy 参数点与 `submit_order` 调用点。
+- **L2 快照采集**：`integration/rq_engine/mod_entry.py` 在 `EVENT.POST_SETTLEMENT`
+  调 `account_snapshot.py` 读取框架 `stock_account`（cash/frozen_cash/total_value/
+  positions quantity/closable/avg_price/last_price），写入 evidence 的
+  `account_snapshot`；事件缺失/读取失败写 `error` 字段由落账侧 fail-closed。
+- **L2 快照投影**：`ledger.post_session` 先验费用三分量/幂等，再用
+  `_snapshot_expected_issues` 对账「账本 + 本次新成交 == 快照现金/持仓」，
+  不一致整批拒落；通过后仍逐笔写 orders/fills（审计）与成本元数据，最后由
+  `PaperBroker.apply_rqalpha_snapshot` 写 `account.cash`、`positions.total_volume`、
+  `positions.available_volume`、`t1_freeze`——现金/数量/可卖量的最终决定权在
+  rqalpha 快照，自研 `apply_external_fill` 不再决定这些数值。
+- **保留的成本元数据**：`avg_cost`（含费成本）、`entry_day`、`peak_price` 由成交
+  审计维护（rqalpha `init_positions` 不携带历史成本）；`RiskManager` 安全门禁保留。
+- **T+1 跨日与状态**：`ledger_init_state(acct_db, today=...)` 排除已到解冻日的
+  `t1_freeze`；`rq tick` 开盘先 `unfreeze_t1(today)` 写回后传入框架。副本演练：
+  真实账本买卖 parity 双场景一致、同一 evidence 重放幂等、状态目录清空后从账本
+  重建、`ledger reset-state` 留痕且钱不动。
+- **L3 待观察窗口后做**：删除/归档 `engine/backtest.py::Backtester`、`optimize`
+  legacy 分支、旧 `run_daily`/`main.py`/`portfolio` 旧入口、`PaperBroker.submit_order`
+  旧撮合路径；保留共享纯工具（`FeeModel`/`metrics`/`buy_and_hold`/`round_bars`）
+  与上述 L2 成本元数据/投影。
+
 ## 6. 测试盲区（启发式 + 人工核对）
 
 工具口径：72 模块里 **51 个**被某个测试文件（45 个 `test_*.py`，当前 499 用例）

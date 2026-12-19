@@ -1951,7 +1951,8 @@ def _optimize_payload(bridge, grid: str, symbols, days: int, cash: float,
         out = grid_search(cfg, bars_by_sym, day_list, grid, syms,
                           value=float(value), fee=_fee_of(cfg_path),
                           initial_cash=float(cash), top=int(top or 10),
-                          minutes_by_day=minutes, fee_cfg=tcfg)
+                          minutes_by_day=minutes, fee_cfg=tcfg,
+                          engine=engine_name)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 
@@ -1999,7 +2000,8 @@ def _walkforward_payload(bridge, grid: str, symbols, days: int, cash: float,
                            value=float(value), fee=_fee_of(cfg_path),
                            initial_cash=float(cash), top=int(top or 5),
                            split=float(split or 0.6),
-                           minutes_by_day=minutes, fee_cfg=tcfg)
+                           minutes_by_day=minutes, fee_cfg=tcfg,
+                           engine=engine_name)
     return (not out.get("error")), out, str(out.get("error") or "")
 
 
