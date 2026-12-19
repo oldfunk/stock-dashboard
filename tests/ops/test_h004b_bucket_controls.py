@@ -51,7 +51,7 @@ def test_fit_with_rank_control_runs():
     for i in range(48):
         day = ("2026-01-05", "2026-02-02", "2026-03-02")[i % 3]
         rows.append({
-            "run_date": day, "sector": "A" if i % 2 else "B",
+            "run_date": day, "sector": "A" if rnd.random() < 0.5 else "B",
             "score": (60, 75, 85, 95)[i % 4],
             "market_cap": 100 + rnd.random() * 500,
             "pe": 8 + rnd.random() * 30, "pb": 0.8 + rnd.random() * 4,
