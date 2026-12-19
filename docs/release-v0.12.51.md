@@ -49,8 +49,16 @@
 ## 3. 验证与发布结果
 
 - 本地 Windows 全量：**1314 passed / 15 skipped**（Linux 生产 gate **1315 passed / 14 skipped**，见下）；
-- :8080 release-gate：<待回填>；verify-instance（expect 0.12.51）：<待回填>；
-- :8081 按 tag 干净 vendor（母仓 <待回填>）：母 gate <待回填> / vendor <待回填>；
-  verify-instance（expect 0.12.51）<待回填>；生产 :8081 cron `--pool-limit 20`；
+- :8080 release-gate：**GO**（**1315 passed / 14 skipped**，repo hygiene PASS、ops check PASS
+  red=[]/warn=`qfq`、m3 daily-check red=0、data 门禁 PASS、面板五接口 200）、
+  重启后 health 200；verify-instance（expect 0.12.51）：**PASS**
+  （`[INFO] engine.executor=rqalpha`、`[OK] cron: rq tick（本实例 /home/nec/paper-trading）`）；
+- :8081 按 tag 干净 vendor（母仓 `13a643b`，vendor squash `f29e497`/`e14fdb6`）：
+  母 gate **1734 passed**（下限 1734）/ vendor **1315 passed / 14 skipped**
+  （下限 1315）；verify-instance（expect 0.12.51）：**PASS**，当日 exec 检查因
+  :8081 无本地 venv 回退系统 python3（缺 numpy）仍 WARN——v0.12.52 修复；
+  手工复核 `executor=rqalpha`、`:8081` agent cron `--pool-limit` 15→20、
+  `m3 daily-check` red=0（warn=周末 plan_chain/heartbeat）、`ops check`
+  red=[]/warn=[]、重启后 health 200；
 - 回滚：代码回退上一 tag（v0.12.50）；账本结构不变；卖出纪律只拦无依据
   常规卖出，保护性/AVOID 卖出仍放行。

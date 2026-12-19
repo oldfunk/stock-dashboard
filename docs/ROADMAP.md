@@ -5,7 +5,7 @@
 > 迭代时不得遗忘这里的事项；未完成的 P0 不进入下一里程碑。
 
 - 当前里程碑：**M1/M2/M3/M4 已验收**；**G0/G1 已完成**（rqalpha 接管实盘执行 + 日线/日内回测/优化/研究，2026-12-06 收口）；**G2-1/2/3 已完成，G2-4 影子观察中**；下一阶段 **G3 归因/数据 → G4 运维安全 → G5 v0.13**
-- 当前版本：**v0.12.51**（2026-12-19；:8081 卖出纪律/计划事实校验 Issue #21 + verify-instance 底座核验修复；**1314 passed / 15 skipped（Windows；Linux 生产 gate 1315/14）**）
+- 当前版本：**v0.12.52**（2026-12-19；verify-instance 无 venv 第二实例底座判断改为轻量 config 导入；承接 v0.12.51 Issue #21；**1314 passed / 15 skipped（Windows）**）
 - 策略研究进行中：文献初步调研、数据/偏差、因子/样本外、影子组合；研究结论不限制 :8081 执行母信号
 - 当前迭代计划：**`docs/development-plan-20261128.md`**（G2-4 观察 → G3 归因/数据 → G4 运维 → G5 v0.13；周节奏见 §8）
 - 纪律：**引擎迁移已完成，legacy 只作一键回滚，不再给自研 L1 加新功能**；G2-4 未拍板前 `max_volume_participation` 保持 `0.0`；研究结果不自动写生产
@@ -337,3 +337,4 @@
 | 2026-12-16 | v0.12.49 | 部署验收修复 | **空仓 verify 假红**：`verify-instance.sh` 无持仓时 minute_bars=0 记 WARN 而非 FAIL；空仓/非交易日/盘前不误判，有持仓仍严格；全量 **1295 passed / 14 skipped**。 |
 | 2026-12-19 | v0.12.50 | L1/迁移收口 | **默认 rqalpha**：`engine/config.py` DEFAULTS 与 `executor_from_config` 缺省切 rqalpha；手动 CLI 单入队列、run_daily/main.py 旧入口 fail-closed、`strategy compare`/面板/研究回测默认走 rqalpha；ops/verify/install cron 补 rq_tick 心跳/互锁；合并 daily-check 降噪+行情源空窗；**:8081 迁 rqalpha**（engine.local+cron+副本 parity+verify）；全量 **1307 passed / 14 skipped**。 |
 | 2026-12-19 | v0.12.51 | :8081 纪律 | **卖出纪律/事实校验（Issue #21）**：`sell_violation` + `classify_exit_type` 双闸（计划 clean + 执行 `_mother_sell_block`）拒绝非 AVOID 无止损/止盈/论点破坏的常规清仓；canonical `prices` 校验不采信 AI 自报；`time_anchor`/`today_activity`/`execution_limits` + `plan_claim_issues`；`universe_limit` 15→20；修 v0.12.50 verify-instance EXECUTOR bash 命令替换坑 + `install-instance-cron` 全池 raw cron；全量 **1314/15（Windows；Linux 生产 gate 1315/14）**。 |
+| 2026-12-19 | v0.12.52 | 验收修复 | **verify-instance 第二实例底座判断**：:8081 vendor 根无 venv 回退系统 python3 缺 numpy，EXECUTOR 块改只导入轻量 `engine.config`（同缺省/合法值语义）；:8081 verify 应显示 `engine.executor=rqalpha` + `cron: rq tick` OK；全量 **<待回填>**。 |

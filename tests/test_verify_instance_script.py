@@ -20,7 +20,11 @@ def test_verify_instance_requires_rq_tick_for_rqalpha():
 
 
 def test_verify_instance_executor_block_runs_in_bash(tmp_path):
-    """EXECUTOR 判断块必须真能在 bash 命令替换里跑出 rqalpha/legacy（防 heredoc 解析坑）。"""
+    """EXECUTOR 判断块必须真能在 bash 命令替换里跑出 rqalpha/legacy（防 heredoc 解析坑）。
+
+    只导入 `engine.config`（不经过 rq_engine/__init__.py 的 numpy 依赖）：
+    :8081 vendor 根没有 venv，verify-instance 会落到系统 python3。
+    """
     import os
     import shutil
     import subprocess
