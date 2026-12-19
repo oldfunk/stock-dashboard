@@ -1182,6 +1182,31 @@ def test_agent_plan_backfills_price_from_last_close(monkeypatch, tmp_path):
     assert act["price_source"] == "last_close"
 
 
+def test_plan_context_includes_time_anchor_and_today_activity(monkeypatch, tmp_path):
+    """Issue #21：计划生成提示必须带日期锚点与当日真实成交事实（防“今日已买入/额度”臆测）。"""
+    import json
+
+    from paper_trading.llm import provider as prov
+
+    seen: dict = {}
+
+    def fake(cfg, messages, system=""):
+        seen["prompt"] = messages[0]["content"]
+        seen["system"] = system
+        return json.dumps({"actions": [], "summary": "计划"})
+
+    monkeypatch.setattr(prov, "chat", fake)
+    b = _bridge(str(tmp_path), _fresh_bars())
+    t = AgentTrader(b, AgentConfig(picks_enabled=False))
+    r = t.run(["600519"], plan_only=True)
+    assert r["ok"], r
+    assert '"time_anchor"' in seen["prompt"]
+    assert '"today_activity"' in seen["prompt"]
+    assert '"buy_fills": 0' in seen["prompt"]
+    assert "时间与额度口径" in seen["system"]
+    assert "不得编造已用额度" in seen["system"]
+
+
 def test_execute_plan_covers_plan_only_symbol_and_applies_cap(monkeypatch, tmp_path):
     """计划新增标的必须在执行上下文补价；否则 0 价会绕过单笔金额上限。"""
     b = _bridge(str(tmp_path),

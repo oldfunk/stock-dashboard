@@ -2945,11 +2945,40 @@ T9/T10 结果裁决与 M1 门禁签核（§5.1 不绿不合）、P0 事故响应
     002648 各 100）→ rqalpha 1m 会话 2026-12-18 09:31 卖 002215 100 成交
     6.70、费 5.3417（佣 5/印 0.335/过户 0.0067）、fills=1/rejects=0 →
     `post_session` 落单 16、现金 94,646.63、持仓只剩 002648 100，逐笔一致；
-    `rq tick` 空队列返回 idle 并写心跳；
-  - 生产切换：备份账本 → 写入 `paper_trading/engine.local.yaml`
-    （`executor: rqalpha`）→ crontab 增加 :8081 专属
-    `rq tick`（rq-engine venv，日志 `rq_tick.log`，state 在 vendor `var/`）→
-    vendor v0.12.50 + 重启服务；
-  - 验收：:8081 verify-instance expect 0.12.50 PASS（含 rq tick cron 检查）、
-    executor=rqalpha、m3 daily-check red=0、ops check red=[]、rq tick 首跳/心跳
-    正常；不放宽任何风控/数据闸。
+    `rq tick` 空队列返回 idle 并写心跳（vendor 0.12.50 代码复跑一致）；
+  - 生产切换：备份账本（`paper_account.20261219T174331.db`）→ 写入
+    `paper_trading/engine.local.yaml`（`executor: rqalpha`）→ crontab 增加
+    :8081 专属 `rq tick`（rq-engine venv，日志 `rq_tick.log`，state 在 vendor
+    `var/`）→ vendor v0.12.50（母仓 `043b180`）→ 重启服务；
+  - 迁移发现数据供给缺口：:8081 原 raw 只采持仓 ⇒ 切 rqalpha 后 m3 `raw_gate`
+    报红（config 池 10/10 落后 15 交易日）；回填全 `stock_pool` 41 只 raw
+    （3608 行）+ crontab 08:40/15:40/20:40 全池 `data fetch-raw`；复核
+    `raw_gate` 绿、m3 daily-check **red=0**（warn=周末 plan_chain/heartbeat）、
+    `ops check` red=[]/warn=[]；
+  - 验收：:8080 release-gate **GO**（1307/14）、verify PASS；:8081 vendor gate
+    母 **1734** / vendor **1307**、verify PASS（注：v0.12.50 EXECUTOR 命令替换
+    bug 使 verify 的 executor 检查 WARN，v0.12.51 修复）；executor=rqalpha、
+    rq tick 首跳 idle 写心跳、备份齐全；不放宽任何风控/数据闸。
+
+- [x] **T213 :8081 卖出纪律/计划事实校验 + verify-instance 底座修复（Issue #21，v0.12.51）**：
+  - 修复 v0.12.50 verify-instance 的 EXECUTOR bash 命令替换 heredoc 运行时
+    语法错误（executor 读成空、rq tick cron 检查降级 WARN）：改 `python -c`
+    + `EXECUTOR_BEGIN/END` 标记，新增 Linux bash 功能回归测试；
+  - 卖出纪律：`mother_strategy.sell_violation`/`classify_exit_type` 统一推断；
+    非 AVOID 常规卖出必须有止损/止盈/论点破坏证据（母子盾价位反向时拒绝
+    假止损/假止盈），AVOID/保护性离场放行；计划整备 `clean_mother_actions`
+    + 执行层 `_mother_sell_block` 双闸；plan #36 式 BUY 下 `mother_avoid`
+    清仓直接拒绝；`clean_mother_actions(... prices=canonical)` 不采信 AI
+    自报价格，缺 canonical 价 fail-closed；
+  - 计划日期/额度事实：`time_anchor`/`today_activity`/`execution_limits`
+    进 context + 系统提示（今日只指生成日、卖出不占买入额度）；新增
+    `plan_claim_issues` 标出“今日已买入/已用 N 笔额度”与当日 0 笔实际买入
+    不符的断言并写入 summary_meta；MOTHER_RULES/价值手册同步；
+  - 计划池对齐：`mother_scheme.universe_limit` 15→20（对齐母
+    `selected_for_ai=20`，避免漏 rank18/20 BUY）；生产 :8081 agent cron
+    `--pool-limit` 同步 20；
+  - 边界不变：不新增 MOS/护城河/质量/最短持有期/固定周频等投资否决；
+  - 全量 **1314 passed / 15 skipped（Windows；Linux 生产 gate 1315/14）**；
+    `install-instance-cron.sh` 增全池 raw cron（`RAW_TICK=1`；v0.12.50 迁移
+    发现 raw_gate 红）；发布 v0.12.51（tag `<待回填>`）；:8080/:8081
+    release-gate/vendor/verify 证据 **<待回填>**。

@@ -380,6 +380,45 @@ def plan_summary_issues(summary: str, actions: list[dict]) -> list[str]:
     return issues
 
 
+_QUOTA_CLAIM_RE = re.compile(
+    r"(?:已用|用了|占用|使用).{0,8}(?:买入|下单|交易)?.{0,4}额度"
+    r"|已用\s*\d+\s*笔"
+    r"|单日.{0,6}(?:上限|额度).{0,8}(?:已满|用满|用完|已用)"
+    r"|(?:今日|今天|当日).{0,6}(?:已买入|已买|已成交)")
+
+
+def plan_claim_issues(summary: str, actions: list[dict], *,
+                      buys_today: int = 0) -> list[str]:
+    """计划阶段事实校验：拒绝与当日成交事实不符的“已用额度/今日已买入”断言。
+
+    2026-12-19 母侧 Issue #21：plan #35/#36 以“今日已用1笔买入额度”为由
+    不买/清仓（当日实际 0 笔买入成交）；plan #38/#39 把昨日买入说成“今日”。
+    这里只标事实不符（供审计/面板/日志），动作层面的清仓由 sell_violation
+    拦截；不静默改动作。"""
+    issues: list[str] = []
+    seen: set[str] = set()
+    texts: list[tuple[str, str]] = [("summary", str(summary or ""))]
+    for a in actions or []:
+        if isinstance(a, dict):
+            who = f"{a.get('symbol') or '?'}:{a.get('action') or '?'}"
+            texts.append((who, str(a.get("reason") or "")))
+    for who, text in texts:
+        if not text or not _QUOTA_CLAIM_RE.search(text):
+            continue
+        m = re.search(r"已用\s*(\d+)\s*笔", text)
+        if buys_today <= 0:
+            msg = f"{who} 声称已用买入额度/今日已买入，但当日实际买入成交 0 笔"
+        elif m and int(m.group(1)) != buys_today:
+            msg = (f"{who} 声称已用 {m.group(1)} 笔买入额度，但当日实际"
+                   f"买入成交 {buys_today} 笔")
+        else:
+            continue
+        if msg not in seen:
+            seen.add(msg)
+            issues.append(msg)
+    return issues
+
+
 def deterministic_plan_summary(actions: list[dict]) -> str:
     """计划阶段摘要兜底：只写 actions 里真实存在的买卖，绝不写 hold。"""
     parts = []
@@ -647,28 +686,9 @@ class AgentTrader:
     @staticmethod
     def _sell_exit_type(a: dict, px: float, risk_stop: Optional[float]) -> str:
         """卖出类型：优先 AI 显式字段；缺省按止损价/理由保守推断。"""
-        kind = str(a.get("exit_type") or "").strip().lower()
-        aliases = {
-            "止损": "stop_loss", "止盈": "take_profit", "放飞": "take_profit",
-            "论点破坏": "thesis_break", "基本面破坏": "thesis_break",
-            "时间止损": "time_stop", "换股": "rebalance", "调仓": "rebalance",
-            "清仓": "rebalance", "母策略": "mother_avoid",
-        }
-        kind = aliases.get(kind, kind)
-        if kind:
-            return kind
-        r = str(a.get("reason") or "")
-        if "AVOID" in r or ("母策略" in r and "离场" in r):
-            return "mother_avoid"
-        if risk_stop is not None and px > 0 and px <= float(risk_stop):
-            return "stop_loss"
-        if "止损" in r:
-            return "stop_loss"
-        if "止盈" in r or "放飞" in r:
-            return "take_profit"
-        if "论点" in r or "基本面" in r or "逻辑" in r:
-            return "thesis_break"
-        return "rebalance"
+        from paper_trading.agent.mother_strategy import classify_exit_type
+
+        return classify_exit_type(a, px, risk_stop)
 
     def _alloc_snapshot(self, nav_total: float) -> dict:
         from paper_trading.strategy.allocation import allocations_payload
@@ -779,6 +799,17 @@ class AgentTrader:
         refs, asof = self._mother_refs()
         return buy_violation(sym, price, refs, asof=asof,
                              today=datetime.now().date().isoformat())
+
+    def _mother_sell_block(self, sym: str, price: float, exit_type: str) -> Optional[str]:
+        """卖出闸门：母策略视角下不合规就返回原因（非母方案恒 None）。"""
+        if not self._is_mother():
+            return None
+        from paper_trading.agent.mother_strategy import sell_violation
+
+        refs, asof = self._mother_refs()
+        return sell_violation(
+            sym, price, refs, exit_type=exit_type, asof=asof,
+            today=datetime.now().date().isoformat())
 
     def _mother_avoid_sells(self, *, positions: dict, actions: list) -> list[dict]:
         """母方案：持仓 signal=AVOID 且动作里没有卖出的，补一条全量卖出。
@@ -1348,6 +1379,56 @@ class AgentTrader:
         ref_txt = self._ref_text(all_bars, symbols)
         ctx = b.llm_context(max_ops=10, max_nav=3, closes_n=10, symbols=symbols)
         ctx = self._apply_health_policy(ctx)
+        # 2026-12-19 Issue #21：让模型看到明确的日期锚点与当日真实成交/额度事实，
+        # 不再把昨日买入说成“今日已买入”，也不臆测“已用买入额度”。
+        today_iso = base_now.date().isoformat()
+        fills_today: list[dict] = []
+        orders_today: list[dict] = []
+        try:
+            for f in b.broker.get_fill_history(limit=100):
+                if str(f.get("timestamp") or "")[:10] == today_iso:
+                    fills_today.append(f)
+            for o in b.broker.get_order_history(limit=50):
+                if str(o.get("created_at") or o.get("filled_at") or "")[:10] == today_iso:
+                    orders_today.append(o)
+        except Exception:                  # noqa: BLE001 - 历史读失败按空，防阻断
+            fills_today, orders_today = [], []
+        buys_today = [f for f in fills_today
+                      if int(f.get("direction") or 0) == 1]
+        sells_today = [f for f in fills_today
+                       if int(f.get("direction") or 0) == -1]
+
+        def _sym6(x) -> str:
+            t = str(x or "").strip()
+            return t[:6].zfill(6) if t[:6].isdigit() else t
+
+        ctx["time_anchor"] = {
+            "today": today_iso,
+            "generated_at": base_now.isoformat(timespec="seconds"),
+            "data_asof": asof,
+            "plan_date": plan_date,
+            "note": ("理由里的‘今日/今天’只指 today（生成日）；plan_date 是"
+                     "计划执行日；不得把历史成交说成今日成交。"),
+        }
+        ctx["today_activity"] = {
+            "date": today_iso,
+            "buy_fills": len(buys_today),
+            "sell_fills": len(sells_today),
+            "buy_fill_symbols": sorted({_sym6(f.get("symbol")) for f in buys_today}),
+            "sell_fill_symbols": sorted({_sym6(f.get("symbol")) for f in sells_today}),
+            "orders_today": [
+                {"symbol": _sym6(o.get("symbol")), "direction": o.get("direction"),
+                 "status": o.get("status"),
+                 "time": o.get("created_at") or o.get("filled_at")}
+                for o in orders_today[-20:]],
+            "note": ("真实成交/委托事实；无记录就是 0，禁止臆测‘已用买入额度/"
+                     "单日上限已满’。"),
+        }
+        ctx["execution_limits"] = {
+            "max_orders_per_run": int(self.cfg.max_orders_per_run),
+            "max_order_value": int(self._prompt_order_cap(symbols)),
+            "note": ("单轮买入额度以本字段为准；卖出/清仓不占买入额度。"),
+        }
         prompt = USER_TMPL.format(
             pool="、".join(symbols),
             max_orders=self.cfg.max_orders_per_run,
@@ -1365,7 +1446,14 @@ class AgentTrader:
             min_ticket=int(self._engine_min_ticket()))
             + f"\n注意：当前为休盘，最新定稿数据截至 {asof}；"
               f"候选池当日覆盖 {fresh['fresh']}/{fresh['total']}。"
-              "你的决策将在下一个开盘执行。")
+              "你的决策将在下一个开盘执行。"
+              f"\n时间与额度口径：生成日 today={today_iso}，数据定稿日 asof={asof}，"
+              f"计划执行日 plan_date={plan_date}。理由/摘要里的“今日/今天”只能指"
+              f"生成日 {today_iso}；历史成交不得说成今日成交。"
+              f"当日实际成交：买入 {len(buys_today)} 笔 / 卖出 {len(sells_today)} 笔；"
+              f"单轮买入上限 max_orders_per_run={self.cfg.max_orders_per_run}"
+              "（卖出/清仓不占买入额度）。不得编造已用额度/笔数上限；"
+              "母信号 BUY 且现价在区间内不得用额度/主观理由卖出或跳过。")
         if getattr(self.cfg, "rebalance_enabled", False):
             if self._is_rebalance_day(plan_date):
                 system += (f"\n调仓节奏：计划执行日 {plan_date} 是本周调仓日"
@@ -1444,7 +1532,8 @@ class AgentTrader:
             actions, actions_rejected, forced = clean_mother_actions(
                 actions, refs, asof=ref_asof,
                 today=base_now.date().isoformat(), available=available,
-                max_orders=int(self.cfg.max_orders_per_run))
+                max_orders=int(self.cfg.max_orders_per_run),
+                prices=plan_prices)
             if forced:
                 summary = (summary + "；母策略 AVOID 强制卖出：" + "、".join(forced))[:200]
             if actions_rejected:
@@ -1476,12 +1565,20 @@ class AgentTrader:
         # 计划阶段摘要一致性（issue #11 同类）：摘要说买/卖的代码必须真有
         # 同方向 action；否则用确定性摘要，避免“摘要说买、执行却 hold”。
         _pissues = plan_summary_issues(summary, actions)
-        _summary_meta = {"source": "llm", "issues": [], "original": summary[:200]}
+        _cissues = plan_claim_issues(summary, actions, buys_today=len(buys_today))
+        _summary_meta = {"source": "llm", "issues": [],
+                         "claim_issues": _cissues, "original": summary[:200],
+                         "today_activity": ctx.get("today_activity")}
         if _pissues:
             logger.warning("AI plan summary mismatch，降级确定性摘要：%s", _pissues)
             summary = deterministic_plan_summary(actions)
             _summary_meta = {"source": "deterministic", "issues": _pissues,
-                             "original": _summary_meta["original"]}
+                             "claim_issues": _cissues,
+                             "original": _summary_meta["original"],
+                             "today_activity": ctx.get("today_activity")}
+        if _cissues:
+            logger.warning("AI plan 事实断言不符：%s", _cissues)
+            summary = (summary + "；事实校验：" + _cissues[0][:70])[:200]
         # 计划是给"下一个交易日开盘"用的；plan_date 已在问模型前算好。
         pid = b.broker.save_plan(plan_date, symbols,
                                  {"actions": actions, "summary": summary,
@@ -2084,6 +2181,11 @@ class AgentTrader:
                 rec["status"] = "拒绝：不在股票池"
             elif act == "sell" and sym not in allow_sell:
                 rec["status"] = "拒绝：无可卖持仓"
+            elif act == "sell" and (
+                    why_sell := self._mother_sell_block(sym, px, exit_type)):
+                # 母策略卖出纪律（Issue #21）：非 AVOID 且无止损/止盈/论点破坏
+                # 证据时，拒绝常规清仓/减仓（如 plan #36 以“已用买入额度”清仓）。
+                rec["status"] = f"拒绝：{why_sell}"
             elif (act == "sell" and cadence_on and not rebalance
                   and exit_type not in _EARLY_EXIT_TYPES):
                 rec["status"] = ("拒绝：非周频调仓日只允许止损/止盈/论点破坏"

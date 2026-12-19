@@ -64,9 +64,23 @@
 ## 4. 验证与发布结果
 
 - 本地全量：**1307 passed / 14 skipped**；
-- :8080 release-gate：<待回填>；verify-instance（expect 0.12.50）：<待回填>；
-- :8081 按 tag 干净 vendor（母仓 <待回填>）：母 gate <待回填>、vendor <待回填>；
-  verify-instance（expect 0.12.50）：<待回填>；`m3 daily-check` red=0、`ops check`
-  red=[]、`rq tick` 定时/executor 读数 rqalpha；
+- 本地全量：**1307 passed / 14 skipped**（4 分 20 秒）；
+- :8080 release-gate：**GO**（repo hygiene PASS、**1307 passed / 14 skipped**、
+  ops check PASS（red=[]、warn=`qfq`）、data contract/raw-coverage/qfq-check PASS、
+  m3 daily-check red=0、面板五接口 200）；verify-instance（expect 0.12.50）：
+  **PASS**（注：v0.12.50 的 EXECUTOR 判断块 bash 命令替换 bug 使 executor 检查
+  降级 WARN，v0.12.51 修复）；ops check red=[]、warn=`qfq`；
+- :8081 按 tag 干净 vendor（母仓 `043b180`，subtree `21b3be3` / vendor squash
+  `7562d62`）：母 gate **1734 passed**（下限 1734）、vendor **1307 passed /
+  14 skipped**（下限 1307）；verify-instance（expect 0.12.50）：**PASS**
+  （同上 executor 检查 WARN，v0.12.51 修复；`/api/health healthy=true`、三接口 200）；
+  生产 :8081 切 rqalpha 后手工复核 `executor=rqalpha`、crontab 含 :8081 专属
+  `rq tick`、首次 `rq tick` 返回 idle 并写心跳；
+- 迁移中发现并修复数据供给缺口：:8081 原 `fetch_mother_raw.sh` 只采持仓 raw，
+  切 rqalpha 后 `m3 daily-check` 的 `raw_gate` 报红（config 池 10/10 只落后 15 个
+  交易日）；已用 vendor CLI `data fetch-raw` 回填全 `stock_pool` 41 只（写入
+  3608 行），并加 crontab 08:40/15:40/20:40 全池 raw 拉取；复核 `m3 daily-check`
+  **red=0**、warn 2（周末 `plan_chain`/`heartbeat` 非交易时段，属已知口径）、
+  `raw_gate` 绿（10 只全部新鲜且逐日台账完整）、`ops check` **red=[] / warn=[]**；
 - 迁移后生产状态：:8081 `engine.local.yaml executor=rqalpha`、crontab 含本实例
-  `rq tick`、`rq_intents` 表可用、心跳/备份正常；:8080 继续 rqalpha。
+  `rq tick` 与全池 raw 拉取、`rq_intents` 表可用、心跳/备份正常；:8080 继续 rqalpha。

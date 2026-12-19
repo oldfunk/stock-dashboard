@@ -13,10 +13,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.12.50**（2026-12-19；L1 收口 + :8081 rqalpha 迁移 + daily-check 降噪/行情源空窗） |
-| 测试 | **1307 passed / 14 skipped** |
-| 独立版 | `:8080` active，v0.12.50（:8080 自主 / :8081 母方向+数据质量闸，均 rqalpha 执行） |
-| 母项目 | `:8081` 按 tag vendor v0.12.50（:8081 executor=rqalpha + 本实例 rq tick cron） |
+| 版本 | **v0.12.51**（2026-12-19；:8081 卖出纪律/计划事实校验 Issue #21 + verify-instance 底座修复） |
+| 测试 | **1314 passed / 15 skipped（Windows；Linux 生产 gate 1315/14）** |
+| 独立版 | `:8080` active，v0.12.51（:8080 自主 / :8081 母方向+数据质量闸，均 rqalpha 执行） |
+| 母项目 | `:8081` 按 tag vendor v0.12.51（:8081 executor=rqalpha + 本实例 rq tick cron；cron pool-limit 20） |
 | 发布门禁 | `deploy/release-gate.sh` 可 GO/NO-GO |
 | 当前缺口 | G2-4 需 1–2 周影子数据后拍板；G3 归因/风格暴露未做；issue #3 加固未做 |
 

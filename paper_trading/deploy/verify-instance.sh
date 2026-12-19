@@ -87,8 +87,9 @@ fi
 
 # 3b) 当前执行底座（rqalpha 默认；legacy 只能显式回滚）
 EXECUTOR=""
+# EXECUTOR_BEGIN
 if [ -n "${PY:-}" ]; then
-    EXECUTOR=$(cd "$ROOT" && "$PY" - "$ROOT/config.yaml" <<'PY' 2>/dev/null || true
+    EXECUTOR=$(cd "$ROOT" && "$PY" -c '
 import sys
 from paper_trading.engine.config import load_engine_config
 from paper_trading.integration.rq_engine.ledger import executor_from_config
@@ -96,10 +97,10 @@ try:
     print(executor_from_config(load_engine_config(sys.argv[1])))
 except Exception:
     print("unknown")
-PY
-)
+' "$ROOT/config.yaml" 2>/dev/null || true)
     [ -n "$EXECUTOR" ] && echo "[INFO] engine.executor=$EXECUTOR"
 fi
+# EXECUTOR_END
 
 # 3) cron（只匹配任务特征，不绑定具体路径；rq tick 必须指向本实例根目录）
 if command -v crontab >/dev/null 2>&1; then

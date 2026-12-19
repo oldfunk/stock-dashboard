@@ -29,3 +29,4 @@ def test_mother_scheme_uses_value_playbook(monkeypatch):
     assert m.rules == MOTHER_VALUE_RULES
     assert "价值投资执行手册" in m.rules
     assert m.universe_source == "screening"
+    assert m.universe_limit == 20        # 对齐母项目 selected_for_ai=20，避免漏 rank18/20 BUY

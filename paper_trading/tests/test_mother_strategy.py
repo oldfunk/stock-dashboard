@@ -349,7 +349,7 @@ def test_clean_plan_orders_sells_before_buys_even_if_llm_lists_buy_first():
 
 
 def test_execute_actions_wires_mother_gate_and_avoid_sell():
-    """源码级钉接线：买入闸门与 AVOID 补卖必须在 _execute_actions 里。
+    """源码级钉接线：买入闸门、卖出纪律与 AVOID 补卖必须在 _execute_actions 里。
 
     纯函数用例无法发现"接线被删"——这正是 11-19 复审抓到的自证缺口。
     """
@@ -359,4 +359,87 @@ def test_execute_actions_wires_mother_gate_and_avoid_sell():
 
     src = inspect.getsource(AgentTrader._execute_actions)
     assert "_mother_block(sym, px)" in src
+    assert "_mother_sell_block(sym, px, exit_type)" in src
     assert "_mother_avoid_sells(" in src
+
+
+# ── 卖出纪律（Issue #21：BUY/区间内臆测额度清仓必须拒绝） ────────────────
+
+from paper_trading.agent.mother_strategy import classify_exit_type, sell_violation  # noqa: E402
+
+BUY_REF = {"002215": {
+    "signal": "BUY", "buy_zone": "5.50-7.00元", "stop_loss": "4.18元",
+    "target_price": "7.78", "take_profit": "7.78", "ai_failed": False,
+}}
+
+
+def test_sell_violation_rejects_regular_clear_on_buy_signal():
+    why = sell_violation("002215", 6.79, BUY_REF, exit_type="mother_avoid",
+                         asof="2026-12-15", today="2026-12-16")
+    assert why and "BUY" in why and "非 AVOID" in why
+    assert sell_violation("002215", 6.79, BUY_REF, exit_type="rebalance") is not None
+
+
+def test_sell_violation_allows_protective_exits_and_avoid():
+    assert sell_violation("002215", 4.10, BUY_REF, exit_type="stop_loss") is None
+    assert "止损未触发" in sell_violation(
+        "002215", 6.79, BUY_REF, exit_type="stop_loss")
+    assert sell_violation("002215", 7.80, BUY_REF, exit_type="take_profit") is None
+    assert "止盈未触发" in sell_violation(
+        "002215", 6.00, BUY_REF, exit_type="take_profit")
+    assert sell_violation("002215", 6.79, BUY_REF, exit_type="thesis_break") is None
+    assert sell_violation("002192", 6.00, REFS, exit_type="mother_avoid") is None
+
+
+def test_clean_plan_rejects_quota_clear_keeps_hold():
+    refs = {"002215": {**BUY_REF["002215"], "buy_zone": "5.50-7.00元"}}
+    actions = [
+        {"action": "sell", "symbol": "002215", "volume": 100, "price": 6.79,
+         "exit_type": "mother_avoid",
+         "reason": "母信号BUY且现价在区间内，但今日已用1笔买入额度，选择清仓离场"},
+        {"action": "hold", "symbol": "002215", "volume": 0, "reason": "持有"},
+    ]
+    clean, rejected, forced = clean_mother_actions(
+        actions, refs, asof="2026-12-15", today="2026-12-16",
+        available={"002215": 100}, prices={"002215": 6.79})
+    assert forced == []
+    assert all(a["action"] != "sell" for a in clean)
+    assert len(rejected) == 1 and "母策略信号=BUY" in rejected[0]["reject_reason"]
+
+
+def test_clean_plan_uses_canonical_price_not_llm_self_report():
+    refs = {"002648": {"signal": "BUY", "buy_zone": "25-30",
+                       "stop_loss": "23", "target_price": "", "ai_failed": False}}
+    a = {"action": "buy", "symbol": "002648", "volume": 100, "price": 24.21}
+    clean, rejected, _ = clean_mother_actions(
+        [a], refs, asof="2026-12-11", today="2026-12-14",
+        prices={"002648": 25.82})
+    assert len(clean) == 1 and rejected == []
+    a2 = {"action": "buy", "symbol": "002648", "volume": 100, "price": 26.0}
+    clean2, rejected2, _ = clean_mother_actions(
+        [a2], refs, asof="2026-12-11", today="2026-12-14",
+        prices={"002648": 31.0})
+    assert clean2 == [] and "不在母策略买入区间" in rejected2[0]["reject_reason"]
+    clean3, rejected3, _ = clean_mother_actions(
+        [a2], refs, asof="2026-12-11", today="2026-12-14", prices={})
+    assert clean3 == [] and "无有效价格" in rejected3[0]["reject_reason"]
+
+
+def test_mother_sell_block_helper_and_wiring():
+    t = AgentTrader.__new__(AgentTrader)
+    t.bridge = SimpleNamespace(scheme=SimpleNamespace(source="mother"))
+    t._mother_refs = lambda: (BUY_REF, date.today().isoformat())
+    why = t._mother_sell_block("002215", 6.79, "mother_avoid")
+    assert why and "BUY" in why
+    assert classify_exit_type({"exit_type": "清仓"}, 6.79) == "rebalance"
+
+
+def test_plan_claim_issues_flags_quota_and_today_claims():
+    from paper_trading.agent.loop import plan_claim_issues
+
+    acts = [{"action": "sell", "symbol": "002215",
+             "reason": "今日已用1笔买入额度，清仓离场"}]
+    issues = plan_claim_issues("今日已买入 002215 100股", acts, buys_today=0)
+    assert len(issues) == 2
+    assert all("0 笔" in x for x in issues)
+    assert plan_claim_issues("正常持有", [], buys_today=0) == []

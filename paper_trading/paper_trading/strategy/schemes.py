@@ -89,7 +89,7 @@ def mother_scheme() -> Scheme | None:
     return Scheme(
         name=MOTHER_ID, title="Stock Dashboard 价值",
         desc="Stock Dashboard 价值投资理念：选股范围、买卖区间与止损/目标取自 Stock Dashboard 最新筛选与 AI 分析；子项目持续追踪母分析并执行，不额外加自己的投资否决条件",
-        available=True, source=MOTHER_ID, universe_source="screening", universe_limit=15,
+        available=True, source=MOTHER_ID, universe_source="screening", universe_limit=20,
         signal={"short_window": 20, "long_window": 60,
                 "buy_volume": 100, "sell_volume": 100},
         sizing={"max_orders_per_run": 2, "max_order_value": 15000.0},
