@@ -16,8 +16,8 @@ def test_rank_features_within_run_and_missing():
          "gross_margin": 30, "net_margin": 8, "debt_ratio": None},
     ]
     h._rank_features(rows)
-    assert rows[0]["_rank_ep"] == 0.0  # 1/10 > 1/20
-    assert rows[1]["_rank_ep"] == 1.0
+    assert rows[0]["_rank_ep"] == 1.0  # 1/10 > 1/20
+    assert rows[1]["_rank_ep"] == 0.0
     assert rows[2]["_rank_ep"] is None
     assert rows[0]["_rank_roe"] == 0.0
     assert rows[1]["_rank_roe"] == 1.0
@@ -45,19 +45,24 @@ def test_fit_recovers_bucket_effects():
 
 
 def test_fit_with_rank_control_runs():
+    import random
+    rnd = random.Random(42)
     rows = []
-    for i in range(40):
+    for i in range(48):
         day = ("2026-01-05", "2026-02-02", "2026-03-02")[i % 3]
         rows.append({
             "run_date": day, "sector": "A" if i % 2 else "B",
-            "score": (60, 75, 85, 95)[i % 4], "market_cap": 100 + i,
-            "pe": 10 + (i % 7), "pb": 1 + (i % 3) * 0.2,
-            "roe": 5 + i % 10, "gross_margin": 20 + i % 10,
-            "net_margin": 5 + i % 5, "debt_ratio": 30 + i % 20,
-            "excess_20": 0.01 * (i % 5),
+            "score": (60, 75, 85, 95)[i % 4],
+            "market_cap": 100 + rnd.random() * 500,
+            "pe": 8 + rnd.random() * 30, "pb": 0.8 + rnd.random() * 4,
+            "roe": -5 + rnd.random() * 30,
+            "gross_margin": 10 + rnd.random() * 50,
+            "net_margin": -5 + rnd.random() * 30,
+            "debt_ratio": 15 + rnd.random() * 60,
+            "excess_20": rnd.gauss(0, 0.05),
         })
     rows = h._rank_features(rows)
     fit = h._fit(rows, 20, ["ep", "bp", "roe", "gross", "net", "low_debt"])
     assert fit is not None
-    assert fit["n"] == 40
+    assert fit["n"] == 48
     assert math.isfinite(fit["bucket_coef"].get("80-90", 0.0))
