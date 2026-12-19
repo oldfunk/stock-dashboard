@@ -5,12 +5,14 @@
 没进上下文**（`screening_detail()` 的 SELECT 里没有这一列）。实测 2026-11-19 的
 计划买入 601899：母分析 **HOLD**、买入区间 **8-12**、现价 **23.88**——策略被绕开。
 
-本模块只做两件事：
+本模块做三件事：
 
 1. 把母筛选行里的 `ai_trade_strategy` 变成可读的参考文本（进 prompt）；
-2. 给出**买入**的 fail-closed 判据（代码闸门，不靠模型自觉）。
-
-卖出不在这里拦：止损/减仓是降风险动作，仍由风控与论点条件管。
+2. 给出**买入**的 fail-closed 判据（代码闸门，不靠模型自觉）；
+3. 给出**卖出**的母策略纪律：非 AVOID 时常规清仓/减仓必须带止损/止盈/
+   论点破坏证据，禁止用“已用买入额度/笔数上限”等主观理由清仓
+   （2026-12-19 母侧 Issue #21：plan #36 在母信号 BUY/区间内清仓 002215，
+   次日又买回；保护性止损/止盈/论点破坏/AVOID 强制离场不拦）。
 """
 from __future__ import annotations
 
@@ -220,18 +222,121 @@ def ref_text(refs: dict[str, dict], symbols: list[str]) -> str:
     return "\n".join(lines)
 
 
+_EXIT_ALIASES = {
+    "止损": "stop_loss", "止盈": "take_profit", "放飞": "take_profit",
+    "论点破坏": "thesis_break", "基本面破坏": "thesis_break",
+    "时间止损": "time_stop", "换股": "rebalance", "调仓": "rebalance",
+    "清仓": "rebalance", "母策略": "mother_avoid",
+}
+
+
+def classify_exit_type(a: dict, px: float = 0.0,
+                       risk_stop: Optional[float] = None) -> str:
+    """卖出类型归一：优先显式 exit_type；缺省按止损价/理由保守推断。
+
+    计划整备（clean_mother_actions）与执行层（AgentTrader._execute_actions）
+    共用同一实现，避免两处推断漂移。
+    """
+    kind = str((a or {}).get("exit_type") or "").strip().lower()
+    kind = _EXIT_ALIASES.get(kind, kind)
+    if kind:
+        return kind
+    r = str((a or {}).get("reason") or "")
+    if "AVOID" in r or ("母策略" in r and "离场" in r):
+        return "mother_avoid"
+    if risk_stop is not None and px > 0 and px <= float(risk_stop):
+        return "stop_loss"
+    if "止损" in r:
+        return "stop_loss"
+    if "止盈" in r or "放飞" in r:
+        return "take_profit"
+    if "论点" in r or "基本面" in r or "逻辑" in r:
+        return "thesis_break"
+    return "rebalance"
+
+
+def _price_levels(text: Any) -> list[float]:
+    """从止损/目标文本里抽取正数价格（如“跌破15元”→[15]，“18-20”→[18,20]）。"""
+    out = []
+    for m in re.findall(r"\d+(?:\.\d+)?", str(text or "")):
+        try:
+            v = float(m)
+        except ValueError:
+            continue
+        if v > 0:
+            out.append(v)
+    return out
+
+
+def sell_violation(code: str, price: float, refs: dict[str, dict], *,
+                   exit_type: Optional[str] = None,
+                   asof: Optional[str] = None,
+                   today: Optional[str] = None,
+                   max_age_days: int = 3) -> Optional[str]:
+    """母策略视角下这笔卖出是否合规；违规返回原因，放行返回 None。
+
+    规则（Issue #21）：
+    - 保护性离场放行：`stop_loss` / `take_profit` / `thesis_break`（只在
+      母策略给出明确价位且现价明显不满足时拒绝，防“假止损/假止盈”）；
+    - 母信号=AVOID：放行（含代码层强制离场）；
+    - 其余（BUY/HOLD/分析缺失/过期/未知）的常规卖出/清仓/调仓一律拒绝；
+      消息写清信号与 exit_type，便于审计归因。
+    """
+    r = (refs or {}).get(str(code).zfill(6))
+    et = str(exit_type or "").strip().lower()
+    et = _EXIT_ALIASES.get(et, et)
+    if et == "thesis_break":
+        return None
+    if et in ("stop_loss", "take_profit"):
+        if not r or r.get("ai_failed"):
+            return None                    # 无母分析不拦保护性离场
+        if et == "stop_loss":
+            lv = _price_levels(r.get("stop_loss"))
+            if lv and price and price > 0 and price > max(lv) * 1.01:
+                return (f"止损未触发（现价 {price:.2f} > 母策略止损 "
+                        f"{max(lv):.2f}）")
+            return None
+        lv = (_price_levels(r.get("take_profit"))
+              or _price_levels(r.get("target_price")))
+        if lv and price and price > 0 and price < min(lv) * 0.99:
+            return (f"止盈未触发（现价 {price:.2f} < 母策略目标 "
+                    f"{min(lv):.2f}）")
+        return None
+    if not r or r.get("ai_failed") or not str(r.get("signal") or "").strip():
+        return "母策略无可用分析：非止损/止盈/论点破坏卖出无依据"
+    sig = str(r.get("signal") or "").upper()
+    if sig == "AVOID":
+        return None
+    if asof and today:
+        try:
+            age = (date.fromisoformat(str(today)[:10])
+                   - date.fromisoformat(str(asof)[:10])).days
+            if age > int(max_age_days):
+                return (f"母策略分析过期（asof={str(asof)[:10]}，{age} 天前）："
+                        "非止损/止盈/论点破坏卖出无依据")
+        except ValueError:
+            pass
+    return (f"母策略信号={sig}：非 AVOID 且无止损/止盈/论点破坏证据，"
+            f"禁止常规卖出/清仓（exit_type={et or '未填'}）")
+
+
 def clean_mother_actions(actions: list, refs: dict[str, dict], *,
                          asof: Optional[str] = None,
                          today: Optional[str] = None,
                          available: Optional[dict[str, int]] = None,
                          max_orders: Optional[int] = None,
+                         prices: Optional[dict[str, float]] = None,
                          ) -> tuple[list, list, list]:
-    """母方案的计划整备：过滤违规买入、把 AVOID 持仓的 hold 换成卖出。
+    """母方案的计划整备：过滤违规买入/卖出、把 AVOID 持仓的 hold 换成卖出。
 
     返回 `(可以直接落计划的动作, 被拒动作(带 reject_reason), 被强制离场的代码)`。
 
     为什么在计划阶段就做：执行层闸门只是兜底；计划里留着"必被拒的买单"或
-    "hold 与 sell 并列"会让面板与审计自相矛盾（2026-11-19 实测踩过）。
+    "hold 与 sell 并列"会让面板与审计自相矛盾（2026-11-19 实测踩过）；
+    2026-12-19 起卖出同样整备（Issue #21：BUY/区间内臆测额度清仓）。
+
+    `prices`（可选）：`{code: canonical_price}`。给了就只用 canonical 价格做
+    买入区间/卖出触发校验（不采信 AI 自报 price）；缺价 fail-closed。
     """
     available = available or {}
     clean: list = []
@@ -245,7 +350,10 @@ def clean_mother_actions(actions: list, refs: dict[str, dict], *,
         sym = ai_symbol(a.get("symbol"))
         if act == "buy" and sym:
             try:
-                price = float(a.get("price") or 0)
+                if prices is not None:
+                    price = float((prices or {}).get(sym) or 0)
+                else:
+                    price = float(a.get("price") or 0)
             except (TypeError, ValueError):
                 price = 0.0
             if price <= 0:
@@ -254,6 +362,24 @@ def clean_mother_actions(actions: list, refs: dict[str, dict], *,
             why = buy_violation(sym, price, refs, asof=asof, today=today)
             if why:
                 rejected.append({**a, "reject_reason": why})
+                continue
+        if act == "sell" and sym:
+            try:
+                if prices is not None:
+                    price = float((prices or {}).get(sym) or 0)
+                else:
+                    price = float(a.get("price") or 0)
+            except (TypeError, ValueError):
+                price = 0.0
+            try:
+                rstop = float(a.get("risk_stop"))
+            except (TypeError, ValueError):
+                rstop = None
+            et = classify_exit_type(a, price, rstop)
+            why_sell = sell_violation(sym, price, refs, exit_type=et,
+                                      asof=asof, today=today)
+            if why_sell:
+                rejected.append({**a, "reject_reason": why_sell})
                 continue
         if (act == "hold" and sym
                 and str((refs.get(sym) or {}).get("signal") or "").upper() == "AVOID"
@@ -303,6 +429,7 @@ def _sell_action(sym: str, volume: int) -> dict:
         "basis": ["screening.ai_trade_strategy.signal"],
         "thesis": "母项目最新一轮分析为 AVOID，按母策略纪律离场",
         "risk_stop": None, "confidence": 100, "expected_hold_days": 0,
+        "exit_type": "mother_avoid",
     }
 
 
