@@ -60,6 +60,12 @@ def cmd_sync(args) -> dict:
         ev = collectors.collect_h003_json(rep, str(args.h003_json))
         ledger.record_evidence(**ev)
         recorded.append(ev["id"])
+    if args.h006_study_json:
+        rep = collectors.load_json(args.h006_study_json)
+        snap = ((rep.get("snapshot") or {}).get("path") or "")
+        ev = collectors.collect_h006_study_json(rep, snap)
+        ledger.record_evidence(**ev)
+        recorded.append(ev["id"])
     return {"recorded": recorded, **seeded}
 
 
@@ -127,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sync.add_argument("--asof", default=None)
     p_sync.add_argument("--h003-json", default="")
     p_sync.add_argument("--h004b-json", default="")
+    p_sync.add_argument("--h006-study-json", default="")
     p_sync.add_argument("--skip-h006", action="store_true")
     p_sync.add_argument("--json", action="store_true")
 

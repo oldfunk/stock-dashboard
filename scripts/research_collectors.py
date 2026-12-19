@@ -38,6 +38,12 @@ ACTION_SEEDS: tuple[dict, ...] = (
         "evidence_ids": ["EV-H003", "EV-H004B"], "owner": "mother",
         "notes": "120/250 日窗口需 2027；先补退市样本与 PIT 数据",
     },
+    {
+        "id": "ACT-H006-P2", "program_id": "H-006", "priority": 2,
+        "title": "Phase 2 复核：补退市样本/PIT 行业/历史 ST 后复跑；按预注册判定 shadow/reject/继续",
+        "evidence_ids": ["EV-H006-P2"], "owner": "mother",
+        "notes": "当前快照仅 active（survivorship bias）；不改 S-BASE-v1，不接真实账户",
+    },
 )
 
 
@@ -192,6 +198,56 @@ def collect_h003_json(rep: dict, source_path: str = "") -> dict:
         "data_source": rep.get("db") or source_path or "study snapshot",
         "artifacts": ["docs/h-003-preliminary-20261213.md"],
         "next_action_ids": ["ACT-H004-PIT"],
+    }
+
+
+def _pct(v) -> str:
+    return f"{float(v) * 100:+.2f}%" if _num(v) else "NA"
+
+
+def _ci_pct(ci) -> str:
+    if isinstance(ci, (list, tuple)) and len(ci) == 2 \
+            and all(_num(x) for x in ci):
+        return f"[{float(ci[0]) * 100:+.2f}%,{float(ci[1]) * 100:+.2f}%]"
+    return "NA"
+
+
+def h006_study_conclusion(rep: dict) -> str:
+    verdicts = rep.get("verdicts_250d") or {}
+    parts = []
+    for key, label in (("H-006a", "小盘(剔微盘)-大盘"), ("H-006b", "深回撤-浅回撤"),
+                       ("H-006c", "小盘内质量价值多空")):
+        p = (((rep.get("results") or {}).get(key) or {})
+             .get("portfolio") or {}).get("250") or {}
+        parts.append(
+            f"{key} {label} 250日 {_pct(p.get('diff'))}"
+            f"（CI95 {_ci_pct(p.get('ci95'))}，两半 {p.get('halves')}；"
+            f"{verdicts.get(key, 'NA')}）")
+    return (
+        "H-006 Phase 2 首轮 PIT 面板（active-only，survivorship bias）："
+        + "；".join(parts)
+        + "；均不改 S-BASE-v1/不 adopt，需补退市/PIT 行业/历史 ST 后复核。"
+    )
+
+
+def collect_h006_study_json(rep: dict, snapshot_path: str = "") -> dict:
+    if not isinstance(rep, dict) or "results" not in rep \
+            or "verdicts_250d" not in rep:
+        raise ValueError("H-006 study JSON 缺少 results/verdicts_250d")
+    snap = rep.get("snapshot") or {}
+    src = snapshot_path or snap.get("path") or "h006-pit snapshot"
+    return {
+        "id": "EV-H006-P2", "program_id": "H-006", "kind": "pit-study",
+        "asof": None, "status": "inconclusive",
+        "conclusion": h006_study_conclusion(rep),
+        "metrics": rep,
+        "script": "scripts/h006_pit_study.py",
+        "command": (f"python scripts/h006_pit_study.py --snapshot {src} --json"
+                    if snapshot_path else "python scripts/h006_pit_study.py --json"),
+        "data_source": src,
+        "artifacts": ["docs/h-006-a-share-potential.md",
+                      "docs/h-006-phase0-20261219.md"],
+        "next_action_ids": ["ACT-H006-P2"],
     }
 
 

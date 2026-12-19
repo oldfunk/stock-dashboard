@@ -37,7 +37,7 @@
 
 | 来源 | 类型 | 核心思想 | 用途 | 状态 |
 |---|---|---|---|---|
-| Liu, Stambaugh & Yuan (2019), Size and value in China, JFE | A | A 股 size/value 等因子 | A 股因子适配（H-003/H-006 因子口径/基准） | 待读 |
+| Liu, Stambaugh & Yuan (2019), Size and value in China, JFE 134(1):48-69 | A | A 股因子构造：规模因子剔除最小 30%（壳价值污染，约占市值 7%）、价值用 EP 而非 BM；规模/价值因子解释力显著 | A 股因子口径/基准；H-006 对小盘壳价值与 EP 建模的直接提醒 | 已读(公开摘要) |
 | 中证指数公司 methodology | C | 指数编制/行业分类 | 基准/行业口径 | 待读 |
 | 申万行业分类 | C | 行业归属 | 行业中性化 | 待读 |
 | 交易所停牌/退市/ST 规则 | C | 交易制度 | 数据清洗/回测 | 待读 |
@@ -47,13 +47,13 @@
 
 | 来源 | 类型 | 核心思想 | 用途 | 状态 |
 |---|---|---|---|---|
-| De Bondt & Thaler (1985), *Does the Stock Market Overreact?*, Journal of Finance | A | 长期过度反应/反转 | H-006b 错杀回撤假设（对照，不预设方向） | 待读 |
+| De Bondt & Thaler (1985), *Does the Stock Market Overreact?*, Journal of Finance 40(3):793-805 | A | 1926-1982 CRSP：过去 3 年输家组合在随后 3 年累计跑赢赢家约 24.6%（16 个非重叠区间），输家高于市场约 19.6%；存在 1 月集中与风险/小样本争议 | H-006b 长期错杀/反转对照；A 股 T+1/涨跌停/周期/壳与长期数据需本地复现，不能照搬 | 已读(公开摘要) |
 | Jegadeesh & Titman (1993), *Returns to Buying Winners and Selling Losers*, Journal of Finance | A | 动量/反转对照 | H-006 收益分解与动量控制 | 待读 |
-| Amihud (2002), *Illiquidity and Stock Returns*, Journal of Financial Markets | A | 非流动性溢价 | 小盘流动性/冲击成本/容量 | 待读 |
-| 交易所股票上市规则/退市规则、T+1/涨跌停/ST 制度文件 | C | A 股交易与退市制度 | 可执行性、壳/退市陷阱、数据清洗 | 待读 |
+| Amihud (2002), *Illiquidity and Stock Returns: Cross-Section and Time-Series Effects*, Journal of Financial Markets 5(1):31-56 | A | ILLIQ = 日绝对收益率 / 成交额（美元）的均值；截面与时间序列均发现非流动性溢价；小盘低流动性同时是收益来源与交易成本/容量约束 | H-006d 小盘流动性/冲击成本/容量；不能把不可交易的小盘溢价当净 alpha | 已读(公开摘要) |
+| 沪深交易所《股票上市规则（2024年4月修订）》/退市新规、T+1/涨跌停/ST 制度文件 | C | 公开规则要点：强制退市分交易类、财务类、规范类、重大违法类；主板财务类亏损公司营收门槛 1亿→3亿（科创/创业仍 1亿）、利润总额/净利/扣非孰低；主板市值退市门槛提高（公开报道 3亿→5亿）；退市整理期/风险警示规则 | 壳/退市陷阱、可执行性、数据清洗与样本外生存偏差（C 级仅制度背景，不作因子有效主证据） | 已读(公开规则要点) |
 | 中证指数公司中证500/1000/2000等小盘指数方法 | C | 小盘基准编制 | 小盘基准与风格对照 | 待读 |
 
-> 规则：H-006 进入 Phase 2 实证前至少完成 2 篇 A/B + 1 份 C 的精读记录（结论/适用边界/本地复现方式）；当前均待读，因此 Phase 0 只做诊断，不形成策略结论。
+> 2026-12-19 H-006 Phase 1 精读：Liu et al.、De Bondt & Thaler、Amihud 及 2024 退市规则均已按公开摘要/规则要点核实并记录结论与适用边界（尚未逐页全文复刻）；C 级只作制度背景，A 级仍需本地 PIT 复现后才算证据。Jegadeesh & Titman 与中证小盘指数方法仍待读。
 
 ## 5. 书籍/实践（原则来源）
 
