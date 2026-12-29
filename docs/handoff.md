@@ -4,7 +4,9 @@
 > 本文件是下一班开工速览（≤100 行）。历史交接原文见 `docs/handoff-archive-2026.md`。
 > 每班收尾重写本文件三段（最后状态/下一步/已知隐患），历史追加到 archive。
 
-## 最后状态（2026-12-20：H-006 细节优化+测试；H-006 Phase1/2 首轮；研究证据总账；子项目 v0.12.53；yjbb 修复）
+## 最后状态（2026-12-29 停工维护：Q0 指数误报修复；纸盘 T216 修复对账；此前 2026-12-20 H-006 细节优化+测试）
+
+- **维护（2026-12-29）**：盘后核查两项目运行正常（近 5 交易日流水线全 completed；纸盘双实例 ops/m3 无红、NAV :8080 96,172.80 / :8081 97,202.95）。母侧修复 Q0 傍晚跑必假红的 F1 事实指数检查（`index_gaps` 分级：滞后未刷新 WARN、无数据才 FAIL）+4 测试，生产 gate 母 **1757** / vendor **1329**；子项目 T216 修复 `rq_intents` 建表 + `.gitignore` 密钥备份模式（其 CI 转绿、:8080 已 pull），母仓 vendor 仍 v0.12.53 待下次按 tag 合入；本轮母侧无 src 运行时改动、不重启，生产 main 同步于 19:00 窗口后补跑复核。
 
 - **细节优化（2026-12-20）**：`h006_pit_panel` `bar_coverage_250d` 改 O(1) 等价计数；`research_action` reopen 清空 `completed_at`；H-006 证据状态按 verdict 映射；+2 测试（母 **1753**）；生产同步/重启/健康检查完成。
 
@@ -12,7 +14,7 @@
 - **研究证据总账 + yjbb 修复（2026-12-19）**：`research_evidence`/`research_action` 表 + `scripts/research_ledger.py`（`sync/show/next/done`）+ `/api/data/research/evidence|actions` + `/research` 第 6 节；证据 `EV-H006-P0/EV-H003/EV-H004B/EV-H006-P2` 均保存脚本原始 JSON。修复 `_find_latest_yjbb_date` 升序先返回 `20260331`（动态降序候选 +3 回归）；生产实测 **20260930**，周一 15:30 起筛选使用最新已披露报告期（不改阈值/评分/卖出）；`stock-dashboard#21` 已关闭。
 - **子项目 v0.12.53（当前生产 v0.12.53/tag `3e1d0e2`，基线 1329）**：L1 optimize 默认 rqalpha + 未知值 fail-closed；L2 rqalpha `POST_SETTLEMENT` 账户快照对账后投影账本（现金/持仓/可卖/T+1、含费成本元数据）；:8080 GO / :8081 verify PASS / m3 daily-check red=0/warn=2 周末 / ops red=[]/warn=[] / health healthy；周一 12-21 首日观察 rq tick 快照投影账本/NAV。详情见 `docs/iteration-log/2026-12.md`。
 - **周度运行/preflight/纸盘**：12-14→18 5/5 completed、daily_close 5527/5527、Q0 PASS（仅 12-16 AI 19/20 WARN）；TopN AI 99/100、自选池 8/20（Decimal 已修）；纸盘 NAV 97,264.97、现金 93,981.97、持仓 002215 100/002648 100（仓位 3.4%）、plan #39（12-21）pending 全 hold；`paper-trading#21` 已由子项目 v0.12.51 修（母侧只读观察）。
-- **门禁**：母 **1753** / vendor **1329**（生产 main 同步至本轮母代码 `642ab8d` + docs，vendor v0.12.53/tag `3e1d0e2`；含 H-006 Phase0 3 + 研究证据总账/yjbb 10 + H-006 Phase1/2 4 + 细节优化 2 用例）；生产同步后 Q0 PASS；三端口 200。
+- **门禁**：母 **1757** / vendor **1329**（2026-12-29 生产临时 worktree gate 实测，基线 1753→1757 含 Q0 4 用例；vendor 仍 v0.12.53/tag `3e1d0e2` 记录值，T216 待按 tag vendor 后升级）；生产同步后 Q0 复跑确认；三端口 200。
 
 > v0.12.50/51/52/49/47 与 H-003/H-004b 历史详情见 `docs/iteration-log/2026-12.md` 与 `docs/handoff-archive-2026.md`（只读，不整本加载）。
 
