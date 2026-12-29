@@ -77,6 +77,30 @@ def http_status(url: str) -> int | None:
         return None
 
 
+CONTRACT_INDICES = ("sh000001", "sz399001", "sz399006")
+
+
+def index_gaps(indices):
+    """契约指数缺口分级：完全无数据为缺失，只有滞后数据为未刷新。
+
+    market_facts 按精确日期取 close，而 benchmark_daily 的刷新 cron 在
+    收盘后 20:45 才跑——盘中/傍晚跑 Q0 时今日 close 必为 None，那是
+    时点问题（asof 有值、stale=True），不是数据缺失。此前检查只看
+    close 就判 FAIL，傍晚跑 Q0 必然假红（2026-12-29 修）。
+    返回 (missing, stale)：missing 为无任何数据的指数名，
+    stale 为 [{name, asof}]。
+    """
+    missing, stale = [], []
+    for i in indices or []:
+        if i.get("code") not in CONTRACT_INDICES or i.get("close") is not None:
+            continue
+        if i.get("asof"):
+            stale.append({"name": i["name"], "asof": i["asof"]})
+        else:
+            missing.append(i["name"])
+    return missing, stale
+
+
 def service_active(name: str) -> bool:
     try:
         return subprocess.run(["systemctl", "is-active", name],
@@ -241,11 +265,13 @@ def main(argv=None) -> int:
         from src.news_review.facts import market_facts
         facts = market_facts(db, days[0] if days else date.today().isoformat())
         report["data"]["indices"] = facts.get("indices") or []
-        missing = [i["name"] for i in (facts.get("indices") or [])
-                   if i.get("code") in ("sh000001", "sz399001", "sz399006")
-                   and i.get("close") is None]
+        missing, stale = index_gaps(facts.get("indices"))
         if missing:
             failures.append(f"F1 事实指数缺失: {missing}")
+        if stale:
+            detail = ", ".join(f"{s['name']}（最新 {s['asof']}）" for s in stale)
+            warnings.append(
+                f"F1 事实指数今日未刷新: {detail}（基准 20:45 刷新窗口未到）")
     except Exception as e:
         warnings.append(f"facts 检查失败: {e}")
 
